@@ -59,7 +59,7 @@ export const QualityIndicator = memo(function QualityIndicator({
       <TooltipPrimitive.Root>
         <TooltipPrimitive.Trigger asChild>{indicator}</TooltipPrimitive.Trigger>
         <TooltipPrimitive.Portal>
-          <TooltipPrimitive.Content side="top" sideOffset={6} className="velt-tooltip">
+          <TooltipPrimitive.Content side="top" sideOffset={6} className="velt-tooltip !relative">
             <span className="velt-tech-text">
               {formatBitrate(stats.bitrate)} · {formatLatency(stats.latency)}
             </span>
