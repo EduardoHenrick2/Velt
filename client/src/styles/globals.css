@@ -1,0 +1,91 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --velt-bg-primary: #0B0E14;
+    --velt-bg-secondary: #131822;
+    --velt-accent: #00E5FF;
+    --velt-accent-hover: #33EBFF;
+    --velt-accent-active: #00B8CC;
+    --velt-accent-glow: rgba(0, 229, 255, 0.15);
+    --velt-text-primary: #F3F4F6;
+    --velt-text-secondary: #9CA3AF;
+    --velt-text-muted: #6B7280;
+    --velt-border: #1F2937;
+    --velt-error: #FF3860;
+    --velt-success: #10B981;
+    --velt-warning: #F59E0B;
+  }
+
+  * { @apply border-velt-border; }
+
+  body {
+    @apply bg-velt-bg-primary text-velt-text-primary font-sans antialiased;
+    font-feature-settings: "rlig" 1, "calt" 1;
+  }
+
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { @apply bg-velt-bg-primary; }
+  ::-webkit-scrollbar-thumb { @apply bg-velt-border rounded-md; }
+  ::-webkit-scrollbar-thumb:hover { @apply bg-velt-text-muted; }
+
+  *:focus-visible {
+    @apply outline-none ring-2 ring-velt-accent ring-offset-2 ring-offset-velt-bg-primary;
+  }
+}
+
+@layer components {
+  .velt-card {
+    @apply bg-velt-bg-secondary border border-velt-border rounded-lg shadow-md transition-all duration-200;
+  }
+
+  .velt-card:hover { @apply shadow-lg; }
+
+  .velt-btn-primary {
+    @apply bg-velt-accent text-velt-bg-primary font-medium px-4 py-2 rounded-md
+           transition-all duration-150 hover:bg-velt-accent-hover active:bg-velt-accent-active
+           shadow-glow hover:shadow-glow-strong;
+  }
+
+  .velt-btn-secondary {
+    @apply bg-velt-bg-secondary text-velt-text-primary border border-velt-border font-medium px-4 py-2 rounded-md
+           transition-all duration-150 hover:border-velt-accent hover:text-velt-accent;
+  }
+
+  .velt-btn-danger {
+    @apply bg-velt-error text-white font-medium px-4 py-2 rounded-md transition-all duration-150 hover:brightness-110;
+  }
+
+  .velt-status-dot { @apply w-2 h-2 rounded-full; }
+  .velt-status-connected { @apply w-2 h-2 rounded-full bg-velt-success; }
+  .velt-status-connecting { @apply w-2 h-2 rounded-full bg-velt-accent animate-pulse; }
+  .velt-status-disconnected { @apply w-2 h-2 rounded-full bg-velt-error; }
+
+  .velt-video-tile {
+    @apply relative bg-velt-bg-secondary rounded-lg overflow-hidden border border-velt-border transition-all duration-200;
+  }
+
+  .velt-video-tile.speaking { @apply border-2 border-velt-accent shadow-glow animate-pulse-ciano; }
+  .velt-video-tile.muted { @apply opacity-70; }
+
+  .velt-badge { @apply inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium; }
+  .velt-badge-accent { @apply inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-velt-accent/10 text-velt-accent border border-velt-accent/20; }
+  .velt-badge-error { @apply inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-velt-error/10 text-velt-error border border-velt-error/20; }
+  .velt-badge-success { @apply inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-velt-success/10 text-velt-success border border-velt-success/20; }
+
+  .velt-tech-text { @apply font-mono text-sm text-velt-accent tabular-nums; }
+
+  .velt-tooltip {
+    @apply absolute bg-velt-bg-secondary border border-velt-border rounded-md px-2 py-1 text-xs text-velt-text-primary shadow-lg z-50 pointer-events-none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
