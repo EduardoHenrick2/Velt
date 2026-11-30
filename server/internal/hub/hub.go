@@ -1,0 +1,190 @@
+// server/internal/hub/hub.go
+package hub
+
+import (
+	"errors"
+	"log"
+	"sync"
+	"sync/atomic"
+
+	"velt/server/internal/models"
+)
+
+// Errors returned by Hub operations.
+var (
+	ErrRoomFull       = errors.New("room is full")
+	ErrDuplicateUser  = errors.New("user id already in room")
+	ErrTargetNotFound = errors.New("target not found in room")
+	ErrReservedType   = errors.New("message type is reserved for the server")
+)
+
+// Client is one connected participant. The WebSocket handler owns the
+// connection and drains Send; the hub only enqueues into it.
+type Client struct {
+	ID       string
+	Nickname string
+	Room     string
+
+	// Send is buffered. The hub never blocks on it: if it is full the message
+	// is dropped. The hub closes it when the client leaves.
+	Send chan []byte
+
+	dropped atomic.Uint64
+}
+
+// NewClient creates a client with a buffered send channel.
+func NewClient(room, id, nickname string) *Client {
+	return &Client{
+		ID:       id,
+		Nickname: nickname,
+		Room:     room,
+		Send:     make(chan []byte, models.SendBufferSize),
+	}
+}
+
+// Dropped returns how many messages were discarded because Send was full.
+func (c *Client) Dropped() uint64 { return c.dropped.Load() }
+
+// Hub tracks rooms and routes messages. It has no goroutine of its own: every
+// operation takes the lock briefly and performs only non-blocking sends, so
+// callers (one read-loop goroutine per connection) never wait on each other
+// beyond the mutex.
+type Hub struct {
+	mu    sync.RWMutex
+	rooms map[string]map[string]*Client // room -> userID -> client
+}
+
+// New creates an empty hub.
+func New() *Hub {
+	return &Hub{rooms: make(map[string]map[string]*Client)}
+}
+
+// Join registers the client and announces it to the rest of the room.
+// It fails with ErrRoomFull or ErrDuplicateUser without changing any state.
+func (h *Hub) Join(c *Client) error {
+	h.mu.Lock()
+	room := h.rooms[c.Room]
+	if room == nil {
+		room = make(map[string]*Client)
+		h.rooms[c.Room] = room
+	}
+	if _, exists := room[c.ID]; exists {
+		h.mu.Unlock()
+		return ErrDuplicateUser
+	}
+	if len(room) >= models.MaxRoomUsers {
+		h.mu.Unlock()
+		return ErrRoomFull
+	}
+	room[c.ID] = c
+	h.mu.Unlock()
+
+	msg, err := models.NewUserJoined(c.Room, c.ID, c.Nickname)
+	if err != nil {
+		log.Printf("hub: build user-joined: %v", err)
+		return nil
+	}
+	h.broadcast(c.Room, c.ID, msg)
+	return nil
+}
+
+// Leave removes the client, closes its Send channel and announces the exit.
+// It is safe to call more than once.
+func (h *Hub) Leave(c *Client) {
+	h.mu.Lock()
+	room := h.rooms[c.Room]
+	// Compare pointers so a stale client never evicts a newer one with the same ID.
+	if room == nil || room[c.ID] != c {
+		h.mu.Unlock()
+		return
+	}
+	delete(room, c.ID)
+	if len(room) == 0 {
+		delete(h.rooms, c.Room)
+	}
+	// Closed under the write lock: senders hold the read lock while sending,
+	// so none can be mid-send on this channel.
+	close(c.Send)
+	h.mu.Unlock()
+
+	msg, err := models.NewUserLeft(c.Room, c.ID)
+	if err != nil {
+		log.Printf("hub: build user-left: %v", err)
+		return
+	}
+	h.broadcast(c.Room, c.ID, msg)
+}
+
+// Route delivers a message received from c. The sender and room fields are
+// overwritten with the connection's identity so clients cannot spoof them.
+// If msg.Target is set the message goes only to that user; otherwise it is
+// broadcast to everyone in the room except the sender.
+func (h *Hub) Route(c *Client, msg *models.Message) error {
+	if msg.Type == models.TypeUserJoined || msg.Type == models.TypeUserLeft {
+		return ErrReservedType
+	}
+	msg.Room = c.Room
+	msg.Sender = c.ID
+
+	data, err := msg.Bytes()
+	if err != nil {
+		return err
+	}
+
+	if msg.Target != "" {
+		return h.sendTo(c.Room, msg.Target, data)
+	}
+	h.broadcastRaw(c.Room, c.ID, data)
+	return nil
+}
+
+// Stats returns the number of rooms and connected clients.
+func (h *Hub) Stats() (rooms, clients int) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for _, r := range h.rooms {
+		clients += len(r)
+	}
+	return len(h.rooms), clients
+}
+
+func (h *Hub) broadcast(room, exceptID string, msg *models.Message) {
+	data, err := msg.Bytes()
+	if err != nil {
+		log.Printf("hub: encode %s: %v", msg.Type, err)
+		return
+	}
+	h.broadcastRaw(room, exceptID, data)
+}
+
+func (h *Hub) broadcastRaw(room, exceptID string, data []byte) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for id, peer := range h.rooms[room] {
+		if id == exceptID {
+			continue
+		}
+		enqueue(peer, data)
+	}
+}
+
+func (h *Hub) sendTo(room, targetID string, data []byte) error {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	peer, ok := h.rooms[room][targetID]
+	if !ok {
+		return ErrTargetNotFound
+	}
+	enqueue(peer, data)
+	return nil
+}
+
+// enqueue never blocks: a full buffer means a slow consumer, so the message
+// is dropped. Callers must hold h.mu (read or write).
+func enqueue(c *Client, data []byte) {
+	select {
+	case c.Send <- data:
+	default:
+		c.dropped.Add(1)
+	}
+}
