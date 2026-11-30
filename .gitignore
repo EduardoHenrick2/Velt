@@ -47,11 +47,12 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-# Kiro (steering e specs são PRESERVADOS)
+# Kiro: steering e specs sao rastreados (fonte da verdade); ignorar so artefatos efemeros
 .kiro/logs/
 .kiro/sessions/
 .kiro/cache/
-.kiro/specs/
+!.kiro/steering/
+!.kiro/specs/
 
 # Testing
 coverage/
