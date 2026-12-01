@@ -83,13 +83,34 @@ ws://HOST:PORT/ws?room=<room>&userId=<userId>&nickname=<nickname>
 Regras:
 
 - O servidor faz o upgrade e SÓ DEPOIS valida. Se a validação falhar, fecha a conexão com um código da seção "Error Codes" (o cliente consegue ler o código; um HTTP 400 seria opaco no navegador).
-- Ao entrar, o servidor envia `user-joined` aos demais participantes. O novo usuário NÃO recebe a lista de quem já está na sala. Quem já está na sala inicia a negociação enviando `offer` ao novo usuário.
+- Ao entrar, o servidor envia `user-joined` aos demais participantes e, ao novo usuário, um `user-joined` para cada participante já presente (ver "Connection Handshake & State Sync").
 - Ao sair (ou cair), o servidor envia `user-left` aos demais.
 - Os campos `room` e `sender` de toda mensagem recebida são SOBRESCRITOS pelo servidor com a identidade da conexão. O cliente ainda deve enviá-los preenchidos (são obrigatórios), mas o valor enviado é ignorado.
 - `user-joined` e `user-left` são emitidos APENAS pelo servidor. Se um cliente enviar esses tipos, o servidor descarta a mensagem e mantém a conexão.
 - Se o `target` não existe na sala, a mensagem é descartada e a conexão é mantida (sem resposta de erro).
 - O servidor envia pings WebSocket a cada 54s e encerra conexões que não respondem com pong em 60s. Navegadores respondem automaticamente.
 - Tamanho máximo de um frame: 65 KB (payload: 64 KB).
+
+## Connection Handshake & State Sync
+
+Quando um cliente entra, ele precisa conhecer id e nickname de quem já está na sala. O servidor resolve isso com o próprio `user-joined`, sem tipo novo de mensagem.
+
+Sequência após o upgrade WebSocket e a validação (`Join` bem-sucedido no Hub):
+
+1. **Sync inicial (só para o novo cliente):** o servidor envia um `user-joined` para cada participante já presente. Em cada mensagem, `sender` e `payload.userId` são o id do participante existente, e `payload.nickname` é o nickname dele. O novo cliente nunca recebe um `user-joined` sobre si mesmo.
+2. **Anúncio (para os demais):** o servidor envia a cada participante já presente um `user-joined` sobre o novo cliente, como antes.
+
+Garantias:
+
+- A ordem entre as mensagens do sync inicial não é definida e não deve ser usada.
+- Todas as mensagens do sync inicial são enfileiradas antes de qualquer outra mensagem para esse cliente. Portanto chegam antes de qualquer `offer`, `answer` ou `candidate`.
+- O servidor registra o cliente, faz o sync e o anúncio na mesma seção crítica. Para cada par de usuários, um conhece o outro exatamente uma vez: ou pelo sync (quem chegou depois) ou pelo anúncio (quem já estava). Não há duplicata nem omissão em entradas simultâneas.
+- A primeira pessoa da sala não recebe sync. Uma entrada rejeitada (4001, 4002, 4003) não recebe sync nem gera anúncio.
+
+Regras para o cliente:
+
+- Todo `user-joined` informa um participante da sala: registrar o nickname e preparar a conexão P2P com ele.
+- Os dois lados de um par recebem `user-joined` um do outro, então os dois podem enviar `offer` ao mesmo tempo (colisão de oferta). O cliente DEVE usar "perfect negotiation" (lado educado desfaz a própria offer; lado não educado ignora a offer recebida) e continuar aplicando os `candidate` do peer, mesmo após ignorar uma `offer`.
 
 ## Error Codes
 
@@ -116,7 +137,7 @@ Os códigos 4001 e 4002 NÃO devem causar reconexão automática com os mesmos p
 
 ### Frontend (TypeScript)
 
-- Ao receber `user-joined`, criar `RTCPeerConnection` e enviar `offer` com `target` definido.
+- Ao receber `user-joined` (anúncio ou sync inicial), criar `RTCPeerConnection` e enviar `offer` com `target` definido. Colisões de offer são resolvidas por perfect negotiation.
 - Ao receber `offer`, processar e enviar `answer` com `target` definido.
 - Ao receber `candidate`, adicionar ao `RTCPeerConnection` correspondente.
 - Nunca enviar `offer/answer/candidate` sem `target` definido.
