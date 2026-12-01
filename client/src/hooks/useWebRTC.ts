@@ -51,25 +51,45 @@ interface PeerEntry {
 
 const MEDIA_KINDS = ['audio', 'video'] as const;
 
-/** Mantém `pc` com exatamente as tracks de `stream`. Adicionar/remover dispara renegociação. */
+/** Troca a track de um sender sem renegociar e reaplica a qualidade no vídeo. */
+async function replaceSenderTrack(sender: RTCRtpSender, track: MediaStreamTrack): Promise<void> {
+  try {
+    await sender.replaceTrack(track);
+    if (track.kind === 'video') await enforceHighQualityStream(sender);
+  } catch (error) {
+    console.warn(`[Velt] WebRTC: replaceTrack (${track.kind}) failed`, error);
+  }
+}
+
+/**
+ * Mantém `pc` com exatamente as tracks de `stream`.
+ *
+ * Track nova do mesmo tipo de uma que saiu (troca de dispositivo) usa
+ * replaceTrack: sem renegociação e o peer remoto mantém o mesmo stream.
+ * Só adicionar ou remover um tipo de mídia dispara renegociação.
+ */
 function syncLocalTracks(pc: RTCPeerConnection, stream: MediaStream | null): void {
   const wanted = stream ? stream.getTracks() : [];
-
-  for (const sender of pc.getSenders()) {
-    if (sender.track && !wanted.includes(sender.track)) {
-      pc.removeTrack(sender);
-    }
-  }
+  const senders = pc.getSenders();
 
   const sending = new Set<MediaStreamTrack>();
-  for (const sender of pc.getSenders()) {
+  for (const sender of senders) {
     if (sender.track) sending.add(sender.track);
   }
-  if (stream) {
-    for (const track of wanted) {
-      if (!sending.has(track)) pc.addTrack(track, stream);
+  const stale = senders.filter((sender) => sender.track && !wanted.includes(sender.track));
+
+  for (const track of wanted) {
+    if (sending.has(track)) continue;
+    const reuse = stale.findIndex((sender) => sender.track?.kind === track.kind);
+    if (reuse >= 0) {
+      const [sender] = stale.splice(reuse, 1);
+      void replaceSenderTrack(sender, track);
+    } else if (stream) {
+      pc.addTrack(track, stream);
     }
   }
+
+  for (const sender of stale) pc.removeTrack(sender);
 }
 
 /** Garante m-lines de recebimento para os tipos de mídia que não enviamos. */
