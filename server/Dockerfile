@@ -11,7 +11,7 @@ WORKDIR /build
 RUN apk add --no-cache ca-certificates
 
 # Copy go mod files first (cache layer)
-COPY go.mod ./
+COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .

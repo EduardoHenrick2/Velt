@@ -66,6 +66,43 @@ Usado para notificar todos os participantes. O campo `target` é **ignorado** (o
 - **Payload:** `{ "message": "string", "timestamp": number }`
 - **Roteamento:** Broadcast para todos (exceto o `sender`).
 
+## Connection Handshake
+
+A conexão é um WebSocket em `/ws`. A identidade do cliente é definida na URL, não em mensagens:
+
+```
+ws://HOST:PORT/ws?room=<room>&userId=<userId>&nickname=<nickname>
+```
+
+| Parâmetro  | Obrigatório | Regra                                                   |
+| ---------- | ----------- | ------------------------------------------------------- |
+| `room`     | sim         | 1 a 64 caracteres, sem espaços nas pontas               |
+| `userId`   | sim         | 1 a 64 caracteres, único dentro da sala                 |
+| `nickname` | sim         | 1 a 64 caracteres, exibido aos outros no `user-joined`  |
+
+Regras:
+
+- O servidor faz o upgrade e SÓ DEPOIS valida. Se a validação falhar, fecha a conexão com um código da seção "Error Codes" (o cliente consegue ler o código; um HTTP 400 seria opaco no navegador).
+- Ao entrar, o servidor envia `user-joined` aos demais participantes. O novo usuário NÃO recebe a lista de quem já está na sala. Quem já está na sala inicia a negociação enviando `offer` ao novo usuário.
+- Ao sair (ou cair), o servidor envia `user-left` aos demais.
+- Os campos `room` e `sender` de toda mensagem recebida são SOBRESCRITOS pelo servidor com a identidade da conexão. O cliente ainda deve enviá-los preenchidos (são obrigatórios), mas o valor enviado é ignorado.
+- `user-joined` e `user-left` são emitidos APENAS pelo servidor. Se um cliente enviar esses tipos, o servidor descarta a mensagem e mantém a conexão.
+- Se o `target` não existe na sala, a mensagem é descartada e a conexão é mantida (sem resposta de erro).
+- O servidor envia pings WebSocket a cada 54s e encerra conexões que não respondem com pong em 60s. Navegadores respondem automaticamente.
+- Tamanho máximo de um frame: 65 KB (payload: 64 KB).
+
+## Error Codes
+
+Códigos de fechamento WebSocket (faixa de aplicação 4000-4999). O servidor não envia mensagens JSON de erro.
+
+| Código | Nome             | Quando ocorre                                                                 |
+| ------ | ---------------- | ----------------------------------------------------------------------------- |
+| 4001   | Room Full        | A sala já tem 6 usuários (limite da topologia mesh).                          |
+| 4002   | Duplicate User   | Já existe um `userId` igual na sala.                                          |
+| 4003   | Invalid Protocol | Parâmetros de conexão ausentes ou inválidos, JSON inválido, `type` desconhecido, campos obrigatórios ausentes ou grandes demais, `offer`/`answer`/`candidate` sem `target`. |
+
+Os códigos 4001 e 4002 NÃO devem causar reconexão automática com os mesmos parâmetros.
+
 ## Regras de Implementação
 
 ### Backend (Go)
@@ -74,6 +111,8 @@ Usado para notificar todos os participantes. O campo `target` é **ignorado** (o
 - Se `target == ""`, broadcast para todos na sala (exceto `sender`).
 - Usar canal bufferizado `chan []byte`, buffer >= 256) por cliente.
 - Descartar mensagem se canal estiver cheio (usar `select` com `default`).
+- Health check: `GET /health` responde HTTP 200 com `{"status":"ok","rooms":N,"clients":M}`.
+- Porta configurada pela variável de ambiente `PORT` (padrão `8080`).
 
 ### Frontend (TypeScript)
 

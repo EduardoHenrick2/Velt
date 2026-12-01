@@ -30,9 +30,9 @@ const (
 
 // WebSocket close codes (application range 4000-4999).
 const (
-	CloseRoomFull       = 4001
-	CloseInvalidRequest = 4002
-	CloseDuplicateUser  = 4003
+	CloseRoomFull        = 4001
+	CloseDuplicateUser   = 4002
+	CloseInvalidProtocol = 4003
 )
 
 // UserJoinedPayload is the payload of user-joined.
