@@ -1,0 +1,290 @@
+// client/src/hooks/useSignaling.ts
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import { SIGNALING_BASE_URL } from '@/services/webrtcConfig';
+import {
+  isFatalCloseCode,
+  MessageType,
+  parseSignalMessage,
+  type OutgoingSignal,
+  type SignalMessage,
+} from '@/types/protocol';
+
+export type SignalingStatus =
+  | 'connecting' // primeira tentativa
+  | 'connected'
+  | 'reconnecting' // aguardando backoff ou tentando de novo
+  | 'closed' // desmontado ou desabilitado
+  | 'rejected'; // servidor recusou (4001/4002/4003): não reconecta
+
+const BACKOFF_BASE_MS = 1_000;
+const BACKOFF_MAX_MS = 30_000;
+const MAX_QUEUE_SIZE = 100;
+
+export type SignalListener = (message: SignalMessage) => void;
+
+export type OpenListener = () => void;
+
+export interface UseSignalingProps {
+  room: string;
+  userId: string;
+  nickname: string;
+  /** Desliga a conexão sem desmontar o componente. Padrão: true. */
+  enabled?: boolean;
+  /** Base do servidor (ws://host:porta). Padrão: VITE_SIGNALING_URL ou ws://localhost:8080. */
+  baseUrl?: string;
+  onMessage?: SignalListener;
+  onOpen?: () => void;
+  onClose?: (code: number, reason: string) => void;
+  onError?: (event: Event) => void;
+}
+
+export interface SignalingApi {
+  /** Identidade usada na conexão (o servidor sobrescreve `sender` com ela). */
+  userId: string;
+  /**
+   * Envia uma mensagem. Se o socket não estiver aberto, enfileira e envia ao
+   * reconectar. Retorna false se a mensagem foi recusada (ex.: sem `target`).
+   */
+  sendSignal: (signal: OutgoingSignal) => boolean;
+  /** Registra um listener de mensagens válidas. Retorna a função de cancelamento. */
+  subscribe: (listener: SignalListener) => () => void;
+  isConnected: boolean;
+  connectionStatus: SignalingStatus;
+  /**
+   * Registra um listener chamado de forma síncrona a cada conexão aberta, antes
+   * de qualquer mensagem dessa conexão. Retorna a função de cancelamento.
+   */
+  subscribeOpen: (listener: OpenListener) => () => void;
+  /** Último código de fechamento recebido, se houver. */
+  closeCode: number | null;
+}
+
+/** Monta `ws://host/ws?room=...&userId=...&nickname=...` com escape correto. */
+export function buildSignalingUrl(
+  baseUrl: string,
+  room: string,
+  userId: string,
+  nickname: string,
+): string {
+  const url = new URL('/ws', baseUrl);
+  url.searchParams.set('room', room);
+  url.searchParams.set('userId', userId);
+  url.searchParams.set('nickname', nickname);
+  return url.toString();
+}
+
+/** 1s, 2s, 4s, 8s, 16s, 30s, 30s... */
+export function backoffDelay(attempt: number): number {
+  return Math.min(BACKOFF_BASE_MS * 2 ** attempt, BACKOFF_MAX_MS);
+}
+
+/**
+ * Conexão WebSocket com o servidor de sinalização Velt.
+ *
+ * - Reconecta com backoff exponencial (reseta ao conectar).
+ * - Enfileira mensagens enquanto offline e as envia ao reconectar.
+ * - Não reconecta quando o servidor recusa a entrada (4001/4002/4003).
+ * - Fecha o socket e limpa timers ao desmontar.
+ *
+ * Os callbacks são lidos por ref: trocar uma função inline não reconecta.
+ */
+export function useSignaling({
+  room,
+  userId,
+  nickname,
+  enabled = true,
+  baseUrl = SIGNALING_BASE_URL,
+  onMessage,
+  onOpen,
+  onClose,
+  onError,
+}: UseSignalingProps): SignalingApi {
+  const [connectionStatus, setConnectionStatus] = useState<SignalingStatus>('closed');
+  const [closeCode, setCloseCode] = useState<number | null>(null);
+
+  const socketRef = useRef<WebSocket | null>(null);
+  const queueRef = useRef<string[]>([]);
+  const listenersRef = useRef<Set<SignalListener>>(new Set());
+  const openListenersRef = useRef<Set<OpenListener>>(new Set());
+
+  const callbacksRef = useRef({ onMessage, onOpen, onClose, onError });
+  useEffect(() => {
+    callbacksRef.current = { onMessage, onOpen, onClose, onError };
+  });
+
+  const identityRef = useRef({ room, userId });
+  identityRef.current = { room, userId };
+
+  useEffect(() => {
+    if (!enabled) {
+      setConnectionStatus('closed');
+      return;
+    }
+
+    let disposed = false;
+    let attempt = 0;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const connect = (): void => {
+      if (disposed) return;
+      setConnectionStatus(attempt === 0 ? 'connecting' : 'reconnecting');
+
+      const url = buildSignalingUrl(baseUrl, room, userId, nickname);
+      console.log(`[Velt] Signaling: connecting (attempt ${attempt + 1}) ${url}`);
+      const socket = new WebSocket(url);
+      socketRef.current = socket;
+
+      socket.onopen = () => {
+        if (disposed || socketRef.current !== socket) return;
+        attempt = 0;
+        setCloseCode(null);
+        setConnectionStatus('connected');
+        console.log('[Velt] Signaling: connected');
+
+        // Drena a fila acumulada enquanto estava offline.
+        const pending = queueRef.current;
+        queueRef.current = [];
+        if (pending.length > 0) {
+          console.log(`[Velt] Signaling: flushing ${pending.length} queued message(s)`);
+        }
+        for (const frame of pending) socket.send(frame);
+
+        for (const listener of [...openListenersRef.current]) {
+          try {
+            listener();
+          } catch (error) {
+            console.error('[Velt] Signaling: open listener threw', error);
+          }
+        }
+        callbacksRef.current.onOpen?.();
+      };
+
+      socket.onmessage = (event: MessageEvent<unknown>) => {
+        if (socketRef.current !== socket) return;
+        if (typeof event.data !== 'string') {
+          console.warn('[Velt] Signaling: ignoring non-text frame');
+          return;
+        }
+        const message = parseSignalMessage(event.data);
+        if (!message) {
+          console.warn('[Velt] Signaling: dropped invalid message', event.data);
+          return;
+        }
+        callbacksRef.current.onMessage?.(message);
+        // Copia: um listener pode se cancelar durante a iteração.
+        for (const listener of [...listenersRef.current]) {
+          try {
+            listener(message);
+          } catch (error) {
+            console.error('[Velt] Signaling: listener threw', error);
+          }
+        }
+      };
+
+      socket.onerror = (event) => {
+        if (socketRef.current !== socket) return;
+        console.warn('[Velt] Signaling: socket error');
+        callbacksRef.current.onError?.(event);
+      };
+
+      socket.onclose = (event) => {
+        if (socketRef.current !== socket) return; // socket antigo ou já descartado
+        socketRef.current = null;
+        console.log(`[Velt] Signaling: closed code=${event.code} reason="${event.reason}"`);
+        setCloseCode(event.code);
+        callbacksRef.current.onClose?.(event.code, event.reason);
+        if (disposed) return;
+
+        if (isFatalCloseCode(event.code)) {
+          setConnectionStatus('rejected');
+          return;
+        }
+
+        const delay = backoffDelay(attempt);
+        attempt += 1;
+        setConnectionStatus('reconnecting');
+        console.log(`[Velt] Signaling: reconnecting in ${delay}ms`);
+        retryTimer = setTimeout(connect, delay);
+      };
+    };
+
+    connect();
+
+    return () => {
+      disposed = true;
+      if (retryTimer !== null) clearTimeout(retryTimer);
+      const socket = socketRef.current;
+      socketRef.current = null;
+      if (socket) {
+        socket.onopen = null;
+        socket.onmessage = null;
+        socket.onerror = null;
+        socket.onclose = null;
+        socket.close();
+      }
+      queueRef.current = [];
+      setConnectionStatus('closed');
+    };
+  }, [enabled, baseUrl, room, userId, nickname]);
+
+  const sendSignal = useCallback((signal: OutgoingSignal): boolean => {
+    // Contrato: offer/answer/candidate nunca saem sem target.
+    if (
+      (signal.type === MessageType.Offer ||
+      signal.type === MessageType.Answer ||
+      signal.type === MessageType.Candidate) &&
+      !signal.target
+    ) {
+      console.error(`[Velt] Signaling: refusing to send ${signal.type} without target`);
+      return false;
+    }
+
+    const frame = JSON.stringify({
+      ...signal,
+      room: identityRef.current.room,
+      sender: identityRef.current.userId,
+    });
+
+    const socket = socketRef.current;
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      socket.send(frame);
+      return true;
+    }
+
+    // CONNECTING, CLOSING ou CLOSED: guarda para o próximo onopen.
+    if (queueRef.current.length >= MAX_QUEUE_SIZE) {
+      queueRef.current.shift(); // descarta a mais antiga
+      console.warn('[Velt] Signaling: queue full, dropped oldest message');
+    }
+    queueRef.current.push(frame);
+    return true;
+  }, []);
+
+  const subscribe = useCallback((listener: SignalListener): (() => void) => {
+    listenersRef.current.add(listener);
+    return () => {
+      listenersRef.current.delete(listener);
+    };
+  }, []);
+
+  const subscribeOpen = useCallback((listener: OpenListener): (() => void) => {
+    openListenersRef.current.add(listener);
+    return () => {
+      openListenersRef.current.delete(listener);
+    };
+  }, []);
+
+  return useMemo(
+    () => ({
+      userId,
+      sendSignal,
+      subscribe,
+      subscribeOpen,
+      isConnected: connectionStatus === 'connected',
+      connectionStatus,
+      closeCode,
+    }),
+    [userId, sendSignal, subscribe, subscribeOpen, connectionStatus, closeCode],
+  );
+}
