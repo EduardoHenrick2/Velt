@@ -23,6 +23,10 @@ export interface RoomViewProps {
   onToggleCamera: () => void;
   onOpenDevices: () => void;
   onLeave: () => void;
+  /** Atalhos globais ativos no desktop, exibidos nos tooltips. */
+  globalShortcuts?: { mute?: string; camera?: string };
+  /** Esconde a janela na bandeja (só no desktop). */
+  onHideToTray?: () => void;
 }
 
 interface RemotePeer {
@@ -66,6 +70,8 @@ export function RoomView({
   onToggleCamera,
   onOpenDevices,
   onLeave,
+  globalShortcuts,
+  onHideToTray,
 }: RoomViewProps) {
   const [peers, setPeers] = useState<Map<string, RemotePeer>>(new Map());
 
@@ -159,6 +165,8 @@ export function RoomView({
         onOpenDevices={onOpenDevices}
         onLeave={onLeave}
         connectionStatus={signaling.connectionStatus}
+        globalShortcuts={globalShortcuts}
+        onHideToTray={onHideToTray}
       />
     </div>
   );

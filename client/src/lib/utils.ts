@@ -43,8 +43,10 @@ export function generateParticipantId(): string {
 }
 
 /**
- * Detecta se está rodando no Tauri.
+ * Detecta se está rodando no Tauri v2.
+ * `__TAURI_INTERNALS__` sempre existe no WebView do Tauri; `__TAURI__` só com
+ * `app.withGlobalTauri`, que o Velt não usa.
  */
 export function isTauri(): boolean {
-  return typeof window !== 'undefined' && '__TAURI__' in window;
+  return typeof window !== 'undefined' && ('__TAURI_INTERNALS__' in window || '__TAURI__' in window);
 }

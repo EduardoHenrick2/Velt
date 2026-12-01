@@ -1,6 +1,6 @@
 // client/src/components/ControlsBar.tsx
 import { AnimatePresence, motion } from 'framer-motion';
-import { Mic, MicOff, MonitorUp, PhoneOff, Settings, Video, VideoOff } from 'lucide-react';
+import { Mic, MicOff, Minimize2, MonitorUp, PhoneOff, Settings, Video, VideoOff } from 'lucide-react';
 
 import { cn } from '../lib/utils';
 import type { SignalingStatus } from '../hooks/useSignaling';
@@ -18,6 +18,10 @@ export interface ControlsBarProps {
   /** Reservado para compartilhamento de tela. Sem `onToggleScreenShare` o botão não aparece. */
   isScreenSharing?: boolean;
   onToggleScreenShare?: () => void;
+  /** Atalhos globais ativos (desktop), mostrados ao lado de M/C. Ex.: { mute: 'Ctrl+Shift+M' }. */
+  globalShortcuts?: { mute?: string; camera?: string };
+  /** Esconde a janela na bandeja (desktop). Sem ele o botão não aparece. */
+  onHideToTray?: () => void;
 }
 
 const STATUS_UI: Record<SignalingStatus, { label: string; dot: string; text: string }> = {
@@ -28,6 +32,15 @@ const STATUS_UI: Record<SignalingStatus, { label: string; dot: string; text: str
   rejected: { label: 'Recusado', dot: 'velt-status-disconnected', text: 'text-velt-error' },
 };
 
+/** 'Ctrl+Shift+M' -> 'Control+Shift+M' (formato de aria-keyshortcuts). */
+function ariaShortcut(label: string): string {
+  return label.replace(/\bCtrl\b/g, 'Control');
+}
+
+function keyshortcuts(windowKey: string, global: string | undefined): string {
+  return global ? `${windowKey} ${ariaShortcut(global)}` : windowKey;
+}
+
 function Kbd({ children }: { children: string }) {
   return (
     <kbd className="ml-1.5 rounded-sm border border-velt-border bg-velt-bg-primary px-1 font-mono text-[10px] text-velt-text-secondary">
@@ -36,9 +49,20 @@ function Kbd({ children }: { children: string }) {
   );
 }
 
+function ShortcutHint({ label, windowKey, global }: { label: string; windowKey: string; global?: string }) {
+  return (
+    <>
+      {label}
+      <Kbd>{windowKey}</Kbd>
+      {global && <Kbd>{global}</Kbd>}
+    </>
+  );
+}
+
 /**
  * Barra de controles fixa no rodapé: microfone, câmera, dispositivos e sair.
- * Os atalhos M e C são registrados por quem usa a barra (App).
+ * Os atalhos (M/C na janela, Ctrl+Shift+M/C globais no desktop) são
+ * registrados por quem usa a barra; aqui só são exibidos.
  */
 export function ControlsBar({
   isMuted,
@@ -50,6 +74,8 @@ export function ControlsBar({
   connectionStatus,
   isScreenSharing = false,
   onToggleScreenShare,
+  globalShortcuts = {},
+  onHideToTray,
 }: ControlsBarProps) {
   const status = STATUS_UI[connectionStatus];
   const micLabel = isMuted ? 'Ativar microfone' : 'Mutar microfone';
@@ -84,13 +110,13 @@ export function ControlsBar({
                   </motion.span>
                 )}
               </AnimatePresence>
-              <Tooltip content={<>{micLabel}<Kbd>M</Kbd></>}>
+              <Tooltip content={<ShortcutHint label={micLabel} windowKey="M" global={globalShortcuts.mute} />}>
                 <Button
                   size="icon"
                   variant={isMuted ? 'off' : 'secondary'}
                   aria-label={`${micLabel} (M)`}
                   aria-pressed={isMuted}
-                  aria-keyshortcuts="M"
+                  aria-keyshortcuts={keyshortcuts('M', globalShortcuts.mute)}
                   onClick={onToggleMute}
                   className={cn(!isMuted && 'text-velt-accent')}
                 >
@@ -99,13 +125,13 @@ export function ControlsBar({
               </Tooltip>
             </div>
 
-            <Tooltip content={<>{camLabel}<Kbd>C</Kbd></>}>
+            <Tooltip content={<ShortcutHint label={camLabel} windowKey="C" global={globalShortcuts.camera} />}>
               <Button
                 size="icon"
                 variant={isCameraOff ? 'off' : 'secondary'}
                 aria-label={`${camLabel} (C)`}
                 aria-pressed={isCameraOff}
-                aria-keyshortcuts="C"
+                aria-keyshortcuts={keyshortcuts('C', globalShortcuts.camera)}
                 onClick={onToggleCamera}
                 className={cn(!isCameraOff && 'text-velt-accent')}
               >
@@ -132,6 +158,14 @@ export function ControlsBar({
                 <Settings aria-hidden="true" />
               </Button>
             </Tooltip>
+
+            {onHideToTray && (
+              <Tooltip content="Minimizar para a bandeja">
+                <Button size="icon" variant="ghost" aria-label="Minimizar para a bandeja" onClick={onHideToTray}>
+                  <Minimize2 aria-hidden="true" />
+                </Button>
+              </Tooltip>
+            )}
 
             <Tooltip content="Sair da sala">
               <Button variant="danger" aria-label="Sair da sala" onClick={onLeave} className="h-10 px-3 sm:h-12 sm:px-5 [&_svg]:h-5 [&_svg]:w-5">

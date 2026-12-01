@@ -6,6 +6,7 @@ import { DeviceSelector } from './components/DeviceSelector';
 import type { CurrentDevices, DeviceKind } from './components/DeviceSelector';
 import { LoginScreen } from './components/LoginScreen';
 import { RoomView } from './components/RoomView';
+import { GLOBAL_SHORTCUT_LABELS, useTauriIntegration } from './hooks/useTauriIntegration';
 import { useVeltMedia } from './hooks/useVeltMedia';
 
 const DEFAULT_ROOM = 'sala-teste';
@@ -41,6 +42,19 @@ export function App() {
   const { start, stop, toggleMic, toggleCam, switchDevice } = media;
 
   const localStream = media.stream;
+
+  // Desktop: atalhos globais (Ctrl+Shift+M/C) e tooltip da bandeja. No navegador não faz nada.
+  const desktop = useTauriIntegration({
+    inCall: session !== null && localStream !== null,
+    muted: !media.micOn,
+    cameraOff: !media.camOn,
+    onToggleMute: toggleMic,
+    onToggleCamera: toggleCam,
+  });
+  const globalShortcuts = {
+    mute: desktop.activeShortcuts.includes('mute') ? GLOBAL_SHORTCUT_LABELS.mute : undefined,
+    camera: desktop.activeShortcuts.includes('camera') ? GLOBAL_SHORTCUT_LABELS.camera : undefined,
+  };
 
   const handleJoin = async (): Promise<void> => {
     const trimmedRoom = room.trim();
@@ -122,6 +136,8 @@ export function App() {
             onToggleCamera={toggleCam}
             onOpenDevices={() => setDevicesOpen(true)}
             onLeave={handleLeave}
+            globalShortcuts={globalShortcuts}
+            onHideToTray={desktop.hideToTray ?? undefined}
           />
           <DeviceSelector
             open={devicesOpen}
