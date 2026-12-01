@@ -218,7 +218,23 @@ O servidor não está de pé ou a URL está errada. Teste `Invoke-RestMethod htt
 2. Na mesma máquina ou LAN, `connecting` eterno costuma ser VPN, firewall ou antivírus bloqueando UDP. Desligue a VPN e teste de novo.
 3. Em `chrome://webrtc-internals`, veja `candidate-pair`: sem par com `state: succeeded`, nenhum caminho funcionou.
 4. Entre redes diferentes ou NAT simétrico, STUN não basta. O TURN é configurado **no servidor** (`TURN_URLS` e `TURN_SECRET` em `server/.env.example`); o cliente busca uma credencial temporária em `GET /ice-servers`. Confira no console `[Velt] ICE: ... com TURN`. Detalhes em `docs/DEPLOY.md`.
-5. O hook tenta um `restartIce()` automático ao ver `failed`. O log mostra `restarting ICE`.
+5. A recuperação é automática (`services/mediaRecovery.ts`): `disconnected` por mais de 3 s ou `failed` reinicia o ICE até 5 vezes, com espera crescente (0, 2, 4, 8 e 15 s; 10 s por tentativa). O log mostra `media with <id> is recovering (attempt n/5)` e `restarting ICE`. Esgotadas as tentativas, o quadro mostra "Falha na conexão de mídia" com **Tentar de novo**.
+
+### Cenário 6d: Queda de rede durante a chamada (duas máquinas)
+
+O comportamento com WebRTC real já é testado automaticamente (`client/tests/e2e/mediaRecovery.e2e.mjs`, entre duas abas do mesmo computador, com a rede cortada por um proxy UDP). Aqui se confere entre máquinas e redes de verdade.
+
+1. A e B em chamada, em computadores diferentes. Desligue o Wi-Fi de B por ~2 s e religue.
+   - [ ] A mídia volta sozinha; no máximo aparece "Conexão instável" por um instante.
+2. Desligue o Wi-Fi de B por ~15 s e religue.
+   - [ ] Em A, o quadro de B mostra "Conexão instável" e depois "Reconectando mídia... tentativa n de 5". Ao religar, volta em segundos **sem sair da sala** (o contador de participantes não muda; o log não mostra `user-left`).
+   - [ ] Volume escolhido para B, PTT e mute continuam como estavam.
+3. Desligue o Wi-Fi de B por ~2 min.
+   - [ ] Os dois lados chegam a "Falha na conexão de mídia" em até ~2 min e param de tentar. Religue e clique em **Tentar de novo**: volta.
+4. Troque B de rede (Wi-Fi para 4G) no meio da chamada.
+   - [ ] Reconecta com ICE restart (mesmo comportamento do passo 2). Entre redes diferentes isso depende do TURN.
+5. Pare o servidor de sinalização por ~5 s com a chamada ativa (Cenário 5).
+   - [ ] A mídia continua enquanto o WebSocket está fora; quando ele volta, a malha é refeita (sessão nova, limitação N2) e a mídia volta.
 
 ### Não chega offer/answer
 

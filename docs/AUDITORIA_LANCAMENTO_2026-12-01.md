@@ -77,7 +77,7 @@ Legenda de **Situação**: Pronto, Parcial, Não iniciado, Bloqueado.
 | Adaptação automática de qualidade | Parcial | Só o controle de congestionamento do navegador abaixo do teto; o indicador só olha o bitrate (M4) | NÃO TESTADO |
 | Priorizar áudio | Não iniciado | Nenhum sender tem `priority`/`networkPriority` | NÃO TESTADO |
 | Reduzir consumo de banda | Não iniciado | Depende do orçamento | NÃO TESTADO |
-| Reconexões | Parcial | C1 e M1 resolvidos (`4fc0b2d`); M2 em aberto (uma única tentativa de `restartIce`); ver achado N2 | NÃO TESTADO |
+| Reconexões | Parcial | C1 e M1 resolvidos (`4fc0b2d`). M2 resolvido: ICE restart com backoff (até 5 tentativas, orçamento dividido entre os dois lados), estados "instável / reconectando / falha" e "Tentar de novo", candidatos de geração antiga descartados. N2 continua: queda da sinalização refaz a malha (exige mudança de protocolo) | APROVADO (WebRTC real entre duas abas, rede cortada por proxy UDP) / NÃO TESTADO (entre máquinas e redes diferentes, com TURN) |
 | Sala com 6 participantes | Não testado | Exige servidor rodando | NÃO TESTADO |
 | Sala com 12 participantes | Fora do projeto | Limite de 6 no servidor e na regra 1 (ver seção 5) | **REPROVADO** |
 
@@ -182,7 +182,7 @@ A aplicação só pode ser declarada pronta para hospedagem quando todos estes i
 1. ~~velt-9f termina a hospedagem~~: concluído em `39dbc50`.
 2. **velt-c6:**
    1. ~~senha de sala (servidor + cliente)~~: implementada (seção 9), servidor não compilado;
-   2. reconexão de ICE (M2);
+   2. ~~reconexão de ICE (M2)~~: feita (recuperação com backoff; ver Reconexões na seção 4);
    3. orçamento de banda e prioridade de áudio;
    4. entrar sem webcam;
    5. depois as funcionalidades de comunicação, na ordem: chat → indicador de fala → compartilhamento de tela → volume individual → teste de áudio antes de entrar → Push-to-Talk.
