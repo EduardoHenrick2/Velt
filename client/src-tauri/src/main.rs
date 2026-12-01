@@ -170,6 +170,22 @@ fn main() {
                 })
                 .build(),
         )
+        // O "X" da janela NÃO encerra o app: só esconde a janela e a chamada
+        // continua na bandeja (WebSocket e conexões P2P seguem ativos).
+        // O encerramento real acontece apenas por "Sair" no menu da bandeja
+        // (`app.exit(0)`), que não passa por CloseRequested.
+        .on_window_event(|window, event| {
+            if window.label() != MAIN_WINDOW {
+                return;
+            }
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                // Cancela o fechamento nativo e esconde a janela no lugar.
+                api.prevent_close();
+                if let Err(error) = window.hide() {
+                    eprintln!("[velt] falha ao esconder a janela: {error}");
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![update_call_state, hide_to_tray])
         .setup(|app| {
             create_tray(app.handle())?;
