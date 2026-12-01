@@ -1,9 +1,10 @@
 // client/src/components/VideoTile.tsx
 import { memo, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { MicOff, VideoOff } from 'lucide-react';
+import { AudioLines, MicOff, VideoOff } from 'lucide-react';
 
 import { cn } from '../lib/utils';
+import { useVoiceActivity } from '../hooks/useVoiceActivity';
 import { useWebRTCStats } from '../hooks/useWebRTCStats';
 import { QualityIndicator } from './QualityIndicator';
 
@@ -12,7 +13,10 @@ export interface VideoTileProps {
   nickname: string;
   stream: MediaStream | null;
   isLocal: boolean;
-  /** Borda ciano com pulso ("Falando agora"). */
+  /**
+   * Força o indicador "falando" (borda ciano). Ausente: detectado pelo áudio
+   * (useVoiceActivity) — microfone local ou nível RTP do peer.
+   */
   isSpeaking?: boolean;
   /** Microfone desligado: overlay escuro + badge MUTED. */
   isMuted?: boolean;
@@ -105,7 +109,7 @@ export const VideoTile = memo(function VideoTile({
   nickname,
   stream,
   isLocal,
-  isSpeaking = false,
+  isSpeaking,
   isMuted = false,
   isCameraOff = false,
   connectionState,
@@ -117,6 +121,15 @@ export const VideoTile = memo(function VideoTile({
   const showAvatar = !stream || isCameraOff || status !== 'live';
   const label = isLocal ? `${nickname} (você)` : nickname;
 
+  // Só re-renderiza o tile quando liga/desliga. Microfone desligado nunca conta como fala.
+  const detectedSpeaking = useVoiceActivity({
+    stream,
+    isLocal,
+    peerConnection,
+    enabled: isSpeaking === undefined && status === 'live',
+  });
+  const speaking = (isSpeaking ?? detectedSpeaking) && !isMuted && status === 'live';
+
   return (
     <motion.div
       layout
@@ -125,12 +138,13 @@ export const VideoTile = memo(function VideoTile({
       exit={{ opacity: 0, scale: 0.95 }}
       transition={{ duration: 0.2, ease: 'easeInOut' }}
       data-user-id={userId}
+      data-speaking={speaking || undefined}
       role="group"
       aria-label={`Vídeo de ${label}`}
       className={cn(
         // transition-all do .velt-video-tile brigaria com os transforms do Framer Motion.
         'velt-video-tile aspect-video w-full transition-[border-color,box-shadow]',
-        isSpeaking && status === 'live' && 'speaking',
+        speaking && 'speaking',
         className,
       )}
     >
@@ -140,8 +154,9 @@ export const VideoTile = memo(function VideoTile({
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-velt-bg-secondary">
           <div
             className={cn(
-              'flex h-16 w-16 items-center justify-center rounded-full border border-velt-border bg-velt-bg-primary text-xl font-semibold text-velt-text-secondary',
+              'flex h-16 w-16 items-center justify-center rounded-full border border-velt-border bg-velt-bg-primary text-xl font-semibold text-velt-text-secondary transition-[border-color,box-shadow] duration-200',
               status === 'connecting' && 'border-velt-accent animate-pulse-ciano',
+              speaking && 'border-velt-accent text-velt-accent shadow-glow',
               status === 'disconnected' && 'border-velt-error',
             )}
             aria-hidden="true"
@@ -183,6 +198,7 @@ export const VideoTile = memo(function VideoTile({
       <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-black/80 to-transparent px-3 pb-2 pt-6">
         <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-velt-text-primary">
           {isMuted && <MicOff className="h-4 w-4 shrink-0 text-velt-error" aria-label="Microfone mutado" />}
+          {speaking && <AudioLines className="h-4 w-4 shrink-0 text-velt-accent" aria-label="Falando" />}
           <span className="truncate">{label}</span>
         </span>
         {!isLocal && peerConnection && status === 'live' && <TileQuality peerConnection={peerConnection} />}

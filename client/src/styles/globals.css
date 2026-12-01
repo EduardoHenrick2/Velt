@@ -67,7 +67,12 @@
     @apply relative bg-velt-bg-secondary rounded-lg overflow-hidden border border-velt-border transition-all duration-200;
   }
 
-  .velt-video-tile.speaking { @apply border-2 border-velt-accent shadow-glow animate-pulse-ciano; }
+  /* Falando: borda + anel de 1px (box-shadow não muda o layout) e brilho suave.
+     Sem animação infinita: liga/desliga só pela transição do tile. */
+  .velt-video-tile.speaking {
+    border-color: theme('colors.velt.accent');
+    box-shadow: 0 0 0 1px theme('colors.velt.accent'), theme('boxShadow.glow');
+  }
   .velt-video-tile.muted { @apply opacity-70; }
 
   .velt-badge { @apply inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium; }
