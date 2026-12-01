@@ -193,7 +193,8 @@ export function useSignaling({
         }
         const message = parseSignalMessage(event.data);
         if (!message) {
-          console.warn('[Velt] Signaling: dropped invalid message', event.data);
+          // Só o tamanho: o frame pode trazer texto de chat de outra pessoa.
+          console.warn(`[Velt] Signaling: dropped invalid message (${event.data.length} chars)`);
           return;
         }
         callbacksRef.current.onMessage?.(message);
