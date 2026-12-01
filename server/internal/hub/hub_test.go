@@ -42,6 +42,10 @@ func TestJoinAnnouncesToOthersOnly(t *testing.T) {
 	if m := recv(t, a); m == nil || m.Type != models.TypeUserJoined || m.Sender != "b" {
 		t.Fatalf("a should receive user-joined from b, got %+v", m)
 	}
+	// b only receives the state sync about a, never an announcement of itself.
+	if m := recv(t, b); m == nil || m.Type != models.TypeUserJoined || m.Sender != "a" {
+		t.Fatalf("b should receive sync user-joined for a, got %+v", m)
+	}
 	if m := recv(t, b); m != nil {
 		t.Fatalf("b must not receive its own user-joined, got %+v", m)
 	}
@@ -136,6 +140,8 @@ func TestLeaveNotifiesClosesAndCleansUp(t *testing.T) {
 	b := join(t, h, "r", "b")
 	for recv(t, a) != nil {
 	}
+	for recv(t, b) != nil { // drop the initial sync
+	}
 
 	h.Leave(b)
 	h.Leave(b) // idempotent
@@ -169,6 +175,8 @@ func TestFullBufferDropsInsteadOfBlocking(t *testing.T) {
 	a := join(t, h, "r", "a")
 	b := join(t, h, "r", "b")
 	for recv(t, a) != nil {
+	}
+	for recv(t, b) != nil { // drop the initial sync so the buffer starts empty
 	}
 
 	total := models.SendBufferSize + 50
@@ -206,5 +214,107 @@ func TestConcurrentJoinLeaveRoute(t *testing.T) {
 	wg.Wait()
 	if rooms, clients := h.Stats(); rooms != 0 || clients != 0 {
 		t.Fatalf("hub should be empty, got rooms=%d clients=%d", rooms, clients)
+	}
+}
+
+func TestJoinSyncsExistingMembersToNewClientOnly(t *testing.T) {
+	h := New()
+	a := join(t, h, "r", "a")
+	b := join(t, h, "r", "b")
+	// Drain a's announcement of b so only the new join is observed.
+	for recv(t, a) != nil {
+	}
+	for recv(t, b) != nil {
+	}
+
+	c := join(t, h, "r", "c")
+
+	got := map[string]string{}
+	for m := recv(t, c); m != nil; m = recv(t, c) {
+		if m.Type != models.TypeUserJoined {
+			t.Fatalf("c: unexpected message type %s", m.Type)
+		}
+		var p models.UserJoinedPayload
+		if err := json.Unmarshal(m.Payload, &p); err != nil {
+			t.Fatalf("bad payload: %v", err)
+		}
+		if m.Sender != p.UserID {
+			t.Fatalf("sender %q must match payload userId %q", m.Sender, p.UserID)
+		}
+		got[p.UserID] = p.Nickname
+	}
+	if len(got) != 2 || got["a"] != "nick-a" || got["b"] != "nick-b" {
+		t.Fatalf("c should receive a and b with nicknames, got %v", got)
+	}
+
+	// Existing members still get exactly one user-joined for c, and no sync.
+	for _, cl := range []*Client{a, b} {
+		m := recv(t, cl)
+		if m == nil || m.Type != models.TypeUserJoined || m.Sender != "c" {
+			t.Fatalf("%s should receive user-joined from c, got %+v", cl.ID, m)
+		}
+		if extra := recv(t, cl); extra != nil {
+			t.Fatalf("%s got an extra message: %+v", cl.ID, extra)
+		}
+	}
+}
+
+func TestJoinFirstUserGetsNoSync(t *testing.T) {
+	h := New()
+	a := join(t, h, "r", "a")
+	if m := recv(t, a); m != nil {
+		t.Fatalf("first user must not receive anything, got %+v", m)
+	}
+}
+
+func TestFailedJoinSendsNothing(t *testing.T) {
+	h := New()
+	a := join(t, h, "r", "a")
+	dup := NewClient("r", "a", "again")
+	if err := h.Join(dup); !errors.Is(err, ErrDuplicateUser) {
+		t.Fatalf("want ErrDuplicateUser, got %v", err)
+	}
+	if m := recv(t, dup); m != nil {
+		t.Fatalf("rejected client must not get a sync, got %+v", m)
+	}
+	if m := recv(t, a); m != nil {
+		t.Fatalf("existing client must not be notified, got %+v", m)
+	}
+}
+
+// Concurrent joins: every pair must learn about each other exactly once,
+// either through the sync or through the broadcast, never both and never neither.
+func TestConcurrentJoinsSeeEachOtherExactlyOnce(t *testing.T) {
+	const n = models.MaxRoomUsers
+	for round := 0; round < 200; round++ {
+		h := New()
+		clients := make([]*Client, n)
+		var wg sync.WaitGroup
+		for i := 0; i < n; i++ {
+			clients[i] = NewClient("r", fmt.Sprintf("u%d", i), "n")
+			wg.Add(1)
+			go func(c *Client) {
+				defer wg.Done()
+				if err := h.Join(c); err != nil {
+					t.Errorf("join %s: %v", c.ID, err)
+				}
+			}(clients[i])
+		}
+		wg.Wait()
+
+		for _, c := range clients {
+			seen := map[string]int{}
+			for m := recv(t, c); m != nil; m = recv(t, c) {
+				seen[m.Sender]++
+			}
+			if len(seen) != n-1 {
+				t.Fatalf("round %d: %s saw %d peers, want %d", round, c.ID, len(seen), n-1)
+			}
+			for id, count := range seen {
+				if count != 1 {
+					t.Fatalf("round %d: %s saw %s %d times", round, c.ID, id, count)
+				}
+			}
+		}
 	}
 }

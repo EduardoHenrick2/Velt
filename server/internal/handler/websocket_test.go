@@ -71,12 +71,19 @@ func TestSignalingFlow(t *testing.T) {
 	if m := readMsg(t, a); m.Type != models.TypeUserJoined || m.Sender != "b" {
 		t.Fatalf("a expected user-joined from b, got %+v", m)
 	}
+	// State sync: b learns about a (id and nickname) before anything else.
+	m := readMsg(t, b)
+	var joined models.UserJoinedPayload
+	if err := json.Unmarshal(m.Payload, &joined); err != nil ||
+		m.Type != models.TypeUserJoined || joined.UserID != "a" || joined.Nickname != "n-a" {
+		t.Fatalf("b expected sync user-joined for a, got %+v (%v)", m, err)
+	}
 
 	offer := `{"type":"offer","room":"r","sender":"a","target":"b","payload":{"sdp":"v=0"}}`
 	if err := a.WriteMessage(websocket.TextMessage, []byte(offer)); err != nil {
 		t.Fatal(err)
 	}
-	m := readMsg(t, b)
+	m = readMsg(t, b)
 	if m.Type != models.TypeOffer || m.Sender != "a" || m.Target != "b" {
 		t.Fatalf("b expected offer from a, got %+v", m)
 	}
@@ -125,6 +132,7 @@ func TestUnknownTargetKeepsConnection(t *testing.T) {
 	a := dial(t, srv, q("r", "a"))
 	b := dial(t, srv, q("r", "b"))
 	readMsg(t, a) // user-joined
+	readMsg(t, b) // state sync (a announced to b)
 
 	ghost := `{"type":"offer","room":"r","sender":"a","target":"ghost"}`
 	if err := a.WriteMessage(websocket.TextMessage, []byte(ghost)); err != nil {

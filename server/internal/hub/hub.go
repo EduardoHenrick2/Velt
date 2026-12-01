@@ -59,32 +59,69 @@ func New() *Hub {
 	return &Hub{rooms: make(map[string]map[string]*Client)}
 }
 
-// Join registers the client and announces it to the rest of the room.
-// It fails with ErrRoomFull or ErrDuplicateUser without changing any state.
+// Join registers the client, sends it the current room members and announces
+// it to the rest of the room. It fails with ErrRoomFull or ErrDuplicateUser
+// without changing any state.
+//
+// State sync (protocol.md, "Connection Handshake & State Sync"): the new
+// client first receives one user-joined per existing member, then the others
+// receive its user-joined. Everything happens under a single write lock, so
+// each pair of users learns about each other exactly once: a concurrent Join
+// is either fully before this one (included in the sync) or fully after it
+// (announced by its own broadcast). All sends are non-blocking, so holding the
+// lock here is cheap (at most MaxRoomUsers-1 small enqueues).
 func (h *Hub) Join(c *Client) error {
+	joined, err := models.NewUserJoined(c.Room, c.ID, c.Nickname)
+	if err != nil {
+		log.Printf("hub: build user-joined: %v", err)
+	}
+	var joinedData []byte
+	if joined != nil {
+		if joinedData, err = joined.Bytes(); err != nil {
+			log.Printf("hub: encode user-joined: %v", err)
+			joinedData = nil
+		}
+	}
+
 	h.mu.Lock()
+	defer h.mu.Unlock()
+
 	room := h.rooms[c.Room]
 	if room == nil {
 		room = make(map[string]*Client)
 		h.rooms[c.Room] = room
 	}
 	if _, exists := room[c.ID]; exists {
-		h.mu.Unlock()
 		return ErrDuplicateUser
 	}
 	if len(room) >= models.MaxRoomUsers {
-		h.mu.Unlock()
 		return ErrRoomFull
 	}
-	room[c.ID] = c
-	h.mu.Unlock()
 
-	msg, err := models.NewUserJoined(c.Room, c.ID, c.Nickname)
-	if err != nil {
-		log.Printf("hub: build user-joined: %v", err)
-		return nil
+	// Initial sync: one user-joined per existing member, only to the new client.
+	for id, peer := range room {
+		msg, err := models.NewUserJoined(c.Room, id, peer.Nickname)
+		if err != nil {
+			log.Printf("hub: build sync user-joined for %s: %v", id, err)
+			continue
+		}
+		data, err := msg.Bytes()
+		if err != nil {
+			log.Printf("hub: encode sync user-joined for %s: %v", id, err)
+			continue
+		}
+		enqueue(c, data)
 	}
-	h.broadcast(c.Room, c.ID, msg)
+
+	room[c.ID] = c
+
+	if joinedData != nil {
+		for id, peer := range room {
+			if id != c.ID {
+				enqueue(peer, joinedData)
+			}
+		}
+	}
 	return nil
 }
 
