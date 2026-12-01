@@ -27,14 +27,23 @@ Usado para negociação P2P. O campo `target` é **obrigatório** nestes tipos.
 #### offer
 
 - **Descrição:** Proposta de conexão WebRTC.
-- **Payload:** `{ "sdp": "string" }`
+- **Payload:** `{ "sdp": "string", "screen": { "streamId": "string" } (opcional) }`
 - **Roteamento:** Enviado APENAS para o `target`.
 
 #### answer
 
 - **Descrição:** Resposta à proposta de conexão.
-- **Payload:** `{ "sdp": "string" }`
+- **Payload:** `{ "sdp": "string", "screen": { "streamId": "string" } (opcional) }`
 - **Roteamento:** Enviado APENAS para o `target`.
+
+#### Campo `screen` (compartilhamento de tela)
+
+- Cada `offer`/`answer` descreve as mídias que o **remetente** envia. Com `screen`, o remetente está compartilhando a tela e as tracks dela chegam no stream cujo id (o `msid` do SDP, `RTCTrackEvent.streams[0].id` no receptor) é `screen.streamId`. Sem `screen`, ele não está compartilhando.
+- O receptor guarda o último `screen` aceito de cada peer: o de uma `offer` aceita (não ignorada por colisão) ou o de uma `answer` aplicada. Os streams com outro id são a câmera/microfone.
+- O stream da tela mantém o mesmo id enquanto o compartilhamento durar, inclusive ao trocar a fonte (`replaceTrack`, sem renegociação). Encerrar remove as tracks da tela e renegocia, e a mensagem seguinte vem sem `screen`.
+- Quem entra depois ou reconecta recebe o estado na primeira `offer`/`answer` da conexão nova. Não há mensagem própria nem estado no servidor.
+- `streamId`: string não vazia de até 64 caracteres. Valor inválido é tratado como ausente.
+- **Servidor:** nada muda. O payload de sinalização é repassado sem ser lido (o limite de tamanho continua valendo). Clientes antigos ignoram o campo.
 
 #### candidate
 
@@ -196,6 +205,7 @@ Resposta 200:
 
 - Ao receber `user-joined` (anúncio ou sync inicial), criar `RTCPeerConnection` e enviar `offer` com `target` definido. Colisões de offer são resolvidas por perfect negotiation.
 - Ao receber `offer`, processar e enviar `answer` com `target` definido.
+- Em toda `offer`/`answer` enviada, incluir `screen` se e só se houver tracks de tela sendo enviadas nessa conexão (ver "Campo `screen`").
 - Ao receber `candidate`, adicionar ao `RTCPeerConnection` correspondente.
 - Nunca enviar `offer/answer/candidate` sem `target` definido.
 
