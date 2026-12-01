@@ -59,6 +59,14 @@ interface PeerEntry {
   polite: boolean;
   makingOffer: boolean;
   ignoreOffer: boolean;
+  /**
+   * Aplicando a answer à nossa offer (setRemoteDescription em andamento). Uma
+   * offer que chega nesse meio-tempo NÃO é colisão: o estado só parece
+   * have-local-offer até o SRD terminar. Sem isso o lado não educado ignorava
+   * a offer e o educado ficava preso esperando uma answer que nunca vinha
+   * (isSettingRemoteAnswerPending do "perfect negotiation" do MDN).
+   */
+  settingRemoteAnswer: boolean;
   /** Candidates que chegaram antes do remoteDescription (ou da geração ICE nova). */
   pendingCandidates: RTCIceCandidateInit[];
   remoteStream: MediaStream | null;
@@ -290,6 +298,7 @@ export function useWebRTC({
         pc,
         makingOffer: false,
         ignoreOffer: false,
+        settingRemoteAnswer: false,
         pendingCandidates: [],
         remoteStream: null,
         remoteUfrag: null,
@@ -380,7 +389,8 @@ export function useWebRTC({
       const entry = existing ?? createPeer(from, false);
       const { pc } = entry;
 
-      const collision = entry.makingOffer || pc.signalingState !== 'stable';
+      const readyForOffer = !entry.makingOffer && (pc.signalingState === 'stable' || entry.settingRemoteAnswer);
+      const collision = !readyForOffer;
       entry.ignoreOffer = !entry.polite && collision;
       if (entry.ignoreOffer) {
         console.warn(`[Velt] WebRTC: offer collision with ${from}, ignoring (impolite)`);
@@ -421,7 +431,12 @@ export function useWebRTC({
         return;
       }
       entry.remoteUfrag = iceUfragOf(sdp) ?? entry.remoteUfrag; // síncrono, antes do SRD
-      await entry.pc.setRemoteDescription({ type: 'answer', sdp });
+      entry.settingRemoteAnswer = true;
+      try {
+        await entry.pc.setRemoteDescription({ type: 'answer', sdp });
+      } finally {
+        entry.settingRemoteAnswer = false;
+      }
       if (!isCurrent(entry)) return;
       await flushCandidates(entry);
       await applyQuality(entry.pc, from);
