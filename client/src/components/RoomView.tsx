@@ -7,6 +7,7 @@ import { useWebRTC } from '../hooks/useWebRTC';
 import { loadIceServers } from '../services/webrtcConfig';
 import { CloseCode } from '../types/protocol';
 import { ControlsBar } from './ControlsBar';
+import type { PttControls } from './ControlsBar';
 import { Button } from './ui/Button';
 import { VideoGrid } from './VideoGrid';
 import type { GridParticipant } from './VideoGrid';
@@ -34,6 +35,15 @@ export interface RoomViewProps {
    * com o botão Voltar, como nas outras recusas.
    */
   onWrongPassword?: () => void;
+  /**
+   * O áudio local está saindo (mute manual + PTT + microfone disponível).
+   * O quadro local mostra "mutado" quando não está. Padrão: micOn.
+   */
+  transmitting?: boolean;
+  /** Microfone desconectado (track terminou). Padrão: true. */
+  micAvailable?: boolean;
+  /** Push-to-Talk na barra de controles. Sem ele, só o microfone convencional. */
+  ptt?: PttControls;
 }
 
 interface RemotePeer {
@@ -90,6 +100,9 @@ export function RoomView({
   onHideToTray,
   password = '',
   onWrongPassword,
+  transmitting = micOn,
+  micAvailable = true,
+  ptt,
 }: RoomViewProps) {
   const [peers, setPeers] = useState<Map<string, RemotePeer>>(new Map());
 
@@ -160,7 +173,8 @@ export function RoomView({
       userId,
       nickname,
       stream: localStream,
-      isMuted: !micOn,
+      // Mostra o que os outros ouvem: com o PTT solto, o quadro local aparece mutado.
+      isMuted: !transmitting,
       isCameraOff: !camOn,
     },
     ...[...peers.entries()].map(([peerId, peer]) => ({
@@ -220,6 +234,8 @@ export function RoomView({
         connectionStatus={iceReady ? signaling.connectionStatus : 'connecting'}
         globalShortcuts={globalShortcuts}
         onHideToTray={onHideToTray}
+        ptt={ptt}
+        micUnavailable={!micAvailable}
       />
     </div>
   );

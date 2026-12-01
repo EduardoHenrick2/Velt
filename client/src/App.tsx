@@ -4,10 +4,14 @@ import { MotionConfig } from 'framer-motion';
 
 import { DeviceSelector } from './components/DeviceSelector';
 import type { CurrentDevices, DeviceKind } from './components/DeviceSelector';
+import type { PttControls } from './components/ControlsBar';
 import { LoginScreen } from './components/LoginScreen';
+import { PushToTalkSettings } from './components/PushToTalkSettings';
 import { RoomView, WRONG_PASSWORD_MESSAGE } from './components/RoomView';
+import { usePushToTalk } from './hooks/usePushToTalk';
 import { GLOBAL_SHORTCUT_LABELS, useTauriIntegration } from './hooks/useTauriIntegration';
 import { useVeltMedia } from './hooks/useVeltMedia';
+import { isTransmitting, pttAriaKey, pttKeyLabel, pttVisualState } from './services/pushToTalk';
 import { validateRoomPassword } from './services/signalingUrl';
 
 const DEFAULT_ROOM = 'sala-teste';
@@ -43,9 +47,30 @@ export function App() {
   const [audioOutputId, setAudioOutputId] = useState<string | null>(null);
 
   const media = useVeltMedia();
-  const { start, stop, toggleMic, toggleCam, switchDevice } = media;
+  const { start, stop, toggleMic, toggleCam, switchDevice, setTransmitGate } = media;
 
   const localStream = media.stream;
+
+  // Push-to-Talk: abre/fecha o portão do áudio no próprio evento de tecla/ponteiro.
+  // O mute manual (media.micOn) continua valendo por cima.
+  const ptt = usePushToTalk({ active: session !== null && localStream !== null, onGateChange: setTransmitGate });
+  const { releaseAll: releasePtt } = ptt;
+  const transmitInput = {
+    mode: ptt.mode,
+    held: ptt.held,
+    manualMuted: !media.micOn,
+    micAvailable: media.micAvailable,
+  };
+  const transmitting = isTransmitting(transmitInput);
+  const pttControls: PttControls = {
+    mode: ptt.mode,
+    onToggleMode: () => ptt.setMode(ptt.mode === 'ptt' ? 'normal' : 'ptt'),
+    state: pttVisualState(transmitInput),
+    keyLabel: pttKeyLabel(ptt.code),
+    ariaKey: pttAriaKey(ptt.code),
+    onPress: ptt.press,
+    onRelease: ptt.release,
+  };
 
   // Desktop: atalhos globais (Ctrl+Shift+M/C) e tooltip da bandeja. No navegador não faz nada.
   const desktop = useTauriIntegration({
@@ -89,21 +114,24 @@ export function App() {
 
   const handleLeave = useCallback((): void => {
     // Desmontar o RoomView fecha o WebSocket e as RTCPeerConnections nos hooks.
+    // O PTT solta antes de parar as tracks: nada fica transmitindo na saída.
+    releasePtt();
     setDevicesOpen(false);
     setSession(null);
     setPassword('');
     stop();
-  }, [stop]);
+  }, [stop, releasePtt]);
 
   // O servidor recusou a senha (4004): volta à tela de entrada com o erro,
   // mantendo sala e apelido, e libera câmera e microfone.
   const handleWrongPassword = useCallback((): void => {
+    releasePtt();
     setDevicesOpen(false);
     setSession(null);
     setPassword('');
     stop();
     setError(WRONG_PASSWORD_MESSAGE);
-  }, [stop]);
+  }, [stop, releasePtt]);
 
   const handleDeviceChange = useCallback(
     async (kind: DeviceKind, deviceId: string): Promise<void> => {
@@ -160,6 +188,9 @@ export function App() {
             onLeave={handleLeave}
             globalShortcuts={globalShortcuts}
             onHideToTray={desktop.hideToTray ?? undefined}
+            transmitting={transmitting}
+            micAvailable={media.micAvailable}
+            ptt={pttControls}
           />
           <DeviceSelector
             open={devicesOpen}
@@ -167,6 +198,15 @@ export function App() {
             currentDevices={currentDevices}
             onDeviceChange={handleDeviceChange}
             previewStream={localStream}
+            extraSettings={
+              <PushToTalkSettings
+                mode={ptt.mode}
+                onModeChange={ptt.setMode}
+                code={ptt.code}
+                onCodeChange={ptt.setCode}
+                isDesktop={desktop.isDesktop}
+              />
+            }
           />
         </>
       ) : (

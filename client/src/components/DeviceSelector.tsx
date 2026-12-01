@@ -1,5 +1,6 @@
 // client/src/components/DeviceSelector.tsx
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { LoaderCircle, Mic, TriangleAlert, Video, Volume2 } from 'lucide-react';
 
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/Dialog';
@@ -17,6 +18,8 @@ export interface DeviceSelectorProps {
   onDeviceChange: (kind: DeviceKind, deviceId: string) => Promise<void>;
   /** Stream local, usado no preview da câmera selecionada. */
   previewStream: MediaStream | null;
+  /** Configurações extras exibidas abaixo dos dispositivos (ex.: Push-to-Talk). */
+  extraSettings?: ReactNode;
 }
 
 /** Saída de áudio exige HTMLMediaElement.setSinkId (Chrome, Edge, WebView2). */
@@ -138,7 +141,14 @@ function DeviceField({ kind, devices, value, pending, disabled, onChange }: Devi
  * Modal de seleção de microfone, câmera e saída de áudio.
  * A troca é aplicada na hora; o preview mostra a câmera em uso.
  */
-export function DeviceSelector({ open, onOpenChange, currentDevices, onDeviceChange, previewStream }: DeviceSelectorProps) {
+export function DeviceSelector({
+  open,
+  onOpenChange,
+  currentDevices,
+  onDeviceChange,
+  previewStream,
+  extraSettings,
+}: DeviceSelectorProps) {
   const devices = useMediaDevices(open);
   const [pendingKind, setPendingKind] = useState<DeviceKind | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -198,6 +208,8 @@ export function DeviceSelector({ open, onOpenChange, currentDevices, onDeviceCha
               {error}
             </p>
           )}
+
+          {extraSettings}
         </div>
       </DialogContent>
     </Dialog>
