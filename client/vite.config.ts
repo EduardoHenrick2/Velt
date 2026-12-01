@@ -11,5 +11,7 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    // Sem isso o Vite vigia src-tauri/target e trava/gasta CPU durante o cargo build.
+    watch: { ignored: ['**/src-tauri/**'] },
   },
 });
