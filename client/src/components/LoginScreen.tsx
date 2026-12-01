@@ -2,7 +2,7 @@
 import { useId, useState } from 'react';
 import type { FormEvent } from 'react';
 import { motion } from 'framer-motion';
-import { Eye, EyeOff, LoaderCircle, TriangleAlert } from 'lucide-react';
+import { AudioLines, Eye, EyeOff, LoaderCircle, TriangleAlert } from 'lucide-react';
 
 import { MAX_PASSWORD_BYTES } from '../services/signalingUrl';
 
@@ -18,6 +18,8 @@ export interface LoginScreenProps {
   /** Aguardando permissão de câmera/microfone. */
   isJoining: boolean;
   error: string | null;
+  /** Abre o teste de microfone e som. Sem ele, o botão não aparece. */
+  onOpenAudioTest?: () => void;
 }
 
 const MAX_FIELD_LENGTH = 64; // protocol.md, Connection Handshake
@@ -37,6 +39,7 @@ export function LoginScreen({
   onSubmit,
   isJoining,
   error,
+  onOpenAudioTest,
 }: LoginScreenProps) {
   const roomId = useId();
   const nicknameId = useId();
@@ -156,6 +159,18 @@ export function LoginScreen({
           {isJoining && <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />}
           {isJoining ? 'Aguardando câmera...' : 'Entrar na sala'}
         </button>
+
+        {onOpenAudioTest && (
+          <button
+            type="button"
+            onClick={onOpenAudioTest}
+            disabled={isJoining}
+            className="velt-btn-secondary -mt-2 flex items-center justify-center gap-2 disabled:opacity-60"
+          >
+            <AudioLines className="h-4 w-4" aria-hidden="true" />
+            Testar microfone e som
+          </button>
+        )}
       </motion.form>
     </main>
   );

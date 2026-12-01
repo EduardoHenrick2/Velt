@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { MotionConfig } from 'framer-motion';
 
+import { AudioTestDialog } from './components/AudioTestDialog';
 import { DeviceSelector } from './components/DeviceSelector';
 import type { CurrentDevices, DeviceKind } from './components/DeviceSelector';
 import type { PttControls } from './components/ControlsBar';
@@ -45,6 +46,9 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [devicesOpen, setDevicesOpen] = useState(false);
   const [audioOutputId, setAudioOutputId] = useState<string | null>(null);
+  // Teste de áudio do lobby: o microfone escolhido nele é o preferido ao entrar.
+  const [audioTestOpen, setAudioTestOpen] = useState(false);
+  const [preferredMicId, setPreferredMicId] = useState<string | null>(null);
 
   const media = useVeltMedia();
   const { start, stop, toggleMic, toggleCam, switchDevice, setTransmitGate } = media;
@@ -100,7 +104,7 @@ export function App() {
     setError(null);
     setIsJoining(true);
     try {
-      await start();
+      await start({ audioInputId: preferredMicId });
       const finalNickname = nickname.trim() || `user-${userId.slice(0, 4)}`;
       setRoom(trimmedRoom);
       setNickname(finalNickname);
@@ -220,8 +224,18 @@ export function App() {
           onSubmit={() => void handleJoin()}
           isJoining={isJoining}
           error={error}
+          onOpenAudioTest={() => setAudioTestOpen(true)}
         />
       )}
+      {/* Só no lobby: fechar o modal (ou entrar na sala) libera o microfone do teste. */}
+      <AudioTestDialog
+        open={audioTestOpen && !session}
+        onOpenChange={setAudioTestOpen}
+        audioInputId={preferredMicId}
+        audioOutputId={audioOutputId}
+        onAudioInputChange={setPreferredMicId}
+        onAudioOutputChange={setAudioOutputId}
+      />
     </MotionConfig>
   );
 }
