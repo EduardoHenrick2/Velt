@@ -1,14 +1,19 @@
 // client/src/components/LoginScreen.tsx
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import type { FormEvent } from 'react';
 import { motion } from 'framer-motion';
-import { LoaderCircle, TriangleAlert } from 'lucide-react';
+import { Eye, EyeOff, LoaderCircle, TriangleAlert } from 'lucide-react';
+
+import { MAX_PASSWORD_BYTES } from '../services/signalingUrl';
 
 export interface LoginScreenProps {
   room: string;
   nickname: string;
+  /** Senha da sala; vazia = sala aberta. */
+  password: string;
   onRoomChange: (value: string) => void;
   onNicknameChange: (value: string) => void;
+  onPasswordChange: (value: string) => void;
   onSubmit: () => void;
   /** Aguardando permissão de câmera/microfone. */
   isJoining: boolean;
@@ -21,19 +26,24 @@ const inputClass =
   'w-full rounded-md border border-velt-border bg-velt-bg-primary px-3 py-2 text-base text-velt-text-primary ' +
   'placeholder:text-velt-text-muted transition-colors duration-150 focus:border-velt-accent';
 
-/** Tela de entrada: Room ID + Nickname. */
+/** Tela de entrada: sala, apelido e senha opcional. */
 export function LoginScreen({
   room,
   nickname,
+  password,
   onRoomChange,
   onNicknameChange,
+  onPasswordChange,
   onSubmit,
   isJoining,
   error,
 }: LoginScreenProps) {
   const roomId = useId();
   const nicknameId = useId();
+  const passwordId = useId();
+  const passwordHintId = useId();
   const errorId = useId();
+  const [showPassword, setShowPassword] = useState(false);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
@@ -87,6 +97,44 @@ export function LoginScreen({
             autoFocus
             onChange={(e) => onNicknameChange(e.target.value)}
           />
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <label htmlFor={passwordId} className="text-sm text-velt-text-secondary">
+            Senha da sala <span className="text-velt-text-muted">(opcional)</span>
+          </label>
+          <div className="relative">
+            <input
+              id={passwordId}
+              type={showPassword ? 'text' : 'password'}
+              className={`${inputClass} pr-10`}
+              value={password}
+              maxLength={MAX_PASSWORD_BYTES}
+              // Senha de sala, não da conta: o gerenciador de senhas não deve salvá-la.
+              autoComplete="off"
+              spellCheck={false}
+              aria-describedby={passwordHintId}
+              aria-invalid={error !== null && password !== '' ? true : undefined}
+              onChange={(e) => onPasswordChange(e.target.value)}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+              aria-pressed={showPassword}
+              aria-controls={passwordId}
+              className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-md text-velt-text-muted transition-colors duration-150 hover:text-velt-text-primary focus-visible:text-velt-accent"
+            >
+              {showPassword ? (
+                <EyeOff className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Eye className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
+          </div>
+          <p id={passwordHintId} className="text-xs text-velt-text-muted">
+            Quem cria a sala define a senha. Para entrar numa sala sem senha, deixe em branco.
+          </p>
         </div>
 
         {error && (

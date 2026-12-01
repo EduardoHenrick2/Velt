@@ -1,5 +1,5 @@
 // client/src/components/RoomView.tsx
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { TriangleAlert, Users } from 'lucide-react';
 
 import { useSignaling } from '../hooks/useSignaling';
@@ -14,6 +14,8 @@ import type { GridParticipant } from './VideoGrid';
 export interface RoomViewProps {
   room: string;
   nickname: string;
+  /** Senha da sala ('' = sala aberta). Vai para o servidor em cada (re)conexão. */
+  password?: string;
   localStream: MediaStream;
   micOn: boolean;
   camOn: boolean;
@@ -27,6 +29,11 @@ export interface RoomViewProps {
   globalShortcuts?: { mute?: string; camera?: string };
   /** Esconde a janela na bandeja (só no desktop). */
   onHideToTray?: () => void;
+  /**
+   * O servidor recusou a senha (4004). Sem este callback, a sala mostra o aviso
+   * com o botão Voltar, como nas outras recusas.
+   */
+  onWrongPassword?: () => void;
 }
 
 interface RemotePeer {
@@ -34,6 +41,13 @@ interface RemotePeer {
   stream: MediaStream | null;
   connectionState: RTCPeerConnectionState | undefined;
 }
+
+/**
+ * O servidor não diz se a senha estava errada, faltando ou sobrando (sala
+ * aberta), de propósito. A mensagem cobre os três casos.
+ */
+export const WRONG_PASSWORD_MESSAGE =
+  'Senha incorreta. Se a sala não tem senha, deixe o campo em branco.';
 
 function rejectionMessage(code: number | null): string {
   switch (code) {
@@ -43,7 +57,9 @@ function rejectionMessage(code: number | null): string {
       // Improvável: cada conexão usa um id aleatório novo.
       return 'Conflito de sessão com o servidor. Saia e entre novamente.';
     case CloseCode.InvalidProtocol:
-      return 'O servidor recusou os dados de entrada (sala ou apelido inválidos).';
+      return 'O servidor recusou os dados de entrada (sala, apelido ou senha inválidos).';
+    case CloseCode.WrongPassword:
+      return WRONG_PASSWORD_MESSAGE;
     default:
       return 'O servidor recusou a conexão.';
   }
@@ -72,6 +88,8 @@ export function RoomView({
   onLeave,
   globalShortcuts,
   onHideToTray,
+  password = '',
+  onWrongPassword,
 }: RoomViewProps) {
   const [peers, setPeers] = useState<Map<string, RemotePeer>>(new Map());
 
@@ -100,8 +118,17 @@ export function RoomView({
   }, []);
 
   // O userId é gerado pelo useSignaling e muda a cada (re)conexão.
-  const signaling = useSignaling({ room, nickname, enabled: iceReady });
+  const signaling = useSignaling({ room, nickname, password, enabled: iceReady });
   const { userId } = signaling;
+
+  // Senha recusada: volta para a tela de entrada, onde o usuário corrige a senha.
+  const wrongPassword =
+    signaling.connectionStatus === 'rejected' && signaling.closeCode === CloseCode.WrongPassword;
+  const onWrongPasswordRef = useRef(onWrongPassword);
+  onWrongPasswordRef.current = onWrongPassword;
+  useEffect(() => {
+    if (wrongPassword) onWrongPasswordRef.current?.();
+  }, [wrongPassword]);
 
   const { getPeerConnection } = useWebRTC({
     localStream,

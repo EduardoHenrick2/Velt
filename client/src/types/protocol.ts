@@ -99,6 +99,8 @@ export const CloseCode = {
   RoomFull: 4001,
   DuplicateUser: 4002,
   InvalidProtocol: 4003,
+  /** Senha errada, ausente numa sala protegida ou informada numa sala aberta. */
+  WrongPassword: 4004,
 } as const;
 
 /** Fechamentos que NÃO devem causar reconexão automática com os mesmos parâmetros. */
@@ -106,7 +108,8 @@ export function isFatalCloseCode(code: number): boolean {
   return (
     code === CloseCode.RoomFull ||
     code === CloseCode.DuplicateUser ||
-    code === CloseCode.InvalidProtocol
+    code === CloseCode.InvalidProtocol ||
+    code === CloseCode.WrongPassword
   );
 }
 

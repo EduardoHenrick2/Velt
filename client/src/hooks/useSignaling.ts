@@ -1,6 +1,7 @@
 // client/src/hooks/useSignaling.ts
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { buildSignalingUrl, redactSignalingUrl } from '@/services/signalingUrl';
 import { SIGNALING_BASE_URL } from '@/services/webrtcConfig';
 import {
   isFatalCloseCode,
@@ -15,7 +16,7 @@ export type SignalingStatus =
   | 'connected'
   | 'reconnecting' // aguardando backoff ou tentando de novo
   | 'closed' // desmontado ou desabilitado
-  | 'rejected'; // servidor recusou (4001/4002/4003): não reconecta
+  | 'rejected'; // servidor recusou (4001/4002/4003/4004): não reconecta
 
 const BACKOFF_BASE_MS = 1_000;
 const BACKOFF_MAX_MS = 30_000;
@@ -28,6 +29,11 @@ export type OpenListener = () => void;
 export interface UseSignalingProps {
   room: string;
   nickname: string;
+  /**
+   * Senha da sala (protocol.md, "Senha da sala"). Vazia ou ausente = sala
+   * aberta. Reenviada em cada reconexão; nunca aparece nos logs.
+   */
+  password?: string;
   /** Desliga a conexão sem desmontar o componente. Padrão: true. */
   enabled?: boolean;
   /** Base do servidor (ws://host:porta). Padrão: VITE_SIGNALING_URL (ver webrtcConfig.ts). */
@@ -65,19 +71,8 @@ export interface SignalingApi {
   closeCode: number | null;
 }
 
-/** Monta `ws://host/ws?room=...&userId=...&nickname=...` com escape correto. */
-export function buildSignalingUrl(
-  baseUrl: string,
-  room: string,
-  userId: string,
-  nickname: string,
-): string {
-  const url = new URL('/ws', baseUrl);
-  url.searchParams.set('room', room);
-  url.searchParams.set('userId', userId);
-  url.searchParams.set('nickname', nickname);
-  return url.toString();
-}
+// Mantido exportado daqui por compatibilidade; a implementação mora em services/signalingUrl.ts.
+export { buildSignalingUrl };
 
 /** 1s, 2s, 4s, 8s, 16s, 30s, 30s... */
 export function backoffDelay(attempt: number): number {
@@ -102,7 +97,8 @@ function isQueueable(signal: OutgoingSignal): boolean {
  *   a reconexão seria recusada com 4002 e o usuário ficaria preso.
  * - Reconecta com backoff exponencial (reseta ao conectar).
  * - Enquanto offline, enfileira só chat; sinalização WebRTC antiga é descartada.
- * - Não reconecta quando o servidor recusa a entrada (4001/4002/4003).
+ * - Não reconecta quando o servidor recusa a entrada (4001/4002/4003/4004).
+ * - Envia a senha da sala (se houver) em toda conexão; os logs mostram `***`.
  * - Fecha o socket e limpa timers ao desmontar.
  *
  * Os callbacks são lidos por ref: trocar uma função inline não reconecta.
@@ -110,6 +106,7 @@ function isQueueable(signal: OutgoingSignal): boolean {
 export function useSignaling({
   room,
   nickname,
+  password = '',
   enabled = true,
   baseUrl = SIGNALING_BASE_URL,
   onMessage,
@@ -156,8 +153,10 @@ export function useSignaling({
       userIdRef.current = sessionId;
       setUserId(sessionId);
 
-      const url = buildSignalingUrl(baseUrl, room, sessionId, nickname);
-      if (import.meta.env.DEV) console.log(`[Velt] Signaling: connecting (attempt ${attempt + 1}) ${url}`);
+      const url = buildSignalingUrl(baseUrl, room, sessionId, nickname, password);
+      if (import.meta.env.DEV) {
+        console.log(`[Velt] Signaling: connecting (attempt ${attempt + 1}) ${redactSignalingUrl(url)}`);
+      }
       const socket = new WebSocket(url);
       socketRef.current = socket;
 
@@ -252,7 +251,7 @@ export function useSignaling({
       queueRef.current = [];
       setConnectionStatus('closed');
     };
-  }, [enabled, baseUrl, room, nickname]);
+  }, [enabled, baseUrl, room, nickname, password]);
 
   const getUserId = useCallback((): string => userIdRef.current, []);
 

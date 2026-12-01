@@ -5,15 +5,18 @@ import { MotionConfig } from 'framer-motion';
 import { DeviceSelector } from './components/DeviceSelector';
 import type { CurrentDevices, DeviceKind } from './components/DeviceSelector';
 import { LoginScreen } from './components/LoginScreen';
-import { RoomView } from './components/RoomView';
+import { RoomView, WRONG_PASSWORD_MESSAGE } from './components/RoomView';
 import { GLOBAL_SHORTCUT_LABELS, useTauriIntegration } from './hooks/useTauriIntegration';
 import { useVeltMedia } from './hooks/useVeltMedia';
+import { validateRoomPassword } from './services/signalingUrl';
 
 const DEFAULT_ROOM = 'sala-teste';
 
 interface Session {
   room: string;
   nickname: string;
+  /** Só em memória, enquanto a sessão existir (necessária para reconectar). */
+  password: string;
 }
 
 /** Atalhos não disparam enquanto o usuário digita. */
@@ -32,6 +35,7 @@ export function App() {
   const [userId] = useState<string>(() => crypto.randomUUID());
   const [room, setRoom] = useState(DEFAULT_ROOM);
   const [nickname, setNickname] = useState('');
+  const [password, setPassword] = useState('');
   const [session, setSession] = useState<Session | null>(null);
   const [isJoining, setIsJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,6 +66,12 @@ export function App() {
       setError('Informe o nome da sala.');
       return;
     }
+    // A senha não é aparada: o servidor compara exatamente o que foi digitado.
+    const passwordError = validateRoomPassword(password);
+    if (passwordError) {
+      setError(passwordError);
+      return;
+    }
     setError(null);
     setIsJoining(true);
     try {
@@ -69,7 +79,7 @@ export function App() {
       const finalNickname = nickname.trim() || `user-${userId.slice(0, 4)}`;
       setRoom(trimmedRoom);
       setNickname(finalNickname);
-      setSession({ room: trimmedRoom, nickname: finalNickname });
+      setSession({ room: trimmedRoom, nickname: finalNickname, password });
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Erro ao acessar a mídia.');
     } finally {
@@ -81,7 +91,18 @@ export function App() {
     // Desmontar o RoomView fecha o WebSocket e as RTCPeerConnections nos hooks.
     setDevicesOpen(false);
     setSession(null);
+    setPassword('');
     stop();
+  }, [stop]);
+
+  // O servidor recusou a senha (4004): volta à tela de entrada com o erro,
+  // mantendo sala e apelido, e libera câmera e microfone.
+  const handleWrongPassword = useCallback((): void => {
+    setDevicesOpen(false);
+    setSession(null);
+    setPassword('');
+    stop();
+    setError(WRONG_PASSWORD_MESSAGE);
   }, [stop]);
 
   const handleDeviceChange = useCallback(
@@ -127,6 +148,8 @@ export function App() {
           <RoomView
             room={session.room}
             nickname={session.nickname}
+            password={session.password}
+            onWrongPassword={handleWrongPassword}
             localStream={localStream}
             micOn={media.micOn}
             camOn={media.camOn}
@@ -150,8 +173,10 @@ export function App() {
         <LoginScreen
           room={room}
           nickname={nickname}
+          password={password}
           onRoomChange={setRoom}
           onNicknameChange={setNickname}
+          onPasswordChange={setPassword}
           onSubmit={() => void handleJoin()}
           isJoining={isJoining}
           error={error}
