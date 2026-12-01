@@ -337,7 +337,6 @@ export function useWebRTC({
         console.warn(`[Velt] WebRTC: candidate from unknown peer ${from}`);
         return;
       }
-      if (entry.ignoreOffer) return; // descartamos a offer correspondente
 
       const init: RTCIceCandidateInit = {
         candidate: payload.candidate,
@@ -351,7 +350,10 @@ export function useWebRTC({
       try {
         await entry.pc.addIceCandidate(init);
       } catch (error) {
-        console.warn(`[Velt] WebRTC: addIceCandidate from ${from} failed`, error);
+        // Candidates da offer ignorada (glare) falham de propósito. Os da answer
+        // à nossa própria offer precisam ser aplicados, por isso não descartamos
+        // tudo quando ignoreOffer está ligado.
+        if (!entry.ignoreOffer) console.warn(`[Velt] WebRTC: addIceCandidate from ${from} failed`, error);
       }
     };
 

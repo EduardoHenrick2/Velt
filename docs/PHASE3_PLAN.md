@@ -39,7 +39,7 @@ Regras:
 
 ## 2. Bloqueadores (resolver antes de começar a UI)
 
-1. **Nicknames de quem já estava na sala.** O novo usuário nunca recebe `user-joined` dos antigos (`protocol.md`, Connection Handshake), e `useWebRTC` só chama `onPeerJoin` em `user-joined`. O tile do peer antigo ficaria sem nome. Decidir e registrar em `protocol.md` **antes** de codar (regra "nunca modificar o contrato sem atualizar o protocol.md"). Opções:
+1. ~~**Nicknames de quem já estava na sala.**~~ RESOLVIDO: o servidor envia sync inicial de `user-joined` ao novo cliente (`protocol.md`, "Connection Handshake & State Sync"). Falta validar no navegador. Texto original do problema: O novo usuário nunca recebe `user-joined` dos antigos (`protocol.md`, Connection Handshake), e `useWebRTC` só chama `onPeerJoin` em `user-joined`. O tile do peer antigo ficaria sem nome. Decidir e registrar em `protocol.md` **antes** de codar (regra "nunca modificar o contrato sem atualizar o protocol.md"). Opções:
    - a. o servidor envia ao entrante um `user-joined` por usuário já presente (mudança de servidor e contrato);
    - b. o `payload` da `offer` carrega `nickname` (mudança de contrato e do hook);
    - c. mensagem nova `room-state` com a lista de participantes.

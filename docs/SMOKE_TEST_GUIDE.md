@@ -67,12 +67,12 @@ Sequência esperada nos logs (B entra depois de A):
 | Janela | Logs |
 |---|---|
 | A | `WebSocket open` → `<- user-joined` → `Peer joined: B` → `-> offer to B` → `-> candidate to B` (vários) → `<- answer from B` → `<- candidate from B` → `Peer B state: connecting` → `connected` → `Stream added from B (audio+video)` |
-| B | `WebSocket open` → `<- offer from A` → `-> answer to A` → `-> candidate to A` → `<- candidate from A` → `Peer A state: connected` → `Stream added from A` |
+| B | `WebSocket open` → `<- user-joined` → `Peer joined: A` → `<- offer from A` → `-> answer to A` → `-> candidate to A` → `<- candidate from A` → `Peer A state: connected` → `Stream added from A` |
 
 Verificações finas:
 
 - [ ] Exatamente **1 offer e 1 answer por par**. Mais de uma offer indica loop de renegociação.
-- [ ] B **não** mostra `Peer joined: A`. Isso é esperado: o protocolo não envia a lista de quem já está na sala (`protocol.md`, Connection Handshake). Em B o tile de A aparece como `peer (xxxxxxxx)` sem nickname.
+- [ ] B mostra `Peer joined: A` logo ao entrar (sync inicial do servidor) e o tile de A exibe o nickname `A`, não `peer (xxxxxxxx)`.
 - [ ] Console sem `Uncaught` e sem `[Velt] WebRTC: negotiation ... failed`.
 - [ ] `Invoke-RestMethod http://localhost:8080/health` mostra `clients=2`.
 - [ ] Console mostra `quality enforced for <id>`. Se mostrar `NOT enforced`, é aviso, não bloqueia o teste.
@@ -211,3 +211,7 @@ Veja se aparece o prompt de permissão escondido na barra de endereço. Se o nav
 | 7 Erros de câmera | | |
 
 Ao reportar uma falha, inclua: o cenário, os logs da área "Logs" das duas janelas, o trecho do Terminal 1, e se foi em `npm run dev` ou `npm run preview`.
+
+## 6. Colisão de offer (esperada com o sync inicial)
+
+A partir do sync inicial, os dois lados de um par recebem user-joined um do outro e podem enviar offer ao mesmo tempo. Nos logs do console, procure offer collision with ... ignoring (impolite) em um dos lados: é o comportamento previsto (perfect negotiation). O que não pode acontecer: o par ficar em connecting/ailed depois da colisão. Se acontecer, anexe os logs das duas janelas.
