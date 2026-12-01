@@ -46,6 +46,7 @@
         "preview": "vite preview",
         "lint": "eslint src --ext .ts,.tsx",
         "typecheck": "tsc --noEmit",
+        "test:unit": "node --test tests/",
         "tauri": "tauri",
         "tauri:dev": "tauri dev",
         "tauri:build": "tauri build"
