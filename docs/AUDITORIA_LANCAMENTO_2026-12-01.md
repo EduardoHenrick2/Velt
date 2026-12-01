@@ -25,7 +25,7 @@ Situação do Velt frente às metas de lançamento, para decidir o que falta ant
 | Baixa latência para gamers | Arquitetura adequada (mídia direta entre pares); latência nunca medida |
 | 1080p60 a 8 Mbps por par (regra 5) | Implementado; **revisão aprovada hoje** (orçamento de upload dividido, ver seção 5) |
 | App desktop leve, abaixo de 50 MB de RAM (regra 6) | Nunca medido. O WebView2 costuma passar de 50 MB sozinho, então a meta provavelmente não se cumpre como está escrita |
-| Push-to-Talk global e bandeja (regra 6) | Bandeja pronta; PTT não existe |
+| Push-to-Talk global e bandeja (regra 6) | Bandeja pronta; PTT com a janela em foco pronto (tecla configurável, padrão V); atalho global ainda não existe |
 | Imagem Docker abaixo de 20 MB | Plausível (binário estático em distroless); nunca construída |
 | Design system Cyber Ciano | Seguido; fica fixo (regra do lançamento) |
 
@@ -64,7 +64,7 @@ Legenda de **Situação**: Pronto, Parcial, Não iniciado, Bloqueado.
 | Indicador de quem está falando | Não iniciado | A prop `isSpeaking` existe e nada a calcula | NÃO TESTADO | Nada. Análise de áudio local, sem protocolo |
 | Estado de mic e câmera | Parcial | Só o próprio usuário vê o seu; os outros veem quadro preto | **REPROVADO** (remoto) | Decisão de 01/12. Alternativa sem mudar o contrato: direção da track no SDP |
 | Entrar sem webcam | Não iniciado | `getUserMedia({video, audio})` falha e cancela a entrada (A6) | NÃO TESTADO | Nada |
-| Push-to-Talk | Não iniciado | Atalho só na janela, e o Rust só trata o evento "pressionado" | NÃO TESTADO | Rust para validar o atalho global |
+| Push-to-Talk | Parcial | Modo PTT com a janela em foco: tecla configurável (padrão V), botão de segurar, mute manual com prioridade, solta ao perder foco. Global (com jogo em primeiro plano) não existe: o Rust só trata o evento "pressionado" | APROVADO (navegador: 45 testes unitários + 42 verificações E2E em Chrome headless) / NÃO TESTADO (chamada real e global) | Rust para o atalho global |
 | Seleção de dispositivos | Pronto (na sala) | `DeviceSelector` + `replaceTrack`; não existe antes de entrar | NÃO TESTADO | Nada |
 | Teste de áudio antes de entrar | Não iniciado | Não há medidor de microfone nem som de teste | NÃO TESTADO | Nada |
 | Volume individual | Não iniciado | Os vídeos remotos tocam no volume máximo | NÃO TESTADO | Nada |

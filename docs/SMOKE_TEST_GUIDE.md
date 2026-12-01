@@ -148,6 +148,22 @@ wscat -c "ws://localhost:8080/ws?room=sala-senha&userId=b&nickname=B&password=er
 wscat -c "ws://localhost:8080/ws?room=sala-senha&userId=c&nickname=C"                     # fecha com 4004
 ```
 
+### Cenário 6c: Push-to-Talk (duas pessoas)
+
+O comportamento local já tem teste automático (`client/tests/e2e/ptt.e2e.mjs`). Aqui se confere o que só uma chamada real mostra: o que o outro lado ouve.
+
+1. A e B na mesma sala, falando. A clica em **PTT** na barra.
+2. [ ] B deixa de ouvir A. O quadro de A aparece mutado para A mesmo.
+3. [ ] A segura **V**: o botão fica ciano com "NO AR" e B ouve A. Ao soltar, B deixa de ouvir na hora (sem "rabo" de áudio perceptível).
+4. [ ] A segura o botão **Falar** com o mouse, arrasta para fora e solta lá: B deixa de ouvir.
+5. [ ] A segura V e troca de janela (Alt+Tab): B deixa de ouvir, mesmo com V ainda presa.
+6. [ ] A muta (M) e segura V: B não ouve; o botão mostra "Mutado". A desmuta sem segurar V: B continua sem ouvir.
+7. [ ] A troca de microfone em Dispositivos com o PTT solto: B continua sem ouvir até A segurar V.
+8. [ ] Pare e suba o servidor (Cenário 5) com A no modo PTT: depois da reconexão, B só ouve A segurando V.
+9. [ ] A recarrega a página: o modo PTT e a tecla continuam.
+
+Limitação: no app desktop o atalho só funciona com a janela do Velt em foco. Com um jogo em primeiro plano, o PTT por tecla não funciona (ainda não há atalho global).
+
 ### Cenário 7: Erros de câmera
 
 - [ ] Bloqueie a permissão no ícone de cadeado e entre: mensagem "Permissão de câmera/microfone negada...".
