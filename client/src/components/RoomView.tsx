@@ -4,6 +4,7 @@ import { TriangleAlert, Users } from 'lucide-react';
 
 import { useSignaling } from '../hooks/useSignaling';
 import { useWebRTC } from '../hooks/useWebRTC';
+import type { MediaStatus } from '../services/mediaRecovery';
 import { loadIceServers } from '../services/webrtcConfig';
 import { CloseCode } from '../types/protocol';
 import { ControlsBar } from './ControlsBar';
@@ -50,7 +51,11 @@ interface RemotePeer {
   nickname: string | null;
   stream: MediaStream | null;
   connectionState: RTCPeerConnectionState | undefined;
+  /** Estado da mídia com a recuperação automática (useWebRTC). */
+  media: { status: MediaStatus; attempt: number; maxAttempts: number };
 }
+
+const INITIAL_MEDIA: RemotePeer['media'] = { status: 'connecting', attempt: 0, maxAttempts: 0 };
 
 /**
  * O servidor não diz se a senha estava errada, faltando ou sobrando (sala
@@ -80,7 +85,7 @@ function updatePeer(
   id: string,
   patch: Partial<RemotePeer>,
 ): Map<string, RemotePeer> {
-  const current = peers.get(id) ?? { nickname: null, stream: null, connectionState: undefined };
+  const current = peers.get(id) ?? { nickname: null, stream: null, connectionState: undefined, media: INITIAL_MEDIA };
   return new Map(peers).set(id, { ...current, ...patch });
 }
 
@@ -143,7 +148,7 @@ export function RoomView({
     if (wrongPassword) onWrongPasswordRef.current?.();
   }, [wrongPassword]);
 
-  const { getPeerConnection } = useWebRTC({
+  const { getPeerConnection, retryPeer } = useWebRTC({
     localStream,
     signaling,
     onRemoteStream: (peerId, stream) => {
@@ -152,8 +157,16 @@ export function RoomView({
     onPeerJoin: (peerId, peerNickname) => {
       // Uma nova sessão do mesmo peer começa sem stream.
       setPeers((prev) =>
-        updatePeer(prev, peerId, { nickname: peerNickname, stream: null, connectionState: undefined }),
+        updatePeer(prev, peerId, {
+          nickname: peerNickname,
+          stream: null,
+          connectionState: undefined,
+          media: INITIAL_MEDIA,
+        }),
       );
+    },
+    onPeerMediaStatusChange: (peerId, status, attempt, maxAttempts) => {
+      setPeers((prev) => (prev.has(peerId) ? updatePeer(prev, peerId, { media: { status, attempt, maxAttempts } }) : prev));
     },
     onPeerLeave: (peerId) => {
       setPeers((prev) => {
@@ -183,6 +196,10 @@ export function RoomView({
       stream: peer.stream,
       connectionState: peer.connectionState,
       peerConnection: getPeerConnection(peerId),
+      mediaStatus: peer.media.status,
+      recoveryAttempt: peer.media.attempt,
+      recoveryMaxAttempts: peer.media.maxAttempts,
+      onRetryMedia: retryPeer, // estável: não quebra o memo do VideoTile
     })),
   ];
 

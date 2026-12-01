@@ -7,6 +7,7 @@ import { cn } from '../lib/utils';
 import { useVoiceActivity } from '../hooks/useVoiceActivity';
 import { useWebRTCStats } from '../hooks/useWebRTCStats';
 import { createAudioBoost, type AudioBoost } from '../services/audioBoost';
+import type { MediaStatus } from '../services/mediaRecovery';
 import { playbackPlan, type PlaybackPlan } from '../services/peerVolume';
 import { setSharedAudioSink } from '../services/sharedAudioContext';
 import { usePeerAudioPref } from '../store/useVolumeStore';
@@ -36,12 +37,39 @@ export interface VideoTileProps {
   peerConnection?: RTCPeerConnection | null;
   /** Saída de áudio (setSinkId). Ignorado no tile local, que é mudo. */
   audioOutputId?: string | null;
+  /**
+   * Estado da mídia com a recuperação automática (só remotos). Quando
+   * presente, tem prioridade sobre `connectionState`.
+   */
+  mediaStatus?: MediaStatus;
+  recoveryAttempt?: number;
+  recoveryMaxAttempts?: number;
+  /** "Tentar de novo" depois da falha definitiva. */
+  onRetryMedia?: (userId: string) => void;
   className?: string;
 }
 
-type TileStatus = 'live' | 'connecting' | 'disconnected';
+/**
+ * - live: mídia chegando.
+ * - unstable: ICE `disconnected` (pacotes pararam há pouco). O vídeo fica, com
+ *   um aviso: pode estar congelado.
+ * - recovering: reiniciando o ICE. A mídia não está chegando: avatar.
+ * - disconnected: falha definitiva (ou estado fechado/sem recuperação).
+ */
+type TileStatus = 'live' | 'connecting' | 'unstable' | 'recovering' | 'disconnected';
 
-function tileStatus(stream: MediaStream | null, state: RTCPeerConnectionState | undefined): TileStatus {
+function tileStatus(
+  stream: MediaStream | null,
+  state: RTCPeerConnectionState | undefined,
+  media: MediaStatus | undefined,
+): TileStatus {
+  if (media) {
+    if (media === 'failed') return 'disconnected';
+    if (media === 'recovering') return 'recovering';
+    if (media === 'unstable') return stream ? 'unstable' : 'recovering';
+    if (media === 'connecting' || !stream) return 'connecting';
+    return 'live';
+  }
   if (state === 'failed' || state === 'disconnected' || state === 'closed') return 'disconnected';
   if (!stream) return 'connecting';
   return 'live';
@@ -160,10 +188,15 @@ export const VideoTile = memo(function VideoTile({
   connectionState,
   peerConnection,
   audioOutputId = null,
+  mediaStatus,
+  recoveryAttempt = 0,
+  recoveryMaxAttempts = 0,
+  onRetryMedia,
   className,
 }: VideoTileProps) {
-  const status = tileStatus(stream, connectionState);
-  const showAvatar = !stream || isCameraOff || status !== 'live';
+  const status = tileStatus(stream, connectionState, mediaStatus);
+  // Instável mantém o vídeo (com aviso); recuperando/falha mostram o avatar.
+  const showAvatar = !stream || isCameraOff || (status !== 'live' && status !== 'unstable');
   const label = isLocal ? `${nickname} (você)` : nickname;
 
   // Só re-renderiza o tile quando liga/desliga. Microfone desligado nunca conta como fala.
@@ -204,7 +237,7 @@ export const VideoTile = memo(function VideoTile({
           <div
             className={cn(
               'flex h-16 w-16 items-center justify-center rounded-full border border-velt-border bg-velt-bg-primary text-xl font-semibold text-velt-text-secondary transition-[border-color,box-shadow] duration-200',
-              status === 'connecting' && 'border-velt-accent animate-pulse-ciano',
+              (status === 'connecting' || status === 'recovering') && 'border-velt-accent animate-pulse-ciano',
               speaking && 'border-velt-accent text-velt-accent shadow-glow',
               status === 'disconnected' && 'border-velt-error',
             )}
@@ -218,10 +251,34 @@ export const VideoTile = memo(function VideoTile({
               Conectando...
             </span>
           )}
+          {status === 'recovering' && (
+            <span className="flex flex-col items-center gap-0.5 text-sm text-velt-accent" role="status">
+              <span className="flex items-center gap-2">
+                <span className="velt-status-connecting" aria-hidden="true" />
+                Reconectando mídia...
+              </span>
+              {recoveryAttempt > 0 && recoveryMaxAttempts > 0 && (
+                <span className="font-mono text-xs text-velt-text-muted">
+                  tentativa {recoveryAttempt} de {recoveryMaxAttempts}
+                </span>
+              )}
+            </span>
+          )}
           {status === 'disconnected' && (
-            <span className="flex items-center gap-2 text-sm text-velt-error" role="status">
-              <span className="velt-status-disconnected" aria-hidden="true" />
-              Desconectado
+            <span className="flex flex-col items-center gap-2 text-sm text-velt-error" role="status">
+              <span className="flex items-center gap-2">
+                <span className="velt-status-disconnected" aria-hidden="true" />
+                {mediaStatus === 'failed' ? 'Falha na conexão de mídia' : 'Desconectado'}
+              </span>
+              {mediaStatus === 'failed' && onRetryMedia && (
+                <button
+                  type="button"
+                  onClick={() => onRetryMedia(userId)}
+                  className="velt-btn-secondary px-3 py-1 text-xs"
+                >
+                  Tentar de novo
+                </button>
+              )}
             </span>
           )}
           {status === 'live' && isCameraOff && (
@@ -231,6 +288,16 @@ export const VideoTile = memo(function VideoTile({
             </span>
           )}
         </div>
+      )}
+
+      {status === 'unstable' && (
+        <span
+          className="velt-badge absolute left-2 top-2 gap-1.5 border border-velt-warning/50 bg-velt-bg-primary/90 font-mono text-velt-warning"
+          role="status"
+        >
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-velt-warning motion-reduce:animate-none" aria-hidden="true" />
+          Conexão instável
+        </span>
       )}
 
       {isMuted && (

@@ -2,6 +2,7 @@
 import { AnimatePresence } from 'framer-motion';
 
 import { cn } from '../lib/utils';
+import type { MediaStatus } from '../services/mediaRecovery';
 import { VideoTile } from './VideoTile';
 
 export interface GridParticipant {
@@ -13,6 +14,12 @@ export interface GridParticipant {
   isCameraOff?: boolean;
   connectionState?: RTCPeerConnectionState;
   peerConnection?: RTCPeerConnection | null;
+  /** Estado da mídia com recuperação (só remotos). */
+  mediaStatus?: MediaStatus;
+  recoveryAttempt?: number;
+  recoveryMaxAttempts?: number;
+  /** Nova tentativa manual depois da falha definitiva. */
+  onRetryMedia?: (userId: string) => void;
 }
 
 export interface VideoGridProps {
@@ -73,6 +80,10 @@ export function VideoGrid({ participants, localUserId, audioOutputId = null, cla
               isCameraOff={p.isCameraOff}
               connectionState={p.connectionState}
               peerConnection={p.peerConnection}
+              mediaStatus={p.mediaStatus}
+              recoveryAttempt={p.recoveryAttempt}
+              recoveryMaxAttempts={p.recoveryMaxAttempts}
+              onRetryMedia={p.onRetryMedia}
               audioOutputId={audioOutputId}
             />
           ))}

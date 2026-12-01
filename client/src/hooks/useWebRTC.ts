@@ -1,6 +1,14 @@
 // client/src/hooks/useWebRTC.ts
 import { useCallback, useEffect, useRef } from 'react';
 
+import {
+  candidateUfrag,
+  createRecovery,
+  iceUfragOf,
+  isStaleCandidate,
+  type MediaStatus,
+  type RecoveryController,
+} from '@/services/mediaRecovery';
 import { createPeerConnection, enforceHighQualityStream } from '@/services/webrtcConfig';
 import {
   isAnswerMessage,
@@ -28,11 +36,19 @@ export interface UseWebRTCProps {
   onPeerLeave?: (userId: string) => void;
   /** Estado da conexão P2P de cada peer (connecting, connected, failed...). */
   onPeerConnectionStateChange?: (userId: string, state: RTCPeerConnectionState) => void;
+  /**
+   * Estado da mídia de cada peer, com a recuperação automática (ver
+   * services/mediaRecovery.ts): connecting, connected, unstable, recovering
+   * (tentativa `attempt` de `maxAttempts`) ou failed (desistiu).
+   */
+  onPeerMediaStatusChange?: (userId: string, status: MediaStatus, attempt: number, maxAttempts: number) => void;
 }
 
 export interface UseWebRTCResult {
   /** PeerConnection de um peer (ex.: para useWebRTCStats). */
   getPeerConnection: (userId: string) => RTCPeerConnection | null;
+  /** Nova rodada de recuperação para um peer em falha (botão "Tentar de novo"). */
+  retryPeer: (userId: string) => void;
 }
 
 /** Estado de negociação de um peer ("perfect negotiation", MDN). */
@@ -43,10 +59,17 @@ interface PeerEntry {
   polite: boolean;
   makingOffer: boolean;
   ignoreOffer: boolean;
-  /** Candidates que chegaram antes do remoteDescription. */
+  /** Candidates que chegaram antes do remoteDescription (ou da geração ICE nova). */
   pendingCandidates: RTCIceCandidateInit[];
   remoteStream: MediaStream | null;
-  iceRestartTried: boolean;
+  /**
+   * ufrag ICE da última offer/answer aceita do peer, registrado assim que a
+   * mensagem chega (antes do setRemoteDescription terminar). Candidatos de
+   * outro ufrag são de uma geração anterior ao restart e são descartados.
+   */
+  remoteUfrag: string | null;
+  /** ICE restart com backoff (services/mediaRecovery.ts). */
+  recovery: RecoveryController;
 }
 
 const MEDIA_KINDS = ['audio', 'video'] as const;
@@ -125,18 +148,23 @@ export function useWebRTC({
   onPeerJoin,
   onPeerLeave,
   onPeerConnectionStateChange,
+  onPeerMediaStatusChange,
 }: UseWebRTCProps): UseWebRTCResult {
   // O id local muda a cada reconexão (useSignaling); lido na hora pelo getUserId.
   const { sendSignal, subscribe, subscribeOpen, getUserId } = signaling;
 
   const peersRef = useRef<Map<string, PeerEntry>>(new Map());
   const localStreamRef = useRef<MediaStream | null>(localStream);
+  // A recuperação não envia offer de restart com a sinalização fora do ar.
+  const signalingConnectedRef = useRef(signaling.isConnected);
+  signalingConnectedRef.current = signaling.isConnected;
 
   const callbacksRef = useRef({
     onRemoteStream,
     onPeerJoin,
     onPeerLeave,
     onPeerConnectionStateChange,
+    onPeerMediaStatusChange,
   });
   useEffect(() => {
     callbacksRef.current = {
@@ -144,6 +172,7 @@ export function useWebRTC({
       onPeerJoin,
       onPeerLeave,
       onPeerConnectionStateChange,
+      onPeerMediaStatusChange,
     };
   });
 
@@ -151,6 +180,10 @@ export function useWebRTC({
     (userId: string): RTCPeerConnection | null => peersRef.current.get(userId)?.pc ?? null,
     [],
   );
+
+  const retryPeer = useCallback((userId: string): void => {
+    peersRef.current.get(userId)?.recovery.retry();
+  }, []);
 
   // Troca de stream local: sincroniza as tracks de todos os peers existentes.
   useEffect(() => {
@@ -173,6 +206,7 @@ export function useWebRTC({
       const entry = peers.get(id);
       if (!entry) return;
       peers.delete(id);
+      entry.recovery.dispose(); // cancela tentativas pendentes deste peer
       const { pc } = entry;
       pc.ontrack = null;
       pc.onicecandidate = null;
@@ -228,6 +262,29 @@ export function useWebRTC({
         }
       });
 
+      const polite = getUserId() < id;
+
+      /**
+       * Uma tentativa de recuperação: desfaz uma offer que ficou sem answer
+       * (perdida) e reinicia o ICE; o onnegotiationneeded envia a offer de
+       * restart pelo caminho normal (uma renegociação por vez). Se o outro lado
+       * está no meio de uma offer (have-remote-offer), a renegociação dele já
+       * é o restart: não competimos.
+       */
+      const restartIce = async (): Promise<void> => {
+        if (!isCurrent(entry)) return;
+        if (pc.signalingState === 'have-local-offer') {
+          await pc.setLocalDescription({ type: 'rollback' });
+          if (!isCurrent(entry)) return;
+        }
+        if (pc.signalingState !== 'stable') {
+          console.warn(`[Velt] WebRTC: ICE restart with ${id} skipped (signaling ${pc.signalingState})`);
+          return;
+        }
+        console.warn(`[Velt] WebRTC: restarting ICE with ${id} (attempt ${entry.recovery.attempt})`);
+        pc.restartIce();
+      };
+
       const entry: PeerEntry = {
         id,
         pc,
@@ -235,8 +292,25 @@ export function useWebRTC({
         ignoreOffer: false,
         pendingCandidates: [],
         remoteStream: null,
-        iceRestartTried: false,
-        polite: getUserId() < id,
+        remoteUfrag: null,
+        polite,
+        // Quem não é educado lidera o restart; o outro espera um pouco mais.
+        recovery: createRecovery(
+          {
+            setTimer: (fn, ms) => window.setTimeout(fn, ms),
+            clearTimer: (handle) => window.clearTimeout(handle as number),
+            canSignal: () => signalingConnectedRef.current,
+            restartIce: () => {
+              restartIce().catch((error: unknown) => console.warn(`[Velt] WebRTC: ICE restart with ${id} failed`, error));
+            },
+            onStatus: (status, attempt, maxAttempts) => {
+              if (!isCurrent(entry)) return;
+              console.log(`[Velt] WebRTC: media with ${id} is ${status}${attempt ? ` (attempt ${attempt}/${maxAttempts})` : ''}`);
+              callbacksRef.current.onPeerMediaStatusChange?.(id, status, attempt, maxAttempts);
+            },
+          },
+          { leader: !polite },
+        ),
       };
       peers.set(id, entry);
 
@@ -261,14 +335,7 @@ export function useWebRTC({
         const state = pc.connectionState;
         console.log(`[Velt] WebRTC: connection with ${id} is ${state}`);
         callbacksRef.current.onPeerConnectionStateChange?.(id, state);
-        if (state === 'failed' && !entry.iceRestartTried) {
-          // Uma tentativa de reiniciar o ICE (dispara onnegotiationneeded).
-          entry.iceRestartTried = true;
-          console.warn(`[Velt] WebRTC: restarting ICE with ${id}`);
-          pc.restartIce();
-        } else if (state === 'connected') {
-          entry.iceRestartTried = false;
-        }
+        entry.recovery.onConnectionState(state);
       };
 
       if (initiator) {
@@ -283,6 +350,7 @@ export function useWebRTC({
       const pending = entry.pendingCandidates;
       entry.pendingCandidates = [];
       for (const init of pending) {
+        if (init.candidate && isStaleCandidate(init.candidate, entry.pc.remoteDescription?.sdp)) continue;
         try {
           await entry.pc.addIceCandidate(init);
         } catch (error) {
@@ -308,7 +376,8 @@ export function useWebRTC({
 
     const handleOffer = async (from: string, sdp: string): Promise<void> => {
       console.log(`[Velt] WebRTC: Received offer from ${from}`);
-      const entry = peers.get(from) ?? createPeer(from, false);
+      const existing = peers.get(from);
+      const entry = existing ?? createPeer(from, false);
       const { pc } = entry;
 
       const collision = entry.makingOffer || pc.signalingState !== 'stable';
@@ -317,6 +386,10 @@ export function useWebRTC({
         console.warn(`[Velt] WebRTC: offer collision with ${from}, ignoring (impolite)`);
         return;
       }
+      // Síncrono, antes do SRD: os candidatos desta offer já podem estar chegando.
+      entry.remoteUfrag = iceUfragOf(sdp) ?? entry.remoteUfrag;
+      // Offer de um peer conhecido enquanto a mídia está caída = restart do outro lado.
+      existing?.recovery.onRemoteRestart();
 
       // Se somos o lado educado e há colisão, o setRemoteDescription desfaz nossa offer.
       await pc.setRemoteDescription({ type: 'offer', sdp });
@@ -347,6 +420,7 @@ export function useWebRTC({
         console.warn(`[Velt] WebRTC: unexpected answer from ${from} in state ${entry.pc.signalingState}`);
         return;
       }
+      entry.remoteUfrag = iceUfragOf(sdp) ?? entry.remoteUfrag; // síncrono, antes do SRD
       await entry.pc.setRemoteDescription({ type: 'answer', sdp });
       if (!isCurrent(entry)) return;
       await flushCandidates(entry);
@@ -366,7 +440,15 @@ export function useWebRTC({
         sdpMid: payload.sdpMid === '' ? null : payload.sdpMid,
         sdpMLineIndex: payload.sdpMLineIndex,
       };
-      if (!entry.pc.remoteDescription) {
+      // Geração ICE: candidato de antes de um restart é descartado; candidato
+      // da geração nova que chega antes do SRD dela terminar vai para a fila.
+      const ufrag = candidateUfrag(payload.candidate);
+      if (ufrag && entry.remoteUfrag && ufrag !== entry.remoteUfrag) {
+        console.log(`[Velt] WebRTC: dropped stale candidate from ${from} (old ICE generation)`);
+        return;
+      }
+      const appliedUfrag = iceUfragOf(entry.pc.remoteDescription?.sdp);
+      if (!entry.pc.remoteDescription || (ufrag && appliedUfrag && ufrag !== appliedUfrag)) {
         entry.pendingCandidates.push(init); // aplicado após o setRemoteDescription
         return;
       }
@@ -415,5 +497,5 @@ export function useWebRTC({
     };
   }, [sendSignal, subscribe, subscribeOpen, getUserId]);
 
-  return { getPeerConnection };
+  return { getPeerConnection, retryPeer };
 }
