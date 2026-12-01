@@ -378,7 +378,9 @@ const INIT = (storage) => `(() => {
   };
 })();`;
 
-async function openUser({ name, room, password, storage = {} }) {
+async function openUser({ name, room, password, storage: extraStorage = {} }) {
+  // O lobby pré-chamada começa com a câmera desligada; este teste precisa de vídeo nos dois sentidos.
+  const storage = { 'velt.lobby.v1': JSON.stringify({ micOn: true, camOn: true }), ...extraStorage };
   const { browserContextId } = await cdp('Target.createBrowserContext');
   const { targetId } = await cdp('Target.createTarget', { url: 'about:blank', browserContextId, newWindow: true });
   const { sessionId } = await cdp('Target.attachToTarget', { targetId, flatten: true });
