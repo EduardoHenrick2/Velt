@@ -22,7 +22,8 @@ Implementação 100% no cliente. Não altera o protocolo, o servidor, a entrada 
 ## Arquivos
 
 - `client/src/services/voiceActivityDetector.ts`: lógica pura (testada).
-- `client/src/services/voiceActivity.ts`: monitor, `AudioContext`, fontes de nível.
+- `client/src/services/voiceActivity.ts`: monitor e fontes de nível.
+- `client/src/services/sharedAudioContext.ts`: AudioContext único do app (também usado pelo volume por participante).
 - `client/src/hooks/useVoiceActivity.ts`: hook React.
 - `client/src/components/VideoTile.tsx`: usa o hook quando a prop `isSpeaking` não é passada.
 - `client/src/styles/globals.css`: regra `.velt-video-tile.speaking`.

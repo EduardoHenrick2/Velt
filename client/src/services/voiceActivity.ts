@@ -5,12 +5,13 @@
 // - Um único timer (VAD_TICK_MS) para todos os participantes; ele para quando
 //   não há ninguém sendo monitorado.
 // - Os listeners só são chamados quando o estado "falando" muda.
-// - Local: AnalyserNode sobre a track do microfone (um AudioContext
-//   compartilhado, criado sob demanda e fechado quando o último analisador sai).
+// - Local: AnalyserNode sobre a track do microfone (AudioContext compartilhado
+//   do app, sharedAudioContext.ts, criado sob demanda e fechado com o último usuário).
 // - Remoto: `audioLevel` do RTP (RFC 6464) via
 //   RTCRtpReceiver.getSynchronizationSources(), que o navegador já calcula;
 //   sem AudioContext. Se o navegador não expõe o nível, cai no AnalyserNode
 //   sobre a track remota.
+import { acquireAudioContext, releaseAudioContext, sharedAudioContextState } from './sharedAudioContext';
 import { INITIAL_VAD, VAD_TICK_MS, rmsOf, stepVad, type VadState } from './voiceActivityDetector';
 
 /** Fonte de nível de áudio. */
@@ -67,51 +68,9 @@ export function activeVoiceWatches(): number {
   return watches.size;
 }
 
-// ---------------------------------------------------------------------------
-// AudioContext compartilhado (contagem de referências)
-// ---------------------------------------------------------------------------
-
-let audioContext: AudioContext | null = null;
-let audioContextUsers = 0;
-
-/** Política de autoplay: se o contexto nasceu suspenso, retoma no próximo gesto. */
-function resumeOnGesture(): void {
-  if (audioContext?.state === 'suspended') {
-    void audioContext.resume().catch(() => undefined);
-  }
-}
-
-function acquireAudioContext(): AudioContext | null {
-  if (!audioContext) {
-    const Ctor =
-      window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) return null;
-    try {
-      audioContext = new Ctor();
-    } catch (error) {
-      console.warn('[Velt] Voice: AudioContext unavailable', error);
-      return null;
-    }
-    window.addEventListener('pointerdown', resumeOnGesture, true);
-    window.addEventListener('keydown', resumeOnGesture, true);
-  }
-  audioContextUsers++;
-  resumeOnGesture();
-  return audioContext;
-}
-
-function releaseAudioContext(): void {
-  audioContextUsers = Math.max(0, audioContextUsers - 1);
-  if (audioContextUsers > 0 || !audioContext) return;
-  window.removeEventListener('pointerdown', resumeOnGesture, true);
-  window.removeEventListener('keydown', resumeOnGesture, true);
-  void audioContext.close().catch(() => undefined);
-  audioContext = null;
-}
-
 /** Estado do AudioContext compartilhado (diagnóstico/testes). */
 export function voiceAudioContextState(): AudioContextState | 'none' {
-  return audioContext?.state ?? 'none';
+  return sharedAudioContextState();
 }
 
 // ---------------------------------------------------------------------------

@@ -1,11 +1,16 @@
 // client/src/components/VideoTile.tsx
-import { memo, useEffect, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { AudioLines, MicOff, VideoOff } from 'lucide-react';
 
 import { cn } from '../lib/utils';
 import { useVoiceActivity } from '../hooks/useVoiceActivity';
 import { useWebRTCStats } from '../hooks/useWebRTCStats';
+import { createAudioBoost, type AudioBoost } from '../services/audioBoost';
+import { playbackPlan, type PlaybackPlan } from '../services/peerVolume';
+import { setSharedAudioSink } from '../services/sharedAudioContext';
+import { usePeerAudioPref } from '../store/useVolumeStore';
+import { ParticipantVolume } from './ParticipantVolume';
 import { QualityIndicator } from './QualityIndicator';
 
 export interface VideoTileProps {
@@ -48,17 +53,26 @@ function initials(nickname: string): string {
   return letters.toUpperCase();
 }
 
-/** Liga o MediaStream ao <video> sem recriar o elemento. */
+/**
+ * Liga o MediaStream ao <video> sem recriar o elemento e aplica o volume
+ * escolhido para o participante (só remoto; o tile local é sempre mudo).
+ */
 function TileVideo({
   stream,
   isLocal,
   audioOutputId,
+  plan,
 }: {
   stream: MediaStream;
   isLocal: boolean;
   audioOutputId: string | null;
+  plan: PlaybackPlan;
 }) {
   const ref = useRef<HTMLVideoElement>(null);
+  const boostRef = useRef<AudioBoost | null>(null);
+  const boostGainRef = useRef(1);
+  const audioOutputIdRef = useRef(audioOutputId);
+  const boosting = !isLocal && plan.boostGain !== null;
 
   useEffect(() => {
     const el = ref.current;
@@ -80,6 +94,37 @@ function TileVideo({
       console.warn('[Velt] VideoTile: setSinkId failed', error);
     });
   }, [audioOutputId, isLocal]);
+
+  // 0–100%: volume nativo do elemento, sem processamento (qualidade original).
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || isLocal) return;
+    el.volume = plan.elementVolume;
+    el.muted = plan.elementMuted;
+  }, [isLocal, plan.elementVolume, plan.elementMuted]);
+
+  // Acima de 100%: ganho no AudioContext compartilhado. Recriado só ao entrar
+  // nessa faixa ou trocar de stream; o slider só muda o ganho e a troca de
+  // saída só muda o sink. (Os efeitos rodam na ordem: refs antes da criação.)
+  useEffect(() => {
+    boostGainRef.current = plan.boostGain ?? 1;
+    boostRef.current?.setGain(boostGainRef.current);
+  }, [plan.boostGain]);
+
+  useEffect(() => {
+    audioOutputIdRef.current = audioOutputId;
+    if (boostRef.current) setSharedAudioSink(audioOutputId);
+  }, [audioOutputId]);
+
+  useEffect(() => {
+    if (!boosting) return;
+    const boost = createAudioBoost(stream, boostGainRef.current, audioOutputIdRef.current);
+    boostRef.current = boost;
+    return () => {
+      boost?.dispose();
+      boostRef.current = null;
+    };
+  }, [boosting, stream]);
 
   return (
     <video
@@ -130,6 +175,10 @@ export const VideoTile = memo(function VideoTile({
   });
   const speaking = (isSpeaking ?? detectedSpeaking) && !isMuted && status === 'live';
 
+  // Volume que você ouve deste participante (por apelido; ver useVolumeStore).
+  const audioPref = usePeerAudioPref(nickname);
+  const plan = useMemo(() => playbackPlan(audioPref), [audioPref]);
+
   return (
     <motion.div
       layout
@@ -148,7 +197,7 @@ export const VideoTile = memo(function VideoTile({
         className,
       )}
     >
-      {stream && <TileVideo stream={stream} isLocal={isLocal} audioOutputId={audioOutputId} />}
+      {stream && <TileVideo stream={stream} isLocal={isLocal} audioOutputId={audioOutputId} plan={plan} />}
 
       {showAvatar && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-velt-bg-secondary">
@@ -201,7 +250,12 @@ export const VideoTile = memo(function VideoTile({
           {speaking && <AudioLines className="h-4 w-4 shrink-0 text-velt-accent" aria-label="Falando" />}
           <span className="truncate">{label}</span>
         </span>
-        {!isLocal && peerConnection && status === 'live' && <TileQuality peerConnection={peerConnection} />}
+        {!isLocal && (
+          <div className="flex shrink-0 items-center gap-1.5">
+            <ParticipantVolume nickname={nickname} />
+            {peerConnection && status === 'live' && <TileQuality peerConnection={peerConnection} />}
+          </div>
+        )}
       </div>
     </motion.div>
   );
