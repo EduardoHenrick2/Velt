@@ -1,6 +1,7 @@
 // client/src/hooks/useVeltMedia.ts
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { AUDIO_CONSTRAINTS, VIDEO_CONSTRAINTS } from '../services/mediaConstraints';
 import { createAudioControl } from '../services/pushToTalk';
 import type { AudioControl } from '../services/pushToTalk';
 
@@ -10,6 +11,14 @@ export type InputDeviceKind = 'audioinput' | 'videoinput';
 export interface SelectedInputDevices {
   audioinput: string | null;
   videoinput: string | null;
+}
+
+export interface StartMediaOptions {
+  /**
+   * Microfone preferido (ex.: o escolhido no teste de áudio do lobby).
+   * É `ideal`, não `exact`: se ele sumiu, a chamada entra com o padrão do sistema.
+   */
+  audioInputId?: string | null;
 }
 
 export interface UseVeltMediaResult {
@@ -23,7 +32,7 @@ export interface UseVeltMediaResult {
   /** deviceId em uso por cada track local. */
   selectedDevices: SelectedInputDevices;
   /** Pede câmera e microfone. Lança erro com mensagem legível (describeMediaError). */
-  start: () => Promise<MediaStream>;
+  start: (options?: StartMediaOptions) => Promise<MediaStream>;
   /** Para todas as tracks locais. */
   stop: () => void;
   /** Inverte o mute manual. Prioridade sobre o PTT: mutado, nada sai. */
@@ -38,18 +47,6 @@ export interface UseVeltMediaResult {
   /** Troca o dispositivo de entrada mantendo o estado mudo/câmera desligada/PTT. */
   switchDevice: (kind: InputDeviceKind, deviceId: string) => Promise<void>;
 }
-
-const VIDEO_CONSTRAINTS: MediaTrackConstraints = {
-  width: { ideal: 1920 },
-  height: { ideal: 1080 },
-  frameRate: { ideal: 60 },
-};
-
-const AUDIO_CONSTRAINTS: MediaTrackConstraints = {
-  echoCancellation: true,
-  noiseSuppression: true,
-  autoGainControl: true,
-};
 
 export function describeMediaError(error: unknown): string {
   if (error instanceof DOMException) {
@@ -142,13 +139,17 @@ export function useVeltMedia(): UseVeltMediaResult {
     setStream(next);
   }, []);
 
-  const start = useCallback(async (): Promise<MediaStream> => {
+  const start = useCallback(async (options?: StartMediaOptions): Promise<MediaStream> => {
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error('Câmera indisponível neste contexto. Abra o Velt via HTTPS ou localhost.');
     }
+    const audioInputId = options?.audioInputId;
+    const audioConstraints: MediaTrackConstraints = audioInputId
+      ? { ...AUDIO_CONSTRAINTS, deviceId: { ideal: audioInputId } }
+      : AUDIO_CONSTRAINTS;
     let fresh: MediaStream;
     try {
-      fresh = await navigator.mediaDevices.getUserMedia({ video: VIDEO_CONSTRAINTS, audio: AUDIO_CONSTRAINTS });
+      fresh = await navigator.mediaDevices.getUserMedia({ video: VIDEO_CONSTRAINTS, audio: audioConstraints });
     } catch (error: unknown) {
       console.error('[Velt] Media: getUserMedia failed', error);
       throw new Error(describeMediaError(error));

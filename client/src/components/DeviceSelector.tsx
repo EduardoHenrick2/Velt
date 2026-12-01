@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { LoaderCircle, Mic, TriangleAlert, Video, Volume2 } from 'lucide-react';
 
+import { useMediaDevices } from '../hooks/useMediaDevices';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/Dialog';
 
 export type DeviceKind = 'audioinput' | 'videoinput' | 'audiooutput';
@@ -36,31 +37,6 @@ const selectClass =
   'w-full appearance-none rounded-md border border-velt-border bg-velt-bg-primary px-3 py-2 pr-8 text-sm ' +
   'text-velt-text-primary transition-colors duration-150 hover:border-velt-text-muted focus:border-velt-accent ' +
   'disabled:cursor-wait disabled:opacity-60';
-
-function useMediaDevices(enabled: boolean): MediaDeviceInfo[] {
-  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
-
-  useEffect(() => {
-    if (!enabled || !navigator.mediaDevices?.enumerateDevices) return;
-    let cancelled = false;
-    const refresh = (): void => {
-      navigator.mediaDevices
-        .enumerateDevices()
-        .then((list) => {
-          if (!cancelled) setDevices(list);
-        })
-        .catch((error: unknown) => console.warn('[Velt] DeviceSelector: enumerateDevices failed', error));
-    };
-    refresh();
-    navigator.mediaDevices.addEventListener('devicechange', refresh);
-    return () => {
-      cancelled = true;
-      navigator.mediaDevices.removeEventListener('devicechange', refresh);
-    };
-  }, [enabled]);
-
-  return devices;
-}
 
 function CameraPreview({ stream }: { stream: MediaStream | null }) {
   const ref = useRef<HTMLVideoElement>(null);
