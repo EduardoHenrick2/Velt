@@ -1,11 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default permissions for Velt desktop app",
+  "description": "Velt: só o núcleo (eventos, janela em leitura). Atalhos globais e tray vivem no Rust; o frontend usa apenas os comandos update_call_state e hide_to_tray.",
   "windows": ["main"],
-  "permissions": [
-    "core:default",
-    "global-shortcut:default",
-    "shell:default"
-  ]
+  "permissions": ["core:default"]
 }
