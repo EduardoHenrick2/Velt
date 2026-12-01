@@ -25,6 +25,8 @@ export interface VideoTileProps {
    * filho próprio, então o tile (e o <video>) não re-renderiza a cada segundo.
    */
   peerConnection?: RTCPeerConnection | null;
+  /** Saída de áudio (setSinkId). Ignorado no tile local, que é mudo. */
+  audioOutputId?: string | null;
   className?: string;
 }
 
@@ -43,7 +45,15 @@ function initials(nickname: string): string {
 }
 
 /** Liga o MediaStream ao <video> sem recriar o elemento. */
-function TileVideo({ stream, isLocal }: { stream: MediaStream; isLocal: boolean }) {
+function TileVideo({
+  stream,
+  isLocal,
+  audioOutputId,
+}: {
+  stream: MediaStream;
+  isLocal: boolean;
+  audioOutputId: string | null;
+}) {
   const ref = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
@@ -57,6 +67,15 @@ function TileVideo({ stream, isLocal }: { stream: MediaStream; isLocal: boolean 
       el.srcObject = null;
     };
   }, [stream]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || isLocal || !('setSinkId' in el)) return;
+    // '' = saída padrão do sistema.
+    el.setSinkId(audioOutputId ?? '').catch((error: unknown) => {
+      console.warn('[Velt] VideoTile: setSinkId failed', error);
+    });
+  }, [audioOutputId, isLocal]);
 
   return (
     <video
@@ -91,6 +110,7 @@ export const VideoTile = memo(function VideoTile({
   isCameraOff = false,
   connectionState,
   peerConnection,
+  audioOutputId = null,
   className,
 }: VideoTileProps) {
   const status = tileStatus(stream, connectionState);
@@ -114,7 +134,7 @@ export const VideoTile = memo(function VideoTile({
         className,
       )}
     >
-      {stream && <TileVideo stream={stream} isLocal={isLocal} />}
+      {stream && <TileVideo stream={stream} isLocal={isLocal} audioOutputId={audioOutputId} />}
 
       {showAvatar && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-velt-bg-secondary">

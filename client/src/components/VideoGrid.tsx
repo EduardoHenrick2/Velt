@@ -19,6 +19,8 @@ export interface VideoGridProps {
   /** Todos os participantes, inclusive o local. */
   participants: GridParticipant[];
   localUserId: string;
+  /** Saída de áudio dos vídeos remotos (null = padrão do sistema). */
+  audioOutputId?: string | null;
   className?: string;
 }
 
@@ -48,7 +50,7 @@ function layoutFor(count: number): string {
  * @example
  * <VideoGrid participants={participants} localUserId={me} />
  */
-export function VideoGrid({ participants, localUserId, className }: VideoGridProps) {
+export function VideoGrid({ participants, localUserId, audioOutputId = null, className }: VideoGridProps) {
   const ordered = [...participants].sort((a, b) => {
     if (a.userId === localUserId) return -1;
     if (b.userId === localUserId) return 1;
@@ -71,6 +73,7 @@ export function VideoGrid({ participants, localUserId, className }: VideoGridPro
               isCameraOff={p.isCameraOff}
               connectionState={p.connectionState}
               peerConnection={p.peerConnection}
+              audioOutputId={audioOutputId}
             />
           ))}
         </AnimatePresence>

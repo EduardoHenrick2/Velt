@@ -1,12 +1,12 @@
 // client/src/components/RoomView.tsx
 import { useState } from 'react';
-import { Mic, MicOff, PhoneOff, TriangleAlert, Users, Video, VideoOff } from 'lucide-react';
+import { TriangleAlert, Users } from 'lucide-react';
 
-import { cn } from '../lib/utils';
 import { useSignaling } from '../hooks/useSignaling';
-import type { SignalingStatus } from '../hooks/useSignaling';
 import { useWebRTC } from '../hooks/useWebRTC';
 import { CloseCode } from '../types/protocol';
+import { ControlsBar } from './ControlsBar';
+import { Button } from './ui/Button';
 import { VideoGrid } from './VideoGrid';
 import type { GridParticipant } from './VideoGrid';
 
@@ -15,6 +15,13 @@ export interface RoomViewProps {
   userId: string;
   nickname: string;
   localStream: MediaStream;
+  micOn: boolean;
+  camOn: boolean;
+  /** deviceId da saída de áudio dos vídeos remotos (null = padrão do sistema). */
+  audioOutputId: string | null;
+  onToggleMute: () => void;
+  onToggleCamera: () => void;
+  onOpenDevices: () => void;
   onLeave: () => void;
 }
 
@@ -23,14 +30,6 @@ interface RemotePeer {
   stream: MediaStream | null;
   connectionState: RTCPeerConnectionState | undefined;
 }
-
-const STATUS_UI: Record<SignalingStatus, { label: string; dot: string; text: string }> = {
-  connecting: { label: 'Conectando...', dot: 'velt-status-connecting', text: 'text-velt-accent' },
-  reconnecting: { label: 'Reconectando...', dot: 'velt-status-connecting', text: 'text-velt-accent' },
-  connected: { label: 'Conectado', dot: 'velt-status-connected', text: 'text-velt-text-secondary' },
-  closed: { label: 'Desconectado', dot: 'velt-status-disconnected', text: 'text-velt-error' },
-  rejected: { label: 'Recusado', dot: 'velt-status-disconnected', text: 'text-velt-error' },
-};
 
 function rejectionMessage(code: number | null): string {
   switch (code) {
@@ -54,11 +53,21 @@ function updatePeer(
   return new Map(peers).set(id, { ...current, ...patch });
 }
 
-/** Sala: liga os hooks de sinalização/WebRTC à grade de vídeo e aos controles. */
-export function RoomView({ room, userId, nickname, localStream, onLeave }: RoomViewProps) {
+/** Sala: liga os hooks de sinalização/WebRTC à grade de vídeo e à barra de controles. */
+export function RoomView({
+  room,
+  userId,
+  nickname,
+  localStream,
+  micOn,
+  camOn,
+  audioOutputId,
+  onToggleMute,
+  onToggleCamera,
+  onOpenDevices,
+  onLeave,
+}: RoomViewProps) {
   const [peers, setPeers] = useState<Map<string, RemotePeer>>(new Map());
-  const [micOn, setMicOn] = useState(true);
-  const [camOn, setCamOn] = useState(true);
 
   const signaling = useSignaling({ room, userId, nickname });
 
@@ -87,22 +96,6 @@ export function RoomView({ room, userId, nickname, localStream, onLeave }: RoomV
     },
   });
 
-  const toggleMic = (): void => {
-    const next = !micOn;
-    localStream.getAudioTracks().forEach((track) => {
-      track.enabled = next;
-    });
-    setMicOn(next);
-  };
-
-  const toggleCam = (): void => {
-    const next = !camOn;
-    localStream.getVideoTracks().forEach((track) => {
-      track.enabled = next;
-    });
-    setCamOn(next);
-  };
-
   const participants: GridParticipant[] = [
     {
       userId,
@@ -120,9 +113,6 @@ export function RoomView({ room, userId, nickname, localStream, onLeave }: RoomV
     })),
   ];
 
-  const status = STATUS_UI[signaling.connectionStatus];
-  const rejected = signaling.connectionStatus === 'rejected';
-
   return (
     <div className="flex h-dvh flex-col bg-velt-bg-primary">
       <header className="flex h-14 shrink-0 items-center justify-between border-b border-velt-border px-4">
@@ -134,67 +124,42 @@ export function RoomView({ room, userId, nickname, localStream, onLeave }: RoomV
             {room}
           </span>
         </div>
-        <div className="flex items-center gap-4 text-sm">
-          <span className="flex items-center gap-1.5 text-velt-text-secondary" aria-label={`${participants.length} participantes`}>
-            <Users className="h-4 w-4" aria-hidden="true" />
-            <span className="font-mono tabular-nums">{participants.length}/6</span>
-          </span>
-          <span className={cn('flex items-center gap-2', status.text)} role="status">
-            <span className={status.dot} aria-hidden="true" />
-            {status.label}
-          </span>
-        </div>
+        <span
+          className="flex items-center gap-1.5 text-sm text-velt-text-secondary"
+          aria-label={`${participants.length} de 6 participantes`}
+        >
+          <Users className="h-4 w-4" aria-hidden="true" />
+          <span className="font-mono tabular-nums">{participants.length}/6</span>
+        </span>
       </header>
 
-      {rejected && (
+      {signaling.connectionStatus === 'rejected' && (
         <div
           role="alert"
           className="mx-4 mt-4 flex items-center gap-3 rounded-md border border-velt-error/30 bg-velt-error/10 px-4 py-3 text-sm text-velt-error"
         >
           <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span className="flex-1">{rejectionMessage(signaling.closeCode)}</span>
-          <button type="button" className="velt-btn-secondary py-1 text-xs" onClick={onLeave}>
+          <Button size="sm" onClick={onLeave}>
             Voltar
-          </button>
+          </Button>
         </div>
       )}
 
-      <main className="min-h-0 flex-1">
-        <VideoGrid participants={participants} localUserId={userId} />
+      {/* pb reserva o espaço da ControlsBar fixa. */}
+      <main className="min-h-0 flex-1 pb-16 sm:pb-20">
+        <VideoGrid participants={participants} localUserId={userId} audioOutputId={audioOutputId} />
       </main>
 
-      <footer className="flex h-20 shrink-0 items-center justify-center gap-3 border-t border-velt-border">
-        <button
-          type="button"
-          onClick={toggleMic}
-          aria-pressed={!micOn}
-          aria-label={micOn ? 'Desligar microfone' : 'Ligar microfone'}
-          title={micOn ? 'Desligar microfone' : 'Ligar microfone'}
-          className={cn('velt-btn-secondary p-3', !micOn && 'border-velt-error text-velt-error hover:border-velt-error hover:text-velt-error')}
-        >
-          {micOn ? <Mic className="h-5 w-5" aria-hidden="true" /> : <MicOff className="h-5 w-5" aria-hidden="true" />}
-        </button>
-        <button
-          type="button"
-          onClick={toggleCam}
-          aria-pressed={!camOn}
-          aria-label={camOn ? 'Desligar câmera' : 'Ligar câmera'}
-          title={camOn ? 'Desligar câmera' : 'Ligar câmera'}
-          className={cn('velt-btn-secondary p-3', !camOn && 'border-velt-error text-velt-error hover:border-velt-error hover:text-velt-error')}
-        >
-          {camOn ? <Video className="h-5 w-5" aria-hidden="true" /> : <VideoOff className="h-5 w-5" aria-hidden="true" />}
-        </button>
-        <button
-          type="button"
-          onClick={onLeave}
-          aria-label="Sair da sala"
-          title="Sair da sala"
-          className="velt-btn-danger flex items-center gap-2 p-3"
-        >
-          <PhoneOff className="h-5 w-5" aria-hidden="true" />
-          <span className="hidden text-sm sm:inline">Sair</span>
-        </button>
-      </footer>
+      <ControlsBar
+        isMuted={!micOn}
+        isCameraOff={!camOn}
+        onToggleMute={onToggleMute}
+        onToggleCamera={onToggleCamera}
+        onOpenDevices={onOpenDevices}
+        onLeave={onLeave}
+        connectionStatus={signaling.connectionStatus}
+      />
     </div>
   );
 }

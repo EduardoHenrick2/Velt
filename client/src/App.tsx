@@ -1,52 +1,29 @@
 // client/src/App.tsx
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { MotionConfig } from 'framer-motion';
 
+import { DeviceSelector } from './components/DeviceSelector';
+import type { CurrentDevices, DeviceKind } from './components/DeviceSelector';
 import { LoginScreen } from './components/LoginScreen';
 import { RoomView } from './components/RoomView';
+import { useVeltMedia } from './hooks/useVeltMedia';
 
 const DEFAULT_ROOM = 'sala-teste';
-
-const MEDIA_CONSTRAINTS: MediaStreamConstraints = {
-  video: {
-    width: { ideal: 1920 },
-    height: { ideal: 1080 },
-    frameRate: { ideal: 60 },
-  },
-  audio: {
-    echoCancellation: true,
-    noiseSuppression: true,
-    autoGainControl: true,
-  },
-};
-
-function describeMediaError(error: unknown): string {
-  if (error instanceof DOMException) {
-    switch (error.name) {
-      case 'NotAllowedError':
-        return 'Permissão de câmera/microfone negada. Libere o acesso nas configurações do navegador.';
-      case 'NotFoundError':
-        return 'Nenhuma câmera ou microfone encontrado.';
-      case 'NotReadableError':
-        return 'Câmera ou microfone em uso por outro aplicativo.';
-      case 'OverconstrainedError':
-        return 'O dispositivo não suporta as configurações de mídia pedidas.';
-      default:
-        return `Erro ao acessar a mídia: ${error.name}.`;
-    }
-  }
-  if (error instanceof Error) return `Erro ao acessar a mídia: ${error.message}`;
-  return 'Erro desconhecido ao acessar a mídia.';
-}
-
-function stopStream(stream: MediaStream | null): void {
-  stream?.getTracks().forEach((track) => track.stop());
-}
 
 interface Session {
   room: string;
   nickname: string;
-  localStream: MediaStream;
+}
+
+/** Atalhos não disparam enquanto o usuário digita. */
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return (
+    target.isContentEditable ||
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement
+  );
 }
 
 export function App() {
@@ -57,17 +34,13 @@ export function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [isJoining, setIsJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [devicesOpen, setDevicesOpen] = useState(false);
+  const [audioOutputId, setAudioOutputId] = useState<string | null>(null);
 
-  // Espelho do stream para o cleanup de desmontagem. No StrictMode o cleanup
-  // simulado roda com o ref ainda null, então nada é parado por engano.
-  const streamRef = useRef<MediaStream | null>(null);
-  useEffect(
-    () => () => {
-      stopStream(streamRef.current);
-      streamRef.current = null;
-    },
-    [],
-  );
+  const media = useVeltMedia();
+  const { start, stop, toggleMic, toggleCam, switchDevice } = media;
+
+  const localStream = media.stream;
 
   const handleJoin = async (): Promise<void> => {
     const trimmedRoom = room.trim();
@@ -75,23 +48,16 @@ export function App() {
       setError('Informe o nome da sala.');
       return;
     }
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setError('Câmera indisponível neste contexto. Abra o Velt via HTTPS ou localhost.');
-      return;
-    }
-
     setError(null);
     setIsJoining(true);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia(MEDIA_CONSTRAINTS);
-      streamRef.current = stream;
+      await start();
       const finalNickname = nickname.trim() || `user-${userId.slice(0, 4)}`;
       setRoom(trimmedRoom);
       setNickname(finalNickname);
-      setSession({ room: trimmedRoom, nickname: finalNickname, localStream: stream });
+      setSession({ room: trimmedRoom, nickname: finalNickname });
     } catch (err: unknown) {
-      console.error('[Velt] App: getUserMedia failed', err);
-      setError(describeMediaError(err));
+      setError(err instanceof Error ? err.message : 'Erro ao acessar a mídia.');
     } finally {
       setIsJoining(false);
     }
@@ -99,21 +65,72 @@ export function App() {
 
   const handleLeave = useCallback((): void => {
     // Desmontar o RoomView fecha o WebSocket e as RTCPeerConnections nos hooks.
+    setDevicesOpen(false);
     setSession(null);
-    stopStream(streamRef.current);
-    streamRef.current = null;
-  }, []);
+    stop();
+  }, [stop]);
+
+  const handleDeviceChange = useCallback(
+    async (kind: DeviceKind, deviceId: string): Promise<void> => {
+      if (kind === 'audiooutput') {
+        setAudioOutputId(deviceId);
+        return;
+      }
+      await switchDevice(kind, deviceId);
+    },
+    [switchDevice],
+  );
+
+  // Atalhos globais da janela: M (microfone) e C (câmera).
+  useEffect(() => {
+    if (!session || !localStream || devicesOpen) return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (isEditableTarget(event.target)) return;
+      const key = event.key.toLowerCase();
+      if (key === 'm') {
+        event.preventDefault();
+        toggleMic();
+      } else if (key === 'c') {
+        event.preventDefault();
+        toggleCam();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [session, localStream, devicesOpen, toggleMic, toggleCam]);
+
+  const currentDevices: CurrentDevices = {
+    audioinput: media.selectedDevices.audioinput,
+    videoinput: media.selectedDevices.videoinput,
+    audiooutput: audioOutputId,
+  };
 
   return (
     <MotionConfig reducedMotion="user">
-      {session ? (
-        <RoomView
-          room={session.room}
-          userId={userId}
-          nickname={session.nickname}
-          localStream={session.localStream}
-          onLeave={handleLeave}
-        />
+      {session && localStream ? (
+        <>
+          <RoomView
+            room={session.room}
+            userId={userId}
+            nickname={session.nickname}
+            localStream={localStream}
+            micOn={media.micOn}
+            camOn={media.camOn}
+            audioOutputId={audioOutputId}
+            onToggleMute={toggleMic}
+            onToggleCamera={toggleCam}
+            onOpenDevices={() => setDevicesOpen(true)}
+            onLeave={handleLeave}
+          />
+          <DeviceSelector
+            open={devicesOpen}
+            onOpenChange={setDevicesOpen}
+            currentDevices={currentDevices}
+            onDeviceChange={handleDeviceChange}
+            previewStream={localStream}
+          />
+        </>
       ) : (
         <LoginScreen
           room={room}
