@@ -61,6 +61,7 @@ var (
 	ErrMissingTarget   = errors.New("missing target for signaling message")
 	ErrPayloadTooLarge = errors.New("payload too large")
 	ErrFieldTooLong    = errors.New("field too long")
+	ErrInvalidChat     = errors.New("invalid chat payload")
 )
 
 // Validate checks the message against the protocol contract.
@@ -83,7 +84,42 @@ func (m *Message) Validate() error {
 	if len(m.Payload) > MaxPayloadSize {
 		return ErrPayloadTooLarge
 	}
+	if m.Type == TypeChat {
+		normalized, err := normalizeChat(m.Payload)
+		if err != nil {
+			return err
+		}
+		m.Payload = normalized
+	}
 	return nil
+}
+
+// normalizeChat checks the chat payload against protocol.md
+// ({"message": string, "timestamp": number}) and re-encodes it with only those
+// two fields, so the server never relays data other clients do not expect.
+// Chat is the only payload the server inspects: SDP and ICE stay opaque.
+func normalizeChat(raw json.RawMessage) (json.RawMessage, error) {
+	if len(raw) == 0 {
+		return nil, ErrInvalidChat
+	}
+	var in struct {
+		Message   *string  `json:"message"`
+		Timestamp *float64 `json:"timestamp"`
+	}
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidChat, err)
+	}
+	if in.Message == nil || in.Timestamp == nil {
+		return nil, fmt.Errorf("%w: message and timestamp are required", ErrInvalidChat)
+	}
+	out, err := json.Marshal(struct {
+		Message   string  `json:"message"`
+		Timestamp float64 `json:"timestamp"`
+	}{*in.Message, *in.Timestamp})
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidChat, err)
+	}
+	return out, nil
 }
 
 // ParseMessage decodes and validates a raw WebSocket frame.

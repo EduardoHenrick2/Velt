@@ -16,6 +16,7 @@ var (
 	ErrDuplicateUser  = errors.New("user id already in room")
 	ErrTargetNotFound = errors.New("target not found in room")
 	ErrReservedType   = errors.New("message type is reserved for the server")
+	ErrTooManyRooms   = errors.New("room limit reached")
 )
 
 // Client is one connected participant. The WebSocket handler owns the
@@ -50,18 +51,32 @@ func (c *Client) Dropped() uint64 { return c.dropped.Load() }
 // callers (one read-loop goroutine per connection) never wait on each other
 // beyond the mutex.
 type Hub struct {
-	mu    sync.RWMutex
-	rooms map[string]map[string]*Client // room -> userID -> client
+	mu       sync.RWMutex
+	rooms    map[string]map[string]*Client // room -> userID -> client
+	maxRooms int                           // 0 = unlimited
+}
+
+// Option configures a Hub.
+type Option func(*Hub)
+
+// WithMaxRooms limits how many rooms can exist at once (0 = unlimited). Joining
+// an existing room is always allowed; only creating a new one is refused.
+func WithMaxRooms(n int) Option {
+	return func(h *Hub) { h.maxRooms = n }
 }
 
 // New creates an empty hub.
-func New() *Hub {
-	return &Hub{rooms: make(map[string]map[string]*Client)}
+func New(opts ...Option) *Hub {
+	h := &Hub{rooms: make(map[string]map[string]*Client)}
+	for _, opt := range opts {
+		opt(h)
+	}
+	return h
 }
 
 // Join registers the client, sends it the current room members and announces
-// it to the rest of the room. It fails with ErrRoomFull or ErrDuplicateUser
-// without changing any state.
+// it to the rest of the room. It fails with ErrRoomFull, ErrDuplicateUser or
+// ErrTooManyRooms without changing any state.
 //
 // State sync (protocol.md, "Connection Handshake & State Sync"): the new
 // client first receives one user-joined per existing member, then the others
@@ -88,6 +103,9 @@ func (h *Hub) Join(c *Client) error {
 
 	room := h.rooms[c.Room]
 	if room == nil {
+		if h.maxRooms > 0 && len(h.rooms) >= h.maxRooms {
+			return ErrTooManyRooms
+		}
 		room = make(map[string]*Client)
 		h.rooms[c.Room] = room
 	}

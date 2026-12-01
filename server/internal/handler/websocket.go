@@ -12,6 +12,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"velt/server/internal/hub"
+	"velt/server/internal/limit"
 	"velt/server/internal/models"
 )
 
@@ -19,34 +20,74 @@ import (
 type WebSocket struct {
 	hub      *hub.Hub
 	upgrader websocket.Upgrader
+	limits   Limits
+}
+
+// Limits are the abuse limits applied by the handler (protocol.md, "Limites
+// operacionais"). The zero value applies none.
+type Limits struct {
+	// Conns caps open connections, in total and per client IP.
+	Conns *limit.Conns
+	// JoinRate caps new connection attempts per client IP.
+	JoinRate *limit.IPRate
+	// TrustProxy reads the client IP from X-Forwarded-For (only behind our proxy).
+	TrustProxy bool
+
+	// Per-connection message rates (messages per second, burst). 0 = unlimited.
+	MessageRate  float64
+	MessageBurst int
+	ChatRate     float64
+	ChatBurst    int
+}
+
+// Option configures the handler.
+type Option func(*WebSocket)
+
+// WithLimits applies abuse limits.
+func WithLimits(l Limits) Option {
+	return func(s *WebSocket) { s.limits = l }
 }
 
 // NewWebSocket creates the handler. allowedOrigins is a list of exact Origin
-// values; if empty, any origin is accepted (the server has no cookies or auth).
-func NewWebSocket(h *hub.Hub, allowedOrigins []string) *WebSocket {
-	allowed := make(map[string]struct{}, len(allowedOrigins))
-	for _, o := range allowedOrigins {
-		allowed[o] = struct{}{}
-	}
-	return &WebSocket{
+// values; if empty, any origin is accepted (development only).
+func NewWebSocket(h *hub.Hub, allowedOrigins []string, opts ...Option) *WebSocket {
+	origins := NewOriginPolicy(allowedOrigins)
+	s := &WebSocket{
 		hub: h,
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:  4096,
 			WriteBufferSize: 4096,
 			CheckOrigin: func(r *http.Request) bool {
-				if len(allowed) == 0 {
-					return true
-				}
-				_, ok := allowed[r.Header.Get("Origin")]
-				return ok
+				return origins.Allows(r.Header.Get("Origin"))
 			},
 		},
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // ServeHTTP upgrades the connection, joins the room and runs the read and
 // write loops until the client disconnects.
+//
+// Capacity limits are checked before the upgrade and answered with plain HTTP
+// (429 or 503): the client sees a failed connection and retries with backoff,
+// which is the right behavior for a temporary condition.
 func (s *WebSocket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	ip := limit.ClientIP(r, s.limits.TrustProxy)
+	if !s.limits.JoinRate.Allow(ip, time.Now()) {
+		http.Error(w, "too many connection attempts", http.StatusTooManyRequests)
+		return
+	}
+	if s.limits.Conns != nil {
+		if !s.limits.Conns.Acquire(ip) {
+			http.Error(w, "server busy", http.StatusServiceUnavailable)
+			return
+		}
+		defer s.limits.Conns.Release(ip)
+	}
+
 	conn, err := s.upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return // Upgrade already replied with an HTTP error.
@@ -65,6 +106,9 @@ func (s *WebSocket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			closeWith(conn, models.CloseRoomFull, "room full")
 		case errors.Is(err, hub.ErrDuplicateUser):
 			closeWith(conn, models.CloseDuplicateUser, "duplicate user")
+		case errors.Is(err, hub.ErrTooManyRooms):
+			// Standard "try again later": the client is not told to give up.
+			closeWith(conn, websocket.CloseTryAgainLater, "server busy")
 		default:
 			closeWith(conn, websocket.CloseInternalServerErr, "internal error")
 		}
@@ -117,6 +161,18 @@ func (s *WebSocket) readPump(conn *websocket.Conn, c *hub.Client) {
 		return conn.SetReadDeadline(time.Now().Add(models.PongWait))
 	})
 
+	// Over the limit, messages are dropped (like a full send buffer), not
+	// answered: the limits are far above what a real call needs.
+	messages := limit.NewBucket(s.limits.MessageRate, s.limits.MessageBurst)
+	chats := limit.NewBucket(s.limits.ChatRate, s.limits.ChatBurst)
+	var rateDropped uint64
+	dropForRate := func(kind string) {
+		rateDropped++
+		if rateDropped == 1 || rateDropped%100 == 0 {
+			log.Printf("rate limit room=%q user=%q kind=%s dropped=%d", c.Room, c.ID, kind, rateDropped)
+		}
+	}
+
 	for {
 		msgType, data, err := conn.ReadMessage()
 		if err != nil {
@@ -136,6 +192,12 @@ func (s *WebSocket) readPump(conn *websocket.Conn, c *hub.Client) {
 			return
 		}
 
+		now := time.Now()
+		if !messages.Allow(now) {
+			dropForRate("message")
+			continue
+		}
+
 		msg, err := models.ParseMessage(data)
 		if err != nil {
 			log.Printf("protocol error room=%s user=%s: %v", c.Room, c.ID, err)
@@ -143,6 +205,11 @@ func (s *WebSocket) readPump(conn *websocket.Conn, c *hub.Client) {
 				websocket.FormatCloseMessage(models.CloseInvalidProtocol, "invalid message"),
 				time.Now().Add(models.WriteWait))
 			return
+		}
+
+		if msg.Type == models.TypeChat && !chats.Allow(now) {
+			dropForRate("chat")
+			continue
 		}
 
 		if err := s.hub.Route(c, msg); err != nil {

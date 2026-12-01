@@ -11,12 +11,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
+	"velt/server/internal/config"
 	"velt/server/internal/handler"
 	"velt/server/internal/hub"
+	"velt/server/internal/limit"
+	"velt/server/internal/turn"
 )
 
 // version is set at build time: -ldflags "-X main.version=...".
@@ -26,22 +28,49 @@ func main() {
 	healthCheck := flag.Bool("health", false, "query the local /health endpoint and exit (for Docker HEALTHCHECK)")
 	flag.Parse()
 
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8080"
-	}
-
 	if *healthCheck {
+		port := os.Getenv("PORT")
+		if port == "" {
+			port = "8080"
+		}
 		os.Exit(runHealthCheck(port))
 	}
 
-	h := hub.New()
+	// Every variable is documented in server/.env.example.
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		log.Fatalf("invalid configuration:\n%v", err)
+	}
+	for _, warning := range cfg.Warnings() {
+		log.Printf("warning: %s", warning)
+	}
+
+	h := hub.New(hub.WithMaxRooms(cfg.MaxRooms))
+	// One per-IP budget for new connections and ICE requests: a join costs one
+	// of each, and the burst covers a group arriving from the same network.
+	joinRate := limit.NewIPRate(cfg.JoinRate, cfg.JoinBurst)
+	turnCfg := turn.Config{
+		STUNURLs: cfg.STUNURLs,
+		TURNURLs: cfg.TURNURLs,
+		Secret:   cfg.TURNSecret,
+		TTL:      cfg.TURNTTL,
+	}
+
 	mux := http.NewServeMux()
-	mux.Handle("/ws", handler.NewWebSocket(h, splitList(os.Getenv("ALLOWED_ORIGINS"))))
+	mux.Handle("/ws", handler.NewWebSocket(h, cfg.AllowedOrigins, handler.WithLimits(handler.Limits{
+		Conns:        limit.NewConns(cfg.MaxConnections, cfg.MaxConnectionsPerIP),
+		JoinRate:     joinRate,
+		TrustProxy:   cfg.TrustProxy,
+		MessageRate:  cfg.MessageRate,
+		MessageBurst: cfg.MessageBurst,
+		ChatRate:     cfg.ChatRate,
+		ChatBurst:    cfg.ChatBurst,
+	})))
+	mux.HandleFunc("/ice-servers", handler.ICEServers(turnCfg, handler.NewOriginPolicy(cfg.AllowedOrigins), joinRate, cfg.TrustProxy))
 	mux.HandleFunc("/health", handler.Health(h))
 
 	srv := &http.Server{
-		Addr:              ":" + port,
+		Addr:              ":" + cfg.Port,
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
@@ -50,7 +79,8 @@ func main() {
 	defer stop()
 
 	go func() {
-		log.Printf("velt-server %s listening on :%s", version, port)
+		log.Printf("velt-server %s listening on :%s (production=%t, turn=%t, allowed origins=%d)",
+			version, cfg.Port, cfg.Production, turnCfg.Enabled(), len(cfg.AllowedOrigins))
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("server: %v", err)
 		}
@@ -84,14 +114,4 @@ func runHealthCheck(port string) int {
 	out, _ := json.Marshal(body)
 	fmt.Println("healthy:", string(out))
 	return 0
-}
-
-func splitList(s string) []string {
-	var out []string
-	for _, p := range strings.Split(s, ",") {
-		if p = strings.TrimSpace(p); p != "" {
-			out = append(out, p)
-		}
-	}
-	return out
 }

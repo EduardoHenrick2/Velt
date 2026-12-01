@@ -72,6 +72,25 @@ func TestDuplicateUser(t *testing.T) {
 	}
 }
 
+func TestMaxRoomsRefusesOnlyNewRooms(t *testing.T) {
+	h := New(WithMaxRooms(2))
+	a := join(t, h, "r1", "a")
+	join(t, h, "r2", "b")
+
+	if err := h.Join(NewClient("r3", "c", "c")); !errors.Is(err, ErrTooManyRooms) {
+		t.Fatalf("want ErrTooManyRooms, got %v", err)
+	}
+	if rooms, _ := h.Stats(); rooms != 2 {
+		t.Fatalf("refused join must not create a room, rooms = %d", rooms)
+	}
+	// Existing rooms still accept people.
+	d := join(t, h, "r1", "d")
+	// Emptying a room frees a slot.
+	h.Leave(a)
+	h.Leave(d)
+	join(t, h, "r3", "c")
+}
+
 func TestDirectedRouting(t *testing.T) {
 	h := New()
 	a := join(t, h, "r", "a")
