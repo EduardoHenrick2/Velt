@@ -12,7 +12,6 @@ import type { GridParticipant } from './VideoGrid';
 
 export interface RoomViewProps {
   room: string;
-  userId: string;
   nickname: string;
   localStream: MediaStream;
   micOn: boolean;
@@ -40,7 +39,8 @@ function rejectionMessage(code: number | null): string {
     case CloseCode.RoomFull:
       return 'A sala está cheia (máximo de 6 participantes).';
     case CloseCode.DuplicateUser:
-      return 'Esta sessão já está conectada à sala. Saia e entre novamente.';
+      // Improvável: cada conexão usa um id aleatório novo.
+      return 'Conflito de sessão com o servidor. Saia e entre novamente.';
     case CloseCode.InvalidProtocol:
       return 'O servidor recusou os dados de entrada (sala ou apelido inválidos).';
     default:
@@ -60,7 +60,6 @@ function updatePeer(
 /** Sala: liga os hooks de sinalização/WebRTC à grade de vídeo e à barra de controles. */
 export function RoomView({
   room,
-  userId,
   nickname,
   localStream,
   micOn,
@@ -75,7 +74,9 @@ export function RoomView({
 }: RoomViewProps) {
   const [peers, setPeers] = useState<Map<string, RemotePeer>>(new Map());
 
-  const signaling = useSignaling({ room, userId, nickname });
+  // O userId é gerado pelo useSignaling e muda a cada (re)conexão.
+  const signaling = useSignaling({ room, nickname });
+  const { userId } = signaling;
 
   const { getPeerConnection } = useWebRTC({
     localStream,

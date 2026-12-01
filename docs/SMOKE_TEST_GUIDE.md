@@ -99,7 +99,7 @@ Observação: com a câmera desligada o bitrate cai a quase zero e o indicador p
 - [ ] A registra `Peer left: xxxxxxxx` e o tile de B desaparece em menos de 2 s.
 - [ ] Terminal 1 mostra `leave room=sala-teste user=<B>`.
 - [ ] `/health` mostra `clients=1`.
-- [ ] B entra de novo na mesma sala e o vídeo volta nas duas janelas. O `userId` é gerado uma vez por carga de página, então B reentra com o mesmo ID. Espere 2 s antes de reentrar. Se reentrar imediatamente e aparecer `rejected (code 4002)`, é a mesma corrida descrita em "Troubleshooting" (servidor ainda não removeu o registro antigo). Anote o caso.
+- [ ] B entra de novo na mesma sala, imediatamente, e o vídeo volta nas duas janelas. Cada conexão usa um `userId` novo (`useSignaling`), então reentrar logo em seguida não pode dar `rejected (code 4002)`. Se der, é regressão: anote.
 
 ### Cenário 4: Saída abrupta (fechar a aba)
 
@@ -150,10 +150,9 @@ Variante opcional, queda de rede sem fechamento limpo (finalize o processo do na
 
 ### `Signaling: rejected (code 4002)` logo ao entrar (só em `npm run dev`)
 
-Causa provável: `StrictMode` monta o `Room` duas vezes em desenvolvimento. O primeiro WebSocket é fechado e o segundo abre com o mesmo `userId`. Se o servidor registra o segundo antes de remover o primeiro, responde 4002 (usuário duplicado), que o cliente trata como fatal e não retenta.
+Não deveria mais acontecer: desde a branch `feat/session-hosting-security`, cada conexão (inclusive a segunda montagem do `StrictMode` e cada reconexão) usa um `userId` novo, então o servidor não vê duplicata.
 
-- Confirme rodando `npm run build; npm run preview` (porta 4173), que não duplica efeitos. Se funcionar ali, é este problema.
-- Anote o resultado: a correção é tarefa da próxima etapa (ver `docs/PHASE3_PLAN.md`, seção "Bloqueadores").
+- Se aparecer, é regressão. Confira no log do servidor (`join room=... user=...`) se dois `join` chegaram com o mesmo `user`.
 
 ### `Signaling: rejected (code 4001)`
 

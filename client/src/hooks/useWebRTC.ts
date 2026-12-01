@@ -126,7 +126,8 @@ export function useWebRTC({
   onPeerLeave,
   onPeerConnectionStateChange,
 }: UseWebRTCProps): UseWebRTCResult {
-  const { sendSignal, subscribe, subscribeOpen, userId: myId } = signaling;
+  // O id local muda a cada reconexão (useSignaling); lido na hora pelo getUserId.
+  const { sendSignal, subscribe, subscribeOpen, getUserId } = signaling;
 
   const peersRef = useRef<Map<string, PeerEntry>>(new Map());
   const localStreamRef = useRef<MediaStream | null>(localStream);
@@ -160,7 +161,9 @@ export function useWebRTC({
   }, [localStream]);
 
   // Toda a lógica de negociação vive dentro deste efeito: ele depende só de
-  // identidade estável (sendSignal, subscribe, myId), então não re-executa à toa.
+  // funções estáveis (sendSignal, subscribe, getUserId), então não re-executa à
+  // toa. Em especial, trocar de sessão (novo userId) NÃO recria o efeito: isso
+  // fecharia, sem avisar, os peers que a sessão nova acabou de criar.
   useEffect(() => {
     const peers = peersRef.current;
 
@@ -228,12 +231,12 @@ export function useWebRTC({
       const entry: PeerEntry = {
         id,
         pc,
-        polite: myId < id,
         makingOffer: false,
         ignoreOffer: false,
         pendingCandidates: [],
         remoteStream: null,
         iceRestartTried: false,
+        polite: getUserId() < id,
       };
       peers.set(id, entry);
 
@@ -289,7 +292,7 @@ export function useWebRTC({
     };
 
     const handleUserJoined = (id: string, nickname: string): void => {
-      if (id === myId) return;
+      if (id === getUserId()) return;
       console.log(`[Velt] WebRTC: ${id} (${nickname}) joined, starting negotiation`);
       callbacksRef.current.onPeerJoin?.(id, nickname);
       closePeer(id); // entrada obsoleta de uma sessão anterior do mesmo usuário
@@ -297,7 +300,7 @@ export function useWebRTC({
     };
 
     const handleUserLeft = (id: string): void => {
-      if (id === myId) return;
+      if (id === getUserId()) return;
       console.log(`[Velt] WebRTC: ${id} left`);
       closePeer(id);
       callbacksRef.current.onPeerLeave?.(id);
@@ -378,7 +381,7 @@ export function useWebRTC({
     };
 
     const onSignal = (message: SignalMessage): void => {
-      if (message.sender === myId) return;
+      if (message.sender === getUserId()) return;
 
       const run = (task: Promise<void>): void => {
         task.catch((error: unknown) => {
@@ -410,7 +413,7 @@ export function useWebRTC({
       unsubscribeOpen();
       closeAllPeers(false);
     };
-  }, [sendSignal, subscribe, subscribeOpen, myId]);
+  }, [sendSignal, subscribe, subscribeOpen, getUserId]);
 
   return { getPeerConnection };
 }

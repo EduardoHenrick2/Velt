@@ -27,11 +27,10 @@ export type OpenListener = () => void;
 
 export interface UseSignalingProps {
   room: string;
-  userId: string;
   nickname: string;
   /** Desliga a conexão sem desmontar o componente. Padrão: true. */
   enabled?: boolean;
-  /** Base do servidor (ws://host:porta). Padrão: VITE_SIGNALING_URL ou ws://localhost:8080. */
+  /** Base do servidor (ws://host:porta). Padrão: VITE_SIGNALING_URL (ver webrtcConfig.ts). */
   baseUrl?: string;
   onMessage?: SignalListener;
   onOpen?: () => void;
@@ -40,11 +39,17 @@ export interface UseSignalingProps {
 }
 
 export interface SignalingApi {
-  /** Identidade usada na conexão (o servidor sobrescreve `sender` com ela). */
-  userId: string;
   /**
-   * Envia uma mensagem. Se o socket não estiver aberto, enfileira e envia ao
-   * reconectar. Retorna false se a mensagem foi recusada (ex.: sem `target`).
+   * Identidade da conexão atual (o servidor sobrescreve `sender` com ela).
+   * Muda a cada (re)conexão: cada conexão é uma sessão nova no servidor.
+   */
+  userId: string;
+  /** Lê a identidade atual sem depender de re-render (para handlers de rede). */
+  getUserId: () => string;
+  /**
+   * Envia uma mensagem. Se o socket não estiver aberto, só o chat é enfileirado
+   * para a próxima conexão; offer/answer/candidate pertencem à sessão atual e
+   * são descartados (retorna false). Também retorna false sem `target`.
    */
   sendSignal: (signal: OutgoingSignal) => boolean;
   /** Registra um listener de mensagens válidas. Retorna a função de cancelamento. */
@@ -79,11 +84,24 @@ export function backoffDelay(attempt: number): number {
   return Math.min(BACKOFF_BASE_MS * 2 ** attempt, BACKOFF_MAX_MS);
 }
 
+/** Identidade nova para uma conexão. UUID aleatório: não dá para adivinhar nem reaproveitar. */
+export function newSessionUserId(): string {
+  return crypto.randomUUID();
+}
+
+/** Só o chat sobrevive a uma reconexão; a sinalização WebRTC é da sessão em que foi criada. */
+function isQueueable(signal: OutgoingSignal): boolean {
+  return signal.type === MessageType.Chat;
+}
+
 /**
  * Conexão WebSocket com o servidor de sinalização Velt.
  *
+ * - Cada tentativa de conexão usa um `userId` novo. O servidor pode levar até
+ *   60 s (ping/pong) para perceber que a conexão anterior caiu; com o mesmo id,
+ *   a reconexão seria recusada com 4002 e o usuário ficaria preso.
  * - Reconecta com backoff exponencial (reseta ao conectar).
- * - Enfileira mensagens enquanto offline e as envia ao reconectar.
+ * - Enquanto offline, enfileira só chat; sinalização WebRTC antiga é descartada.
  * - Não reconecta quando o servidor recusa a entrada (4001/4002/4003).
  * - Fecha o socket e limpa timers ao desmontar.
  *
@@ -91,7 +109,6 @@ export function backoffDelay(attempt: number): number {
  */
 export function useSignaling({
   room,
-  userId,
   nickname,
   enabled = true,
   baseUrl = SIGNALING_BASE_URL,
@@ -113,8 +130,12 @@ export function useSignaling({
     callbacksRef.current = { onMessage, onOpen, onClose, onError };
   });
 
-  const identityRef = useRef({ room, userId });
-  identityRef.current = { room, userId };
+  // A identidade muda a cada conexão. O ref é a fonte da verdade para quem
+  // envia/recebe mensagens; o estado só serve para a UI re-renderizar.
+  const [userId, setUserId] = useState<string>(newSessionUserId);
+  const userIdRef = useRef(userId);
+  const roomRef = useRef(room);
+  roomRef.current = room;
 
   useEffect(() => {
     if (!enabled) {
@@ -130,8 +151,13 @@ export function useSignaling({
       if (disposed) return;
       setConnectionStatus(attempt === 0 ? 'connecting' : 'reconnecting');
 
-      const url = buildSignalingUrl(baseUrl, room, userId, nickname);
-      console.log(`[Velt] Signaling: connecting (attempt ${attempt + 1}) ${url}`);
+      // Sessão nova: id novo, antes de qualquer mensagem desta conexão.
+      const sessionId = newSessionUserId();
+      userIdRef.current = sessionId;
+      setUserId(sessionId);
+
+      const url = buildSignalingUrl(baseUrl, room, sessionId, nickname);
+      if (import.meta.env.DEV) console.log(`[Velt] Signaling: connecting (attempt ${attempt + 1}) ${url}`);
       const socket = new WebSocket(url);
       socketRef.current = socket;
 
@@ -226,7 +252,9 @@ export function useSignaling({
       queueRef.current = [];
       setConnectionStatus('closed');
     };
-  }, [enabled, baseUrl, room, userId, nickname]);
+  }, [enabled, baseUrl, room, nickname]);
+
+  const getUserId = useCallback((): string => userIdRef.current, []);
 
   const sendSignal = useCallback((signal: OutgoingSignal): boolean => {
     // Contrato: offer/answer/candidate nunca saem sem target.
@@ -242,8 +270,8 @@ export function useSignaling({
 
     const frame = JSON.stringify({
       ...signal,
-      room: identityRef.current.room,
-      sender: identityRef.current.userId,
+      room: roomRef.current,
+      sender: userIdRef.current,
     });
 
     const socket = socketRef.current;
@@ -252,7 +280,13 @@ export function useSignaling({
       return true;
     }
 
-    // CONNECTING, CLOSING ou CLOSED: guarda para o próximo onopen.
+    // CONNECTING, CLOSING ou CLOSED. A próxima conexão é outra sessão: os peers
+    // atuais serão descartados e renegociados, então offer/answer/candidate
+    // antigos só causariam colisões do outro lado.
+    if (!isQueueable(signal)) {
+      console.warn(`[Velt] Signaling: offline, dropped ${signal.type}`);
+      return false;
+    }
     if (queueRef.current.length >= MAX_QUEUE_SIZE) {
       queueRef.current.shift(); // descarta a mais antiga
       console.warn('[Velt] Signaling: queue full, dropped oldest message');
@@ -278,6 +312,7 @@ export function useSignaling({
   return useMemo(
     () => ({
       userId,
+      getUserId,
       sendSignal,
       subscribe,
       subscribeOpen,
@@ -285,6 +320,6 @@ export function useSignaling({
       connectionStatus,
       closeCode,
     }),
-    [userId, sendSignal, subscribe, subscribeOpen, connectionStatus, closeCode],
+    [userId, getUserId, sendSignal, subscribe, subscribeOpen, connectionStatus, closeCode],
   );
 }

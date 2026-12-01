@@ -28,7 +28,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 export function App() {
-  // Inicializador do useState: o ID não muda em re-renders.
+  // Só para o apelido padrão. A identidade na sala é gerada por conexão (useSignaling).
   const [userId] = useState<string>(() => crypto.randomUUID());
   const [room, setRoom] = useState(DEFAULT_ROOM);
   const [nickname, setNickname] = useState('');
@@ -126,7 +126,6 @@ export function App() {
         <>
           <RoomView
             room={session.room}
-            userId={userId}
             nickname={session.nickname}
             localStream={localStream}
             micOn={media.micOn}
