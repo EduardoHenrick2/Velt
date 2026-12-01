@@ -60,7 +60,7 @@ Legenda de **Situação**: Pronto, Parcial, Não iniciado, Bloqueado.
 | Meta | Situação | Evidência | Teste | Depende de |
 |---|---|---|---|---|
 | Compartilhamento de tela | Não iniciado | Botão existe no `ControlsBar`, escondido; não há `getDisplayMedia` | NÃO TESTADO | Nada. Cabe no protocolo atual (troca de track) |
-| Chat em tempo real | Parcial | Servidor valida e limita (`3974708`, não compilado); cliente só tem os tipos e a fila; não há interface | NÃO TESTADO | Nada |
+| Chat em tempo real | Pronto (cliente) | Painel na sala (lateral no desktop, tela cheia no celular), apelido e horário, não lidas, rolagem que respeita a leitura, entrada e saída, estados de envio, fila offline e limite local abaixo do servidor. Sem mudança no servidor nem no protocolo (seção 10) | APROVADO (navegador: 24 testes unitários + 50 verificações E2E com 3 usuários em Chrome headless e servidor de TESTE) / NÃO TESTADO (servidor Go real e duas máquinas) | Nada |
 | Indicador de quem está falando | Não iniciado | A prop `isSpeaking` existe e nada a calcula | NÃO TESTADO | Nada. Análise de áudio local, sem protocolo |
 | Estado de mic e câmera | Parcial | Só o próprio usuário vê o seu; os outros veem quadro preto | **REPROVADO** (remoto) | Decisão de 01/12. Alternativa sem mudar o contrato: direção da track no SDP |
 | Entrar sem webcam | Não iniciado | `getUserMedia({video, audio})` falha e cancela a entrada (A6) | NÃO TESTADO | Nada |
@@ -224,6 +224,54 @@ Contrato: `protocol.md`, "Senha da sala" (parâmetro `password`, código 4004, c
 - Muitos IPs errando a senha de uma sala existente podem ocupar as vagas de hash e atrasar entradas legítimas (1013, que se resolve sozinho com o backoff).
 - Quem chega primeiro numa sala vazia define a senha, por desenho do contrato. Não há dono nem troca de senha.
 - A câmera abre antes de o servidor conferir a senha. Uma senha errada liga e desliga a câmera.
+
+## 10. Chat da sala (P1), implementado em 01/12
+
+Contrato: `protocol.md`, tipo `chat` (`{ message, timestamp }`, broadcast para todos menos quem enviou). **Nada mudou no servidor nem no protocolo.** O que o servidor já fazia e o cliente agora usa: validação do payload (4003 se inválido), remoção de campos extras, `sender` sobrescrito com o id da conexão e limite de 2 msg/s com rajada de 10 por conexão (o excesso é descartado em silêncio).
+
+**Cliente**
+- `services/chat.ts`: regras e estado sem React. Sanitização, limites, `TokenBucket` e `ChatSession`, que cuida de histórico, eco local, fila offline, não lidas e entradas/saídas.
+- `hooks/useRoomChat.ts`: liga a sessão ao `useSignaling` (`subscribe`, `subscribeOpen`, `connectionStatus`).
+- `components/chat/`: `ChatPanel`, `ChatMessageList`, `ChatComposer`, `ChatToggleButton`. O `RoomView` só ganhou o hook, o botão no cabeçalho e o painel ao lado da grade.
+- Mensagem de até 500 caracteres (contados por code point, então um emoji conta 1). Enter envia, Shift+Enter quebra a linha. O contador aparece a partir de 400.
+- Apelido e horário (HH:mm, fuso local) no início de cada grupo. Mensagens do mesmo autor em até 2 min ficam agrupadas.
+- Não lidas: um badge no botão "Chat" (até 99+) e um rótulo acessível ("Abrir chat, 2 mensagens não lidas"). Uma mensagem conta como lida quando o painel está aberto, rolado até o fim e a aba está visível.
+- Rolagem: no fim, desce sozinha. Lendo mensagens anteriores, a posição fica onde está e aparece o botão "N novas mensagens". Fechar e reabrir o painel mantém a posição e o rascunho. A mensagem enviada pelo próprio usuário sempre desce até o fim.
+- Entrada e saída: "Fulano entrou na sala." / "Fulano saiu da sala.". Ao entrar, o sync inicial vira uma linha só ("Também aqui: Ana, Bia."). Também aparecem "Conexão perdida…" e "Conexão restabelecida.".
+- Envio: "Enviando…" (pendente), ✓ (entregue ao socket) e "Não enviada" com os botões "Tentar de novo" e "Descartar". Sem conexão, a mensagem espera na fila (até 20 mensagens, por até 30 s) e sai ao reconectar no ritmo do limite.
+- Celular: o painel ocupa a tela, tem botão de fechar e Esc fecha. O teclado virtual não abre sozinho (`pointer: coarse`). `index.html` ganhou `interactive-widget=resizes-content` para o teclado do Android não cobrir o campo.
+
+**Segurança**
+- Texto sempre renderizado como texto pelo React. Não há `dangerouslySetInnerHTML` e links não viram clicáveis. O E2E confirma que `<img onerror>` e `<b>` aparecem como texto e não executam.
+- Removidos: caracteres de controle, overrides de direção (U+202E etc., usados para disfarçar extensões), BOM, surrogates soltos e "zalgo" (mais de 4 marcas combinantes seguidas). O ZWJ fica, porque os emojis compostos dependem dele.
+- Mensagem recebida acima de 500 caracteres (outro cliente pode mandar até 64 KB) é cortada e marcada "(mensagem cortada)".
+- O autor vem do `sender` que o servidor sobrescreve, nunca do payload. Autor desconhecido aparece como "Participante". Ids de conexão não aparecem na tela.
+- Anti-spam: limite local de 1 msg/s com rajada de 5, abaixo do servidor, então nada se perde em silêncio. Acima do limite, o envio é recusado com "Você está enviando rápido demais" e o texto fica no campo. Fila offline limitada.
+- Logs: o chat não registra conteúdo. O `useSignaling` registrava o frame inválido inteiro, que podia ser texto de chat de outra pessoa; agora registra só o tamanho.
+- Histórico só em memória: nada em `localStorage` e nada fica depois de sair da sala.
+
+**Testes**
+
+| Teste | Resultado |
+|---|---|
+| `client/tests/chat.test.ts`: 24 testes (texto, limites, 2 e 3 participantes, mensagem longa, emojis e caracteres especiais, anti-spam com o limite do servidor, desconexão, reconexão com id novo, expiração e reenvio, entrada recusada, entrada/saída, não lidas, histórico) | APROVADO (24/24) |
+| `npm run test:unit` completo | APROVADO (135/135, inclui testes de outras sessões) |
+| `typecheck`, `lint` | APROVADO |
+| Build de produção (`VITE_SIGNALING_URL` definido) | APROVADO |
+| `client/tests/e2e/chat.e2e.mjs`: 3 usuários (Ana e Bia no desktop 1366x800, Caio no celular 390x844 com toque) em contextos isolados do Chrome headless, digitação real, servidor de TESTE com as regras de chat do Go, mais um cliente WebSocket malicioso | APROVADO (50/50) |
+| Chat com o servidor Go real | **NÃO TESTADO** (Go não instalado; o servidor de teste copia as regras de `message.go` e `websocket.go`) |
+| Chat entre duas máquinas (Cenário 6e do smoke test) | **NÃO TESTADO** |
+| Celular físico (teclado virtual, Safari iOS) | **NÃO TESTADO** (só emulação no Chrome) |
+
+**Limitações**
+- Não há histórico para quem entra depois: o servidor não guarda mensagens. Cada pessoa vê o que chegou enquanto estava na sala, e o histórico sobrevive às reconexões, não à saída.
+- "Enviada" quer dizer "entregue ao socket aberto". O servidor não confirma entrega e não há confirmação de leitura. Se o servidor recusar a reconexão (4001–4004) logo depois de a fila ser enviada, essas mensagens se perdem.
+- O horário das mensagens dos outros é o da chegada, não o `timestamp` do remetente (que vem de um relógio não confiável).
+- O sync inicial é reconhecido por uma janela de 1,5 s depois de conectar. Alguém que entre exatamente nesse intervalo aparece em "Também aqui" e não como "entrou".
+- Quando alguém reconecta, os outros veem "saiu" seguido de "entrou" (id novo por conexão, protocol.md). Quem sai enquanto você está desconectado não gera aviso.
+- Atalhos globais do app desktop (Tauri) disparam mesmo digitando no chat. O PTT por tecla ignora campos de texto.
+- O Safari iOS não tem `overflow-anchor`: quando o histórico passa de 300 mensagens e as mais antigas saem, quem está lendo pode ver a lista pular.
+- APK: não existe cliente Android no repositório (`src-tauri/gen/android` não existe), então não há APK a gerar.
 
 ## 11. Teste de áudio antes da chamada (P1), implementado em 01/12 à tarde
 

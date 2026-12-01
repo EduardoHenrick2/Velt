@@ -164,6 +164,32 @@ O comportamento local já tem teste automático (`client/tests/e2e/ptt.e2e.mjs`)
 
 Limitação: no app desktop o atalho só funciona com a janela do Velt em foco. Com um jogo em primeiro plano, o PTT por tecla não funciona (ainda não há atalho global).
 
+### Cenário 6e: Chat (duas máquinas, servidor Go real)
+
+O chat já tem teste automático (`client/tests/e2e/chat.e2e.mjs`: 3 usuários no Chrome headless, com um servidor de TESTE que copia as regras do Go). Aqui se confere com o servidor Go e duas máquinas de verdade, de preferência uma delas um celular.
+
+1. A (computador) e B (celular, navegador) na mesma sala. Os dois abrem **Chat** no cabeçalho.
+   - [ ] A vê "Você entrou na sala…" e, quando B entra, "B entrou na sala.". B vê "Também aqui: A.".
+2. A envia "oi 👋 ação <b>x</b>".
+   - [ ] B recebe na hora, com o apelido de A e o horário, e o `<b>x</b>` aparece como texto. Em A, a mensagem aparece como "Você" com ✓.
+3. B fecha o chat. A envia duas mensagens.
+   - [ ] O botão Chat de B mostra **2**. Ao abrir, o contador some.
+4. B rola para o início da conversa e A envia mais uma.
+   - [ ] A posição de B não muda e aparece "1 nova mensagem". Tocar no aviso desce até o fim.
+5. B digita no celular.
+   - [ ] O teclado não cobre o campo e Enter (ou "enviar" no teclado) envia.
+6. A cola um texto com mais de 500 caracteres.
+   - [ ] O contador fica vermelho, o envio fica bloqueado e nada chega em B.
+7. A aperta Enter várias vezes rápido (mais de 5 mensagens em 1 s).
+   - [ ] A partir da 6ª aparece "Você está enviando rápido demais"; B recebe só as que A viu como enviadas (✓).
+8. Desligue o Wi-Fi de A por ~5 s, envie uma mensagem e religue.
+   - [ ] Em A, a mensagem fica em "Enviando…" com "Conexão perdida…" e chega em B depois de "Conexão restabelecida.". B vê "A saiu da sala." e "A entrou na sala.".
+9. Desligue o Wi-Fi de A por mais de 35 s e envie uma mensagem.
+   - [ ] Ela vira "Não enviada". Religue, clique em **Tentar de novo** e confira que chega em B uma vez só.
+10. Uma terceira pessoa C entra depois disso.
+   - [ ] C não vê as mensagens anteriores (o servidor não guarda histórico: comportamento esperado).
+11. [ ] No console do navegador e no log do servidor, nenhuma linha com o texto das mensagens.
+
 ### Cenário 6f: Teste de áudio antes de entrar (hardware real)
 
 O fluxo no navegador já é testado automaticamente (`client/tests/e2e/audioTest.e2e.mjs`, com os dispositivos falsos do Chrome). Aqui se confere com microfones e fones de verdade, que o teste automático não alcança.
