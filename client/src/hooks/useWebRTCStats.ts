@@ -18,6 +18,11 @@ export interface WebRTCStats {
 
 export interface UseWebRTCStatsProps {
   peerConnection: RTCPeerConnection | null;
+  /**
+   * Stream medido (câmera do peer). Com ele, só conta o vídeo recebido desse
+   * stream: uma tela compartilhada na mesma conexão não mistura os números.
+   */
+  stream?: MediaStream | null;
   /** Intervalo de coleta em ms. Padrão: 1000. */
   interval?: number;
 }
@@ -67,10 +72,14 @@ interface ByteSample {
  */
 export function useWebRTCStats({
   peerConnection,
+  stream = null,
   interval = 1000,
 }: UseWebRTCStatsProps): WebRTCStats {
   const [stats, setStats] = useState<WebRTCStats>(EMPTY_STATS);
   const previous = useRef<ByteSample | null>(null);
+  // Lido a cada coleta: a track de vídeo pode chegar depois.
+  const streamRef = useRef(stream);
+  streamRef.current = stream;
 
   useEffect(() => {
     previous.current = null;
@@ -91,11 +100,16 @@ export function useWebRTCStats({
       let inbound: StatsRecord | null = null;
       let outbound: StatsRecord | null = null;
       let latencyMs: number | undefined;
+      const videoIds = streamRef.current?.getVideoTracks().map((t) => t.id);
+      const fromStream = (entry: StatsRecord): boolean => {
+        const id = entry['trackIdentifier'];
+        return !videoIds || typeof id !== 'string' || videoIds.includes(id);
+      };
 
       report.forEach((entry: unknown) => {
         if (!isRecord(entry)) return;
         const type = entry['type'];
-        if (type === 'inbound-rtp' && isVideo(entry)) inbound = entry;
+        if (type === 'inbound-rtp' && isVideo(entry) && fromStream(entry)) inbound = entry;
         else if (type === 'outbound-rtp' && isVideo(entry)) outbound = entry;
         else if (type === 'candidate-pair') {
           const selected = entry['nominated'] === true || entry['selected'] === true;

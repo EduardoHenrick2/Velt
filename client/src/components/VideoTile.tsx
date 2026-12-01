@@ -1,7 +1,7 @@
 // client/src/components/VideoTile.tsx
 import { memo, useEffect, useMemo, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { AudioLines, MicOff, VideoOff } from 'lucide-react';
+import { AudioLines, MicOff, MonitorUp, VideoOff } from 'lucide-react';
 
 import { cn } from '../lib/utils';
 import { useStreamHasVideo } from '../hooks/useStreamHasVideo';
@@ -47,6 +47,8 @@ export interface VideoTileProps {
   recoveryMaxAttempts?: number;
   /** "Tentar de novo" depois da falha definitiva. */
   onRetryMedia?: (userId: string) => void;
+  /** Está compartilhando a tela: selo ao lado do nome. */
+  isSharingScreen?: boolean;
   className?: string;
 }
 
@@ -86,17 +88,23 @@ function initials(nickname: string): string {
 /**
  * Liga o MediaStream ao <video> sem recriar o elemento e aplica o volume
  * escolhido para o participante (só remoto; o tile local é sempre mudo).
+ * Também usado pela tela compartilhada (ScreenShareTile): `fit="contain"`
+ * mostra a tela inteira, sem corte, e `mirror={false}` não espelha texto.
  */
-function TileVideo({
+export function TileVideo({
   stream,
   isLocal,
   audioOutputId,
   plan,
+  fit = 'cover',
+  mirror = isLocal,
 }: {
   stream: MediaStream;
   isLocal: boolean;
   audioOutputId: string | null;
   plan: PlaybackPlan;
+  fit?: 'cover' | 'contain';
+  mirror?: boolean;
 }) {
   const ref = useRef<HTMLVideoElement>(null);
   const boostRef = useRef<AudioBoost | null>(null);
@@ -162,14 +170,18 @@ function TileVideo({
       autoPlay
       playsInline
       muted={isLocal}
-      className={cn('h-full w-full object-cover', isLocal && '-scale-x-100')}
+      className={cn('h-full w-full', fit === 'contain' ? 'object-contain' : 'object-cover', mirror && '-scale-x-100')}
     />
   );
 }
 
-/** Coleta stats do peer e mostra o QualityIndicator. Re-renderiza sozinho a cada segundo. */
-function TileQuality({ peerConnection }: { peerConnection: RTCPeerConnection }) {
-  const stats = useWebRTCStats({ peerConnection });
+/**
+ * Coleta stats do peer e mostra o QualityIndicator. Re-renderiza sozinho a
+ * cada segundo. `stream` limita a medição ao vídeo desse stream (a câmera, sem
+ * misturar com uma tela compartilhada na mesma conexão).
+ */
+function TileQuality({ peerConnection, stream }: { peerConnection: RTCPeerConnection; stream: MediaStream | null }) {
+  const stats = useWebRTCStats({ peerConnection, stream });
   return <QualityIndicator stats={stats} showDetails className="text-xs" />;
 }
 
@@ -194,6 +206,7 @@ export const VideoTile = memo(function VideoTile({
   recoveryAttempt = 0,
   recoveryMaxAttempts = 0,
   onRetryMedia,
+  isSharingScreen = false,
   className,
 }: VideoTileProps) {
   const status = tileStatus(stream, connectionState, mediaStatus);
@@ -321,11 +334,14 @@ export const VideoTile = memo(function VideoTile({
           {isMuted && <MicOff className="h-4 w-4 shrink-0 text-velt-error" aria-label="Microfone mutado" />}
           {speaking && <AudioLines className="h-4 w-4 shrink-0 text-velt-accent" aria-label="Falando" />}
           <span className="truncate">{label}</span>
+          {isSharingScreen && (
+            <MonitorUp className="h-4 w-4 shrink-0 text-velt-accent" aria-label="Compartilhando a tela" />
+          )}
         </span>
         {!isLocal && (
           <div className="flex shrink-0 items-center gap-1.5">
             <ParticipantVolume nickname={nickname} />
-            {peerConnection && status === 'live' && <TileQuality peerConnection={peerConnection} />}
+            {peerConnection && status === 'live' && <TileQuality peerConnection={peerConnection} stream={stream} />}
           </div>
         )}
       </div>

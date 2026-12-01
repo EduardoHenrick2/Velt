@@ -1,11 +1,13 @@
 // client/src/components/RoomView.tsx
 import { useEffect, useRef, useState } from 'react';
-import { TriangleAlert, Users } from 'lucide-react';
+import { MonitorOff, TriangleAlert, Users, X } from 'lucide-react';
 
 import { useRoomChat } from '../hooks/useRoomChat';
+import { useScreenShare } from '../hooks/useScreenShare';
 import { useSignaling } from '../hooks/useSignaling';
 import { useWebRTC } from '../hooks/useWebRTC';
 import type { MediaStatus } from '../services/mediaRecovery';
+import { audioHint } from '../services/screenShare';
 import { loadIceServers } from '../services/webrtcConfig';
 import { CloseCode } from '../types/protocol';
 import { ChatPanel } from './chat/ChatPanel';
@@ -56,7 +58,12 @@ interface RemotePeer {
   connectionState: RTCPeerConnectionState | undefined;
   /** Estado da mídia com a recuperação automática (useWebRTC). */
   media: { status: MediaStatus; attempt: number; maxAttempts: number };
+  /** Tela compartilhada pelo peer (null = não compartilha). */
+  screen: MediaStream | null;
 }
+
+/** Quanto tempo o aviso "compartilhamento encerrado pelo sistema" fica na tela. */
+const ENDED_NOTICE_MS = 6000;
 
 const INITIAL_MEDIA: RemotePeer['media'] = { status: 'connecting', attempt: 0, maxAttempts: 0 };
 
@@ -88,7 +95,13 @@ function updatePeer(
   id: string,
   patch: Partial<RemotePeer>,
 ): Map<string, RemotePeer> {
-  const current = peers.get(id) ?? { nickname: null, stream: null, connectionState: undefined, media: INITIAL_MEDIA };
+  const current = peers.get(id) ?? {
+    nickname: null,
+    stream: null,
+    connectionState: undefined,
+    media: INITIAL_MEDIA,
+    screen: null,
+  };
   return new Map(peers).set(id, { ...current, ...patch });
 }
 
@@ -160,11 +173,37 @@ export function RoomView({
     if (wrongPassword) onWrongPasswordRef.current?.();
   }, [wrongPassword]);
 
+  // Compartilhamento de tela. Vive na sala: sair (desmontar) encerra a captura,
+  // inclusive com o seletor nativo ainda aberto.
+  const share = useScreenShare();
+  const { stop: stopShare } = share;
+  const screenStream = share.state.stream;
+  const isSharing = screenStream !== null;
+
+  // A sala foi recusada (cheia, senha...): nada deve continuar capturando.
+  const rejected = signaling.connectionStatus === 'rejected';
+  useEffect(() => {
+    if (rejected) stopShare();
+  }, [rejected, stopShare]);
+
+  // Aviso de fim pelo sistema/navegador some sozinho.
+  const { dismiss: dismissShareNotice } = share;
+  const endedBySystem = share.state.endedBy === 'ended';
+  useEffect(() => {
+    if (!endedBySystem) return;
+    const timer = window.setTimeout(dismissShareNotice, ENDED_NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [endedBySystem, dismissShareNotice]);
+
   const { getPeerConnection, retryPeer } = useWebRTC({
     localStream,
+    screenStream,
     signaling,
     onRemoteStream: (peerId, stream) => {
       setPeers((prev) => updatePeer(prev, peerId, { stream }));
+    },
+    onRemoteScreen: (peerId, screen) => {
+      setPeers((prev) => (prev.has(peerId) || screen ? updatePeer(prev, peerId, { screen }) : prev));
     },
     onPeerJoin: (peerId, peerNickname) => {
       // Uma nova sessão do mesmo peer começa sem stream.
@@ -174,6 +213,7 @@ export function RoomView({
           stream: null,
           connectionState: undefined,
           media: INITIAL_MEDIA,
+          screen: null,
         }),
       );
     },
@@ -201,6 +241,9 @@ export function RoomView({
       // Mostra o que os outros ouvem: com o PTT solto, o quadro local aparece mutado.
       isMuted: !transmitting,
       isCameraOff: !camOn,
+      screenStream,
+      screenSurface: share.state.surface,
+      screenHasAudio: share.state.hasAudio,
     },
     ...[...peers.entries()].map(([peerId, peer]) => ({
       userId: peerId,
@@ -212,6 +255,7 @@ export function RoomView({
       recoveryAttempt: peer.media.attempt,
       recoveryMaxAttempts: peer.media.maxAttempts,
       onRetryMedia: retryPeer, // estável: não quebra o memo do VideoTile
+      screenStream: peer.screen,
     })),
   ];
 
@@ -257,6 +301,32 @@ export function RoomView({
         </div>
       )}
 
+      {share.state.error && (
+        <div
+          role="alert"
+          className="mx-4 mt-4 flex items-center gap-3 rounded-md border border-velt-error/30 bg-velt-error/10 px-4 py-3 text-sm text-velt-error"
+        >
+          <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="flex-1">{share.state.error}</span>
+          <button type="button" onClick={share.dismiss} aria-label="Fechar aviso" className="rounded-sm p-1 hover:bg-velt-error/10">
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
+      {endedBySystem && (
+        <div
+          role="status"
+          className="mx-4 mt-4 flex items-center gap-3 rounded-md border border-velt-border bg-velt-bg-secondary px-4 py-3 text-sm text-velt-text-secondary"
+        >
+          <MonitorOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="flex-1">O compartilhamento de tela foi encerrado pelo navegador ou pelo sistema.</span>
+          <button type="button" onClick={share.dismiss} aria-label="Fechar aviso" className="rounded-sm p-1 hover:bg-velt-bg-primary">
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
       {/* pb reserva o espaço da ControlsBar fixa. */}
       <div className="flex min-h-0 flex-1 pb-16 sm:pb-20">
         <main className="min-h-0 min-w-0 flex-1">
@@ -277,6 +347,11 @@ export function RoomView({
         onHideToTray={onHideToTray}
         ptt={ptt}
         micUnavailable={!micAvailable}
+        isScreenSharing={isSharing}
+        onToggleScreenShare={share.supported ? () => (isSharing ? share.stop() : void share.start()) : undefined}
+        onReplaceScreenShare={share.supported ? () => void share.start() : undefined}
+        screenSharePicking={share.state.status === 'picking'}
+        screenShareHint={audioHint(share.audio)}
       />
     </div>
   );

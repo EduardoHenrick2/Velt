@@ -4,6 +4,10 @@
 // server/internal/models/message.go. Qualquer mudança aqui exige mudar o
 // protocol.md primeiro.
 
+import { sdpPayload, type ScreenInfo } from './screenInfo';
+
+export { MAX_SCREEN_STREAM_ID, parseScreenInfo, type ScreenInfo } from './screenInfo';
+
 /** Tipos de mensagem aceitos pelo servidor. */
 export enum MessageType {
   Offer = 'offer',
@@ -18,12 +22,15 @@ export enum MessageType {
 // Payloads
 // ---------------------------------------------------------------------------
 
+/** `screen` ausente = o remetente não está compartilhando a tela. */
 export interface OfferPayload {
   sdp: string;
+  screen?: ScreenInfo;
 }
 
 export interface AnswerPayload {
   sdp: string;
+  screen?: ScreenInfo;
 }
 
 /** `sdpMid` vazio e `sdpMLineIndex` 0 representam "ausente" no fio (o Go usa string/int). */
@@ -159,7 +166,7 @@ function isMessageType(value: unknown): value is MessageType {
   return Object.values(MessageType).some((t) => t === value);
 }
 
-function isOfferPayload(p: unknown): p is OfferPayload {
+function isOfferPayload(p: unknown): p is OfferPayload & UnknownRecord {
   return isRecord(p) && isString(p['sdp']);
 }
 
@@ -198,10 +205,10 @@ export function toSignalMessage(value: unknown): SignalMessage | null {
   switch (type) {
     case MessageType.Offer:
       if (!isString(target) || target === '' || !isOfferPayload(payload)) return null;
-      return { type, room, sender, target, payload: { sdp: payload.sdp } };
+      return { type, room, sender, target, payload: sdpPayload(payload.sdp, payload['screen']) };
     case MessageType.Answer:
       if (!isString(target) || target === '' || !isOfferPayload(payload)) return null;
-      return { type, room, sender, target, payload: { sdp: payload.sdp } };
+      return { type, room, sender, target, payload: sdpPayload(payload.sdp, payload['screen']) };
     case MessageType.Candidate:
       if (!isString(target) || target === '' || !isCandidatePayload(payload)) return null;
       return {

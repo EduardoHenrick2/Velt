@@ -147,6 +147,9 @@ const NO_LEVEL_TICKS = 10;
  * navegadores). Mute remoto via `track.enabled=false` chega como silêncio
  * (nível ~0), então não liga o indicador; o protocolo atual não informa
  * mute remoto, ver docs.
+ *
+ * Só conta o áudio do próprio stream (o microfone): o áudio de uma tela
+ * compartilhada chega em outro receiver e não acende o indicador de fala.
  */
 export function receiverSource(
   pc: RTCPeerConnection,
@@ -167,9 +170,16 @@ export function receiverSource(
       if (fallback) return fallback.read();
       if (pc.connectionState === 'closed') return null;
 
+      const own = getStream()?.getAudioTracks();
       const receivers = pc
         .getReceivers()
-        .filter((r) => r.track.kind === 'audio' && r.track.readyState === 'live' && !r.track.muted);
+        .filter(
+          (r) =>
+            r.track.kind === 'audio' &&
+            r.track.readyState === 'live' &&
+            !r.track.muted &&
+            (!own || own.includes(r.track)),
+        );
       if (receivers.length === 0) return null;
       if (typeof receivers[0].getSynchronizationSources !== 'function') {
         return switchToAnalyser('getSynchronizationSources unsupported').read();
