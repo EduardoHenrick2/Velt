@@ -9,15 +9,29 @@ export interface SelectedInputDevices {
   videoinput: string | null;
 }
 
+/** Resultado de `start`: a stream pode ter só áudio, só vídeo ou nenhuma track (espectador). */
+export interface StartMediaResult {
+  stream: MediaStream;
+  hasAudio: boolean;
+  hasVideo: boolean;
+}
+
 export interface UseVeltMediaResult {
   /** Stream local. Muda de identidade quando um dispositivo é trocado. */
   stream: MediaStream | null;
   micOn: boolean;
   camOn: boolean;
+  /** A stream local tem uma track de áudio / vídeo. */
+  hasAudio: boolean;
+  hasVideo: boolean;
   /** deviceId em uso por cada track local. */
   selectedDevices: SelectedInputDevices;
-  /** Pede câmera e microfone. Lança erro com mensagem legível (describeMediaError). */
-  start: () => Promise<MediaStream>;
+  /**
+   * Pede câmera e microfone, com fallback: áudio+vídeo, só áudio, só vídeo e,
+   * por fim, uma stream vazia (espectador). Só lança erro para permissão negada
+   * (NotAllowedError) ou falhas não recuperáveis (describeMediaError).
+   */
+  start: () => Promise<StartMediaResult>;
   /** Para todas as tracks locais. */
   stop: () => void;
   toggleMic: () => void;
@@ -55,6 +69,39 @@ export function describeMediaError(error: unknown): string {
   }
   if (error instanceof Error) return error.message;
   return 'Erro desconhecido ao acessar a mídia.';
+}
+
+/** Erros que significam "este dispositivo não está disponível": vale tentar sem ele. */
+const RECOVERABLE_ERRORS: ReadonlySet<string> = new Set([
+  'NotFoundError',
+  'OverconstrainedError',
+  'NotReadableError',
+]);
+
+function isRecoverableMediaError(error: unknown): boolean {
+  return error instanceof DOMException && RECOVERABLE_ERRORS.has(error.name);
+}
+
+/** Cascata: áudio+vídeo, só áudio, só vídeo, stream vazia. NotAllowedError e afins propagam. */
+async function acquireLocalMedia(): Promise<MediaStream> {
+  const attempts: MediaStreamConstraints[] = [
+    { video: VIDEO_CONSTRAINTS, audio: AUDIO_CONSTRAINTS },
+    { audio: AUDIO_CONSTRAINTS },
+    { video: VIDEO_CONSTRAINTS },
+  ];
+  for (const constraints of attempts) {
+    try {
+      return await navigator.mediaDevices.getUserMedia(constraints);
+    } catch (error: unknown) {
+      if (!isRecoverableMediaError(error)) {
+        console.error('[Velt] Media: getUserMedia failed', error);
+        throw new Error(describeMediaError(error));
+      }
+      console.warn('[Velt] Media: getUserMedia fallback after', error);
+    }
+  }
+  console.warn('[Velt] Media: no input device available, joining as spectator');
+  return new MediaStream();
 }
 
 function stopStream(stream: MediaStream | null): void {
@@ -96,22 +143,18 @@ export function useVeltMedia(): UseVeltMediaResult {
     setStream(next);
   }, []);
 
-  const start = useCallback(async (): Promise<MediaStream> => {
+  const start = useCallback(async (): Promise<StartMediaResult> => {
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error('Câmera indisponível neste contexto. Abra o Velt via HTTPS ou localhost.');
     }
-    let fresh: MediaStream;
-    try {
-      fresh = await navigator.mediaDevices.getUserMedia({ video: VIDEO_CONSTRAINTS, audio: AUDIO_CONSTRAINTS });
-    } catch (error: unknown) {
-      console.error('[Velt] Media: getUserMedia failed', error);
-      throw new Error(describeMediaError(error));
-    }
+    const fresh = await acquireLocalMedia();
+    const hasAudio = fresh.getAudioTracks().length > 0;
+    const hasVideo = fresh.getVideoTracks().length > 0;
     stopStream(streamRef.current);
     replaceStream(fresh);
-    setMicOn(true);
-    setCamOn(true);
-    return fresh;
+    setMicOn(hasAudio);
+    setCamOn(hasVideo);
+    return { stream: fresh, hasAudio, hasVideo };
   }, [replaceStream]);
 
   const stop = useCallback((): void => {
@@ -169,6 +212,8 @@ export function useVeltMedia(): UseVeltMediaResult {
 
       const old = trackOf(base, kind);
       track.enabled = old?.enabled ?? true;
+      // Primeira track desse tipo (entrou sem o dispositivo): passa a valer como ligada.
+      if (!old) (kind === 'audioinput' ? setMicOn : setCamOn)(true);
       const next = new MediaStream([...base.getTracks().filter((t) => t.kind !== track.kind), track]);
       replaceStream(next);
       old?.stop();
@@ -182,5 +227,8 @@ export function useVeltMedia(): UseVeltMediaResult {
     videoinput: stream ? deviceIdOf(trackOf(stream, 'videoinput')) : null,
   };
 
-  return { stream, micOn, camOn, selectedDevices, start, stop, toggleMic, toggleCam, switchDevice };
+  const hasAudio = (stream?.getAudioTracks().length ?? 0) > 0;
+  const hasVideo = (stream?.getVideoTracks().length ?? 0) > 0;
+
+  return { stream, micOn, camOn, hasAudio, hasVideo, selectedDevices, start, stop, toggleMic, toggleCam, switchDevice };
 }

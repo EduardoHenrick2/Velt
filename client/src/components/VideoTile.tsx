@@ -18,6 +18,8 @@ export interface VideoTileProps {
   isMuted?: boolean;
   /** Câmera desligada: mostra o avatar no lugar do vídeo. */
   isCameraOff?: boolean;
+  /** Sem câmera no dispositivo: mostra o avatar com o texto "Sem câmera". */
+  cameraUnavailable?: boolean;
   /** Estado P2P do peer. Ausente no tile local. */
   connectionState?: RTCPeerConnectionState;
   /**
@@ -108,13 +110,14 @@ export const VideoTile = memo(function VideoTile({
   isSpeaking = false,
   isMuted = false,
   isCameraOff = false,
+  cameraUnavailable = false,
   connectionState,
   peerConnection,
   audioOutputId = null,
   className,
 }: VideoTileProps) {
   const status = tileStatus(stream, connectionState);
-  const showAvatar = !stream || isCameraOff || status !== 'live';
+  const showAvatar = !stream || isCameraOff || cameraUnavailable || status !== 'live';
   const label = isLocal ? `${nickname} (você)` : nickname;
 
   return (
@@ -160,10 +163,10 @@ export const VideoTile = memo(function VideoTile({
               Desconectado
             </span>
           )}
-          {status === 'live' && isCameraOff && (
+          {status === 'live' && (isCameraOff || cameraUnavailable) && (
             <span className="flex items-center gap-2 text-sm text-velt-text-muted">
               <VideoOff className="h-4 w-4" aria-hidden="true" />
-              Câmera desligada
+              {cameraUnavailable ? 'Sem câmera' : 'Câmera desligada'}
             </span>
           )}
         </div>

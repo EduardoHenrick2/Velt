@@ -16,6 +16,17 @@ interface Session {
   nickname: string;
 }
 
+/** Aviso exibido na sala quando algum dispositivo de entrada não foi encontrado. */
+function describeMediaFallback(hasAudio: boolean, hasVideo: boolean): string | null {
+  if (hasAudio && hasVideo) return null;
+  if (!hasAudio && !hasVideo) {
+    return 'Nenhuma câmera ou microfone encontrado. Você entrou como espectador: pode ver e ouvir, mas não será visto nem ouvido.';
+  }
+  return hasAudio
+    ? 'Câmera não encontrada. Você entrou só com áudio.'
+    : 'Microfone não encontrado. Você entrou só com vídeo, sem áudio.';
+}
+
 /** Atalhos não disparam enquanto o usuário digita. */
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -37,6 +48,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [devicesOpen, setDevicesOpen] = useState(false);
   const [audioOutputId, setAudioOutputId] = useState<string | null>(null);
+  const [mediaNotice, setMediaNotice] = useState<string | null>(null);
 
   const media = useVeltMedia();
   const { start, stop, toggleMic, toggleCam, switchDevice } = media;
@@ -65,7 +77,8 @@ export function App() {
     setError(null);
     setIsJoining(true);
     try {
-      await start();
+      const { hasAudio, hasVideo } = await start();
+      setMediaNotice(describeMediaFallback(hasAudio, hasVideo));
       const finalNickname = nickname.trim() || `user-${userId.slice(0, 4)}`;
       setRoom(trimmedRoom);
       setNickname(finalNickname);
@@ -81,6 +94,7 @@ export function App() {
     // Desmontar o RoomView fecha o WebSocket e as RTCPeerConnections nos hooks.
     setDevicesOpen(false);
     setSession(null);
+    setMediaNotice(null);
     stop();
   }, [stop]);
 
@@ -131,6 +145,9 @@ export function App() {
             localStream={localStream}
             micOn={media.micOn}
             camOn={media.camOn}
+            hasAudio={media.hasAudio}
+            hasVideo={media.hasVideo}
+            notice={mediaNotice}
             audioOutputId={audioOutputId}
             onToggleMute={toggleMic}
             onToggleCamera={toggleCam}

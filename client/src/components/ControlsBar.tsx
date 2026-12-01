@@ -10,6 +10,9 @@ import { Tooltip, TooltipProvider } from './ui/Tooltip';
 export interface ControlsBarProps {
   isMuted: boolean;
   isCameraOff: boolean;
+  /** Sem microfone / câmera no dispositivo: o botão fica desabilitado. */
+  micDisabled?: boolean;
+  cameraDisabled?: boolean;
   onToggleMute: () => void;
   onToggleCamera: () => void;
   onLeave: () => void;
@@ -67,6 +70,8 @@ function ShortcutHint({ label, windowKey, global }: { label: string; windowKey: 
 export function ControlsBar({
   isMuted,
   isCameraOff,
+  micDisabled = false,
+  cameraDisabled = false,
   onToggleMute,
   onToggleCamera,
   onLeave,
@@ -78,8 +83,8 @@ export function ControlsBar({
   onHideToTray,
 }: ControlsBarProps) {
   const status = STATUS_UI[connectionStatus];
-  const micLabel = isMuted ? 'Ativar microfone' : 'Mutar microfone';
-  const camLabel = isCameraOff ? 'Ligar câmera' : 'Desligar câmera';
+  const micLabel = micDisabled ? 'Microfone indisponível' : isMuted ? 'Ativar microfone' : 'Mutar microfone';
+  const camLabel = cameraDisabled ? 'Câmera indisponível' : isCameraOff ? 'Ligar câmera' : 'Desligar câmera';
 
   return (
     <TooltipProvider delayDuration={300}>
@@ -117,6 +122,7 @@ export function ControlsBar({
                   aria-label={`${micLabel} (M)`}
                   aria-pressed={isMuted}
                   aria-keyshortcuts={keyshortcuts('M', globalShortcuts.mute)}
+                  disabled={micDisabled}
                   onClick={onToggleMute}
                   className={cn(!isMuted && 'text-velt-accent')}
                 >
@@ -132,6 +138,7 @@ export function ControlsBar({
                 aria-label={`${camLabel} (C)`}
                 aria-pressed={isCameraOff}
                 aria-keyshortcuts={keyshortcuts('C', globalShortcuts.camera)}
+                disabled={cameraDisabled}
                 onClick={onToggleCamera}
                 className={cn(!isCameraOff && 'text-velt-accent')}
               >

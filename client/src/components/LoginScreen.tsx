@@ -10,7 +10,7 @@ export interface LoginScreenProps {
   onRoomChange: (value: string) => void;
   onNicknameChange: (value: string) => void;
   onSubmit: () => void;
-  /** Aguardando permissão de câmera/microfone. */
+  /** Detectando câmera/microfone (e aguardando a permissão do sistema). */
   isJoining: boolean;
   error: string | null;
 }
@@ -106,8 +106,11 @@ export function LoginScreen({
           className="velt-btn-primary flex items-center justify-center gap-2 disabled:cursor-wait disabled:opacity-70"
         >
           {isJoining && <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />}
-          {isJoining ? 'Aguardando câmera...' : 'Entrar na sala'}
+          {isJoining ? 'Verificando dispositivos...' : 'Entrar na sala'}
         </button>
+        <p className="text-center text-xs text-velt-text-muted">
+          Sem câmera ou microfone? Você ainda pode entrar só com o que tiver, ou como espectador.
+        </p>
       </motion.form>
     </main>
   );

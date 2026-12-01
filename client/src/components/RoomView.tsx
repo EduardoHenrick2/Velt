@@ -17,6 +17,11 @@ export interface RoomViewProps {
   localStream: MediaStream;
   micOn: boolean;
   camOn: boolean;
+  /** A stream local tem track de áudio / vídeo. Sem ela, o botão correspondente fica desabilitado. */
+  hasAudio: boolean;
+  hasVideo: boolean;
+  /** Aviso de entrada parcial (sem câmera e/ou microfone). */
+  notice?: string | null;
   /** deviceId da saída de áudio dos vídeos remotos (null = padrão do sistema). */
   audioOutputId: string | null;
   onToggleMute: () => void;
@@ -65,6 +70,9 @@ export function RoomView({
   localStream,
   micOn,
   camOn,
+  hasAudio,
+  hasVideo,
+  notice = null,
   audioOutputId,
   onToggleMute,
   onToggleCamera,
@@ -108,7 +116,8 @@ export function RoomView({
       nickname,
       stream: localStream,
       isMuted: !micOn,
-      isCameraOff: !camOn,
+      isCameraOff: !camOn || !hasVideo,
+      cameraUnavailable: !hasVideo,
     },
     ...[...peers.entries()].map(([peerId, peer]) => ({
       userId: peerId,
@@ -152,6 +161,16 @@ export function RoomView({
         </div>
       )}
 
+      {notice && (
+        <div
+          role="status"
+          className="mx-4 mt-4 flex items-center gap-3 rounded-md border border-velt-warning/30 bg-velt-warning/10 px-4 py-3 text-sm text-velt-warning"
+        >
+          <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="flex-1">{notice}</span>
+        </div>
+      )}
+
       {/* pb reserva o espaço da ControlsBar fixa. */}
       <main className="min-h-0 flex-1 pb-16 sm:pb-20">
         <VideoGrid participants={participants} localUserId={userId} audioOutputId={audioOutputId} />
@@ -160,6 +179,8 @@ export function RoomView({
       <ControlsBar
         isMuted={!micOn}
         isCameraOff={!camOn}
+        micDisabled={!hasAudio}
+        cameraDisabled={!hasVideo}
         onToggleMute={onToggleMute}
         onToggleCamera={onToggleCamera}
         onOpenDevices={onOpenDevices}

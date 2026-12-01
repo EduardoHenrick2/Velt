@@ -11,6 +11,8 @@ export interface GridParticipant {
   isSpeaking?: boolean;
   isMuted?: boolean;
   isCameraOff?: boolean;
+  /** Não há câmera (diferente de câmera desligada). */
+  cameraUnavailable?: boolean;
   connectionState?: RTCPeerConnectionState;
   peerConnection?: RTCPeerConnection | null;
 }
@@ -71,6 +73,7 @@ export function VideoGrid({ participants, localUserId, audioOutputId = null, cla
               isSpeaking={p.isSpeaking}
               isMuted={p.isMuted}
               isCameraOff={p.isCameraOff}
+              cameraUnavailable={p.cameraUnavailable}
               connectionState={p.connectionState}
               peerConnection={p.peerConnection}
               audioOutputId={audioOutputId}
