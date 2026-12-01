@@ -71,7 +71,7 @@ Usado para notificar todos os participantes. O campo `target` é **ignorado** (o
 A conexão é um WebSocket em `/ws`. A identidade do cliente é definida na URL, não em mensagens:
 
 ```
-ws://HOST:PORT/ws?room=<room>&userId=<userId>&nickname=<nickname>
+ws://HOST:PORT/ws?room=<room>&userId=<userId>&nickname=<nickname>[&password=<password>]
 ```
 
 | Parâmetro  | Obrigatório | Regra                                                   |
@@ -79,6 +79,16 @@ ws://HOST:PORT/ws?room=<room>&userId=<userId>&nickname=<nickname>
 | `room`     | sim         | 1 a 64 caracteres, sem espaços nas pontas               |
 | `userId`   | sim         | 1 a 64 caracteres, único dentro da sala                 |
 | `nickname` | sim         | 1 a 64 caracteres, exibido aos outros no `user-joined`  |
+| `password` | não         | 0 a 64 bytes (UTF-8). Vazio ou ausente = sala aberta. Usada como veio, sem remover espaços |
+
+### Senha da sala
+
+- Quem cria a sala (primeira entrada) define a senha. Ausente ou vazia = sala aberta.
+- As entradas seguintes precisam informar exatamente a mesma senha. Isso vale nos dois sentidos: senha errada numa sala protegida e senha informada numa sala aberta são recusadas com 4004. Os casos não se distinguem (mesmo código, mesmo `reason`).
+- Ordem da validação: parâmetros (4003), senha (4004), depois `userId` repetido (4002) e sala cheia (4001). Sem a senha, ninguém descobre se a sala está cheia nem quem está nela.
+- O servidor guarda só um hash da senha: PBKDF2-HMAC-SHA256 com sal aleatório de 16 bytes e 600.000 iterações (recomendação OWASP), comparado em tempo constante. A senha em texto nunca é guardada nem registrada em log. O hash some quando a sala fica vazia; quem entrar depois cria uma sala nova e define outra senha.
+- Reconexão: o cliente reconecta com um `userId` novo e a MESMA senha. Se todos caírem ao mesmo tempo (ex.: reinício do servidor), o primeiro a voltar recria a sala com essa senha.
+- A senha viaja na query string: só use com `wss://` e não registre a query string nos logs do proxy.
 
 Regras:
 
@@ -105,7 +115,7 @@ Garantias:
 - A ordem entre as mensagens do sync inicial não é definida e não deve ser usada.
 - Todas as mensagens do sync inicial são enfileiradas antes de qualquer outra mensagem para esse cliente. Portanto chegam antes de qualquer `offer`, `answer` ou `candidate`.
 - O servidor registra o cliente, faz o sync e o anúncio na mesma seção crítica. Para cada par de usuários, um conhece o outro exatamente uma vez: ou pelo sync (quem chegou depois) ou pelo anúncio (quem já estava). Não há duplicata nem omissão em entradas simultâneas.
-- A primeira pessoa da sala não recebe sync. Uma entrada rejeitada (4001, 4002, 4003) não recebe sync nem gera anúncio.
+- A primeira pessoa da sala não recebe sync. Uma entrada rejeitada (4001, 4002, 4003, 4004) não recebe sync nem gera anúncio.
 
 Regras para o cliente:
 
@@ -120,9 +130,10 @@ Códigos de fechamento WebSocket (faixa de aplicação 4000-4999). O servidor n�
 | ------ | ---------------- | ----------------------------------------------------------------------------- |
 | 4001   | Room Full        | A sala já tem 6 usuários (limite da topologia mesh).                          |
 | 4002   | Duplicate User   | Já existe um `userId` igual na sala.                                          |
-| 4003   | Invalid Protocol | Parâmetros de conexão ausentes ou inválidos, JSON inválido, `type` desconhecido, campos obrigatórios ausentes ou grandes demais, `offer`/`answer`/`candidate` sem `target`. |
+| 4003   | Invalid Protocol | Parâmetros de conexão ausentes ou inválidos, JSON inválido, `type` desconhecido, campos obrigatórios ausentes ou grandes demais, `offer`/`answer`/`candidate` sem `target`, payload de `chat` inválido, `password` acima de 64 bytes. |
+| 4004   | Wrong Password   | Senha ausente ou diferente da senha da sala, ou senha informada numa sala aberta. |
 
-Os códigos 4001 e 4002 NÃO devem causar reconexão automática com os mesmos parâmetros.
+Os códigos 4001, 4002, 4003 e 4004 NÃO devem causar reconexão automática com os mesmos parâmetros.
 
 Identidade por conexão (cliente): cada conexão, inclusive cada reconexão automática, usa um `userId` novo, gerado aleatoriamente (UUID). O servidor pode levar até 60 s (pong) para notar que uma conexão caiu; reaproveitar o `userId` nesse intervalo resultaria em 4002. Para os demais participantes, uma reconexão aparece como `user-left` do id antigo e `user-joined` do novo.
 
@@ -135,6 +146,8 @@ Proteção contra abuso, configurável no servidor (`server/.env.example`). Não
 | Muitas tentativas de conexão do mesmo IP | HTTP 429 antes do upgrade | Falha de conexão comum: reconectar com backoff |
 | Limite total de conexões ou por IP atingido | HTTP 503 antes do upgrade | Idem |
 | Limite de salas simultâneas atingido (só ao criar sala nova) | Upgrade e fechamento com código padrão 1013 (Try Again Later) | Idem (1013 não é fatal) |
+| Muitas senhas erradas do mesmo IP (5 fichas; cada senha errada gasta uma; volta 1 a cada 30 s) | Entradas COM senha: upgrade e fechamento com 1013, antes de conferir a senha. Cada entrada com senha ocupa uma ficha durante a verificação e a devolve se a senha estiver certa, então mais de 5 entradas simultâneas com senha do mesmo IP também podem receber 1013. Entradas sem senha não são afetadas | Idem: reconectar com backoff; entra quando o limite libera |
+| Capacidade de cálculo de hash esgotada (espera > 5 s) | Upgrade e fechamento com 1013 | Idem |
 | `Origin` fora de `ALLOWED_ORIGINS` | HTTP 403 antes do upgrade | Erro de configuração, não de rede |
 | Mensagens acima da taxa por conexão | Mensagem descartada em silêncio, conexão mantida | Nenhum (limites bem acima do uso real) |
 
