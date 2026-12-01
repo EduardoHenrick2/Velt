@@ -164,6 +164,35 @@ O comportamento local já tem teste automático (`client/tests/e2e/ptt.e2e.mjs`)
 
 Limitação: no app desktop o atalho só funciona com a janela do Velt em foco. Com um jogo em primeiro plano, o PTT por tecla não funciona (ainda não há atalho global).
 
+### Cenário 6f: Teste de áudio antes de entrar (hardware real)
+
+O fluxo no navegador já é testado automaticamente (`client/tests/e2e/audioTest.e2e.mjs`, com os dispositivos falsos do Chrome). Aqui se confere com microfones e fones de verdade, que o teste automático não alcança.
+
+1. No lobby, clique em **Testar microfone e som**.
+   - [ ] O navegador pede o microfone (só o microfone, não a câmera) e o medidor começa a se mexer.
+2. Fale em voz normal.
+   - [ ] "Captando voz" acende enquanto você fala e apaga logo depois. O diagnóstico vira "Microfone funcionando".
+3. Fale bem baixo e longe do microfone por ~6 s.
+   - [ ] Aparece "Volume de entrada baixo" com a orientação.
+4. Grite ou bata perto do microfone (ou aumente o ganho de entrada no Windows ao máximo).
+   - [ ] Aparece "Possível saturação".
+5. Ative o mudo físico do fone/microfone (ou o mudo de entrada do Windows) e fique quieto por ~4 s.
+   - [ ] Aparece "Nenhum sinal de áudio".
+6. Com dois microfones, troque na lista.
+   - [ ] O medidor volta a responder ao microfone novo. A luz de "em uso" do anterior apaga.
+7. Desconecte o microfone USB com o teste aberto.
+   - [ ] Aparece "Microfone desconectado". Reconecte, escolha na lista ou clique em **Tentar de novo**: volta a medir.
+8. Escolha um fone em **Tocar em** e clique em **Tocar som de teste**.
+   - [ ] O som curto toca no fone escolhido, não no alto-falante. Aparece "Você ouviu?". "Não ouvi" mostra a orientação.
+9. Clique em **Concluir**.
+   - [ ] O indicador de microfone em uso do Windows/navegador some em até 1 s.
+10. Entre na sala.
+    - [ ] Os outros ouvem você pelo microfone escolhido no teste, e você ouve a chamada pela saída escolhida. *(O microfone depende da correção P11-1 da auditoria.)*
+11. Num navegador com o microfone bloqueado (cadeado > Microfone > Bloquear), abra o teste.
+    - [ ] Aparece "Acesso ao microfone negado" com a orientação. Ao liberar e clicar em **Tentar de novo**, funciona.
+12. No Safari (macOS/iOS):
+    - [ ] Não há seletor de saída e aparece o aviso de que o som toca no dispositivo padrão.
+
 ### Cenário 7: Erros de câmera
 
 - [ ] Bloqueie a permissão no ícone de cadeado e entre: mensagem "Permissão de câmera/microfone negada...".

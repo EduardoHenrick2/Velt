@@ -66,7 +66,7 @@ Legenda de **Situação**: Pronto, Parcial, Não iniciado, Bloqueado.
 | Entrar sem webcam | Não iniciado | `getUserMedia({video, audio})` falha e cancela a entrada (A6) | NÃO TESTADO | Nada |
 | Push-to-Talk | Parcial | Modo PTT com a janela em foco: tecla configurável (padrão V), botão de segurar, mute manual com prioridade, solta ao perder foco. Global (com jogo em primeiro plano) não existe: o Rust só trata o evento "pressionado" | APROVADO (navegador: 45 testes unitários + 42 verificações E2E em Chrome headless) / NÃO TESTADO (chamada real e global) | Rust para o atalho global |
 | Seleção de dispositivos | Pronto (na sala) | `DeviceSelector` + `replaceTrack`; não existe antes de entrar | NÃO TESTADO | Nada |
-| Teste de áudio antes de entrar | Não iniciado | Não há medidor de microfone nem som de teste | NÃO TESTADO | Nada |
+| Teste de áudio antes de entrar | Pronto (lobby) | "Testar microfone e som" no lobby: medidor em dB, indicador de captação, diagnóstico (sem sinal, baixo, saturação), troca de microfone, som de teste na saída escolhida. Ver seção 11 | APROVADO (navegador: 35 testes unitários; E2E em Chrome headless 41/42, a que falta é a P11-1) / NÃO TESTADO (hardware real, Cenário 6f) | Correção P11-1 em `useVeltMedia.start` |
 | Volume individual | Não iniciado | Os vídeos remotos tocam no volume máximo | NÃO TESTADO | Nada |
 
 ### Desempenho
@@ -224,3 +224,65 @@ Contrato: `protocol.md`, "Senha da sala" (parâmetro `password`, código 4004, c
 - Muitos IPs errando a senha de uma sala existente podem ocupar as vagas de hash e atrasar entradas legítimas (1013, que se resolve sozinho com o backoff).
 - Quem chega primeiro numa sala vazia define a senha, por desenho do contrato. Não há dono nem troca de senha.
 - A câmera abre antes de o servidor conferir a senha. Uma senha errada liga e desliga a câmera.
+
+## 11. Teste de áudio antes da chamada (P1), implementado em 01/12 à tarde
+
+Sem mudança no servidor nem no protocolo. O teste roda só no lobby, num modal ("Testar microfone e som"). Fechar o modal ou entrar na sala libera tudo o que ele abriu.
+
+**Arquivos**
+
+| Arquivo | Papel |
+|---|---|
+| `client/src/services/micTest.ts` | Medição (RMS, pico, dBFS), diagnóstico, captação com histerese, classificação de erros e o controlador `MicTest` (stream, medidor e timer próprios) |
+| `client/src/services/speakerTest.ts` | Som de teste original (4 notas senoidais, ~1,2 s, sintetizadas na hora), detecção de `setSinkId` e o controlador `SpeakerTest` |
+| `client/src/services/audioTestBrowser.ts` | Implementações de navegador: AnalyserNode e osciladores, cada um com AudioContext próprio, e `<audio>` fora do DOM |
+| `client/src/hooks/useAudioTest.ts` | Liga os controladores ao React (`useSyncExternalStore`) e para tudo ao desmontar |
+| `client/src/components/AudioTestDialog.tsx` | Interface: medidor com a linha do nível mínimo, "Captando voz", orientação, seletores e confirmação "Você ouviu?" |
+| `client/src/services/mediaConstraints.ts`, `client/src/hooks/useMediaDevices.ts` | Extraídos de `useVeltMedia` e `DeviceSelector` (sem mudança de comportamento) para o teste medir com o mesmo processamento da chamada |
+| `App.tsx`, `LoginScreen.tsx`, `useVeltMedia.ts` | Botão no lobby; o microfone e a saída escolhidos no teste passam para a chamada |
+
+**Independência da chamada.** O teste não usa o AudioContext compartilhado (`sharedAudioContext`), o detector de voz, o PTT nem o volume por participante. Só lê dois números do detector de voz (os limiares), e um teste unitário garante que os dois não divergem. O medidor do microfone não se conecta à saída de som, então não há microfonia. As amostras viram RMS e pico a cada quadro e são descartadas: nada é gravado, guardado ou enviado. O texto do modal diz isso ao usuário.
+
+**Diagnóstico.**
+- **Sem sinal:** pico abaixo de -70 dBFS por 3 s (mudo no hardware ou no sistema).
+- **Baixo:** em 5 s, a fala não chega ao nível que liga o indicador de voz da chamada (-40 dBFS).
+- **Saturação:** 2 quadros com amostras no teto da escala em 3 s.
+- **Bom:** fala acima de -40 dBFS em algum momento dos últimos 8 s, para que pausas não derrubem o resultado.
+
+Os erros cobertos são: permissão negada, dispositivo não encontrado, microfone ocupado, navegador sem suporte, microfone desconectado durante o teste (evento `ended`) e saída indisponível ou bloqueada. A interface também avisa quando o dispositivo escolhido some da lista.
+
+**Testes**
+
+| Teste | Resultado |
+|---|---|
+| `npm run test:unit`: 35 testes novos em `tests/audioTest.test.ts` (microfone funcionando, sem sinal, baixo, saturação, desconectado, permissão negada, não encontrado, ocupado, sem suporte, troca de microfone, corridas de troca e parada, encerramento; saída escolhida, navegador sem `setSinkId`, saída indisponível, autoplay bloqueado, parada no meio do som) | APROVADO (96/96 no total) |
+| `typecheck`, `lint`, `npm run build` (`tsc -b` + Vite) | APROVADO |
+| E2E em Chrome headless com dispositivos falsos (`tests/e2e/audioTest.e2e.mjs`) | 41/42. Aprovados, entre outros: medidor, captação, troca de microfone, som numa saída escolhida via `setSinkId`, desconexão simulada, nenhuma track viva e todos os AudioContexts fechados ao fechar, permissão negada, navegador sem `setSinkId`, nenhuma exceção. **Falhou: P11-1** |
+| Hardware real: microfone USB e Bluetooth, desconectar o cabo de verdade, mudo físico (Cenário 6f) | **NÃO TESTADO** |
+| "Sem sinal" com microfone de verdade em silêncio digital | **NÃO TESTADO** no E2E: o microfone falso do Chrome sempre emite um bipe. Coberto só pelo teste unitário |
+
+**Achado P11-1 (aberto).** A chamada pede o microfone escolhido no teste como `deviceId: { ideal }` junto com o vídeo, e o Chrome ignora o `ideal`: a chamada abre o microfone padrão. O E2E prova isso (`chamada abriu o microfone escolhido`: track aberta com `default`). A correção é pedir `exact` e, em caso de `OverconstrainedError` ou `NotFoundError`, repetir sem o deviceId. `useVeltMedia.ts` está sendo reescrito na sessão do lobby pré-chamada, e a correção foi repassada a essa sessão com a evidência. A saída de áudio escolhida no teste já passa para a chamada corretamente.
+
+**Compatibilidade**
+
+| Ambiente | Microfone | Escolher saída |
+|---|---|---|
+| Chrome, Edge, WebView2 (app desktop) | Sim | Sim (`setSinkId`) |
+| Firefox 116+ | Sim | `setSinkId` existe, mas a lista de saídas pode vir vazia sem `selectAudioOutput()`. O som toca no padrão (NÃO TESTADO) |
+| Safari | Sim | Não. Aviso "o som toca no dispositivo padrão do sistema" |
+| Página fora de HTTPS ou localhost | Não: aviso "Teste indisponível neste navegador" | Não |
+
+**Desempenho**
+- Com o modal fechado, não roda nada.
+- Com ele aberto: uma leitura de 2048 amostras a cada 50 ms e uma nova renderização do modal a 20 Hz.
+- Cada reprodução do som cria um AudioContext, fechado ~250 ms depois do fim.
+- Bundle: JS +21,9 kB (+6,6 kB gzip), CSS +1,5 kB (+0,25 kB gzip), comparando 74765ca com 7172f8d.
+
+**Recomendações**
+1. Corrigir a P11-1 (exact + fallback) e rodar o E2E de novo.
+2. Carregar o modal sob demanda (`React.lazy`) para tirar ~22 kB do bundle inicial.
+3. Firefox: oferecer `navigator.mediaDevices.selectAudioOutput()` quando a lista de saídas vier vazia.
+4. Guardar no `localStorage` a última escolha de microfone e saída (a sessão do lobby já tem `lobbyPrefs.ts` para isso).
+5. Opcional: botão "Ouvir minha voz" (retorno com atraso). Ficou de fora para evitar microfonia em alto-falante.
+
+**APK:** não se aplica. Não existe cliente Android (`client/src-tauri/gen/android` não existe; o alvo é o desktop Tauri).
