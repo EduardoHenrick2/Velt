@@ -85,6 +85,23 @@ async function replaceSenderTrack(sender: RTCRtpSender, track: MediaStreamTrack)
 }
 
 /**
+ * Stream "envelope" fixo por conexão, usado só como msid no addTrack. O stream
+ * local muda de identidade a cada troca/ligação de dispositivo; com ele no
+ * addTrack, uma câmera ligada depois (entrou sem webcam) chegaria ao outro lado
+ * num MediaStream remoto separado do áudio, e o tile trocaria de stream
+ * perdendo o som. Com o envelope fixo, áudio e vídeo ficam sempre no mesmo stream remoto.
+ */
+const outboundStreams = new WeakMap<RTCPeerConnection, MediaStream>();
+function outboundStream(pc: RTCPeerConnection): MediaStream {
+  let stream = outboundStreams.get(pc);
+  if (!stream) {
+    stream = new MediaStream();
+    outboundStreams.set(pc, stream);
+  }
+  return stream;
+}
+
+/**
  * Mantém `pc` com exatamente as tracks de `stream`.
  *
  * Track nova do mesmo tipo de uma que saiu (troca de dispositivo) usa
@@ -108,7 +125,7 @@ function syncLocalTracks(pc: RTCPeerConnection, stream: MediaStream | null): voi
       const [sender] = stale.splice(reuse, 1);
       void replaceSenderTrack(sender, track);
     } else if (stream) {
-      pc.addTrack(track, stream);
+      pc.addTrack(track, outboundStream(pc));
     }
   }
 

@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { AudioLines, MicOff, VideoOff } from 'lucide-react';
 
 import { cn } from '../lib/utils';
+import { useStreamHasVideo } from '../hooks/useStreamHasVideo';
 import { useVoiceActivity } from '../hooks/useVoiceActivity';
 import { useWebRTCStats } from '../hooks/useWebRTCStats';
 import { createAudioBoost, type AudioBoost } from '../services/audioBoost';
@@ -67,7 +68,8 @@ function tileStatus(
     if (media === 'failed') return 'disconnected';
     if (media === 'recovering') return 'recovering';
     if (media === 'unstable') return stream ? 'unstable' : 'recovering';
-    if (media === 'connecting' || !stream) return 'connecting';
+    // Conectado sem stream: o peer entrou sem câmera e sem microfone (só ouvindo).
+    if (media === 'connecting') return 'connecting';
     return 'live';
   }
   if (state === 'failed' || state === 'disconnected' || state === 'closed') return 'disconnected';
@@ -195,8 +197,11 @@ export const VideoTile = memo(function VideoTile({
   className,
 }: VideoTileProps) {
   const status = tileStatus(stream, connectionState, mediaStatus);
+  // Quem entrou sem webcam não manda vídeo: avatar em vez de quadro preto.
+  const hasVideo = useStreamHasVideo(stream);
+  const cameraOff = isCameraOff || !hasVideo;
   // Instável mantém o vídeo (com aviso); recuperando/falha mostram o avatar.
-  const showAvatar = !stream || isCameraOff || (status !== 'live' && status !== 'unstable');
+  const showAvatar = !stream || cameraOff || (status !== 'live' && status !== 'unstable');
   const label = isLocal ? `${nickname} (você)` : nickname;
 
   // Só re-renderiza o tile quando liga/desliga. Microfone desligado nunca conta como fala.
@@ -281,7 +286,7 @@ export const VideoTile = memo(function VideoTile({
               )}
             </span>
           )}
-          {status === 'live' && isCameraOff && (
+          {status === 'live' && cameraOff && (
             <span className="flex items-center gap-2 text-sm text-velt-text-muted">
               <VideoOff className="h-4 w-4" aria-hidden="true" />
               Câmera desligada

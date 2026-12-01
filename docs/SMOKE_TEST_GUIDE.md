@@ -51,8 +51,8 @@ Marque cada item. Ao primeiro `FALHOU`, vá para a seção 4.
 
 ### Cenário 1: Conexão básica
 
-1. Janela A: Room `sala-teste`, Nickname `A`, clique em "Entrar na Sala", permita câmera/mic.
-2. Janela B: Room `sala-teste`, Nickname `B`, entrar.
+1. Janela A: no lobby, permita o microfone, clique no botão da câmera (sob o preview) e permita a câmera. Sala `sala-teste`, Apelido `A`, "Entrar na sala". Na primeira vez a câmera começa desligada; depois o lobby lembra a escolha.
+2. Janela B: mesmo procedimento, Apelido `B`.
 
 Esperado na tela:
 
@@ -219,11 +219,32 @@ O fluxo no navegador já é testado automaticamente (`client/tests/e2e/audioTest
 12. No Safari (macOS/iOS):
     - [ ] Não há seletor de saída e aparece o aviso de que o som toca no dispositivo padrão.
 
+### Cenário 6g: Lobby e entrada sem webcam (duas máquinas, servidor Go real)
+
+Pré-requisito: A e B em máquinas diferentes. Se possível, B **sem webcam** (ou com a câmera desativada no Gerenciador de Dispositivos).
+
+1. [ ] A abre o app pela primeira vez: o lobby pede só o microfone. Nenhum prompt de câmera e a luz da câmera apagada. Preview "Câmera desligada", badge do microfone "Ligado".
+2. [ ] A liga a câmera no lobby: preview espelhado. Desliga: a luz da câmera apaga (o dispositivo é liberado de verdade).
+3. [ ] A troca de câmera e de microfone nos seletores do lobby: o preview troca na hora. Com fone, escolha a saída e use "Testar microfone e som".
+4. [ ] A entra só com áudio (câmera desligada). B entra sem webcam e com o microfone desligado no lobby.
+5. [ ] B vê o avatar de A com "Câmera desligada", não um quadro preto. A vê B como avatar e **não** fica em "Conectando...".
+6. [ ] A liga a câmera na sala (botão ou tecla C): B passa a ver o vídeo de A em ~1 s **e continua ouvindo A** (o áudio não cai).
+7. [ ] B liga o microfone na sala (botão ou M): só agora o navegador de B pede o microfone. A passa a ouvir B.
+8. [ ] B, sem webcam, clica em "Ligar câmera": aviso no topo "Nenhuma câmera encontrada..." e a chamada segue normal.
+9. [ ] A desconecta o cabo da webcam USB durante a chamada: aviso "Câmera desconectada", o botão volta a "Ligar câmera". Reconecte e clique: o vídeo volta para B.
+10. [ ] Sala com senha (Cenário 6b): com a senha errada, volta ao lobby com "Senha incorreta", a sala preenchida, a senha limpa e a câmera/microfone como estavam.
+11. [ ] Modo PTT em B com o microfone desligado no lobby: segurar V não transmite. Clique no microfone: a track nasce fechada; segurar V transmite.
+12. [ ] Clique em "Sair": a luz da câmera apaga e o indicador de microfone do navegador some (o lobby não religa nada sozinho). Ligar de novo usa os mesmos dispositivos escolhidos.
+13. [ ] Recarregue a página: o lobby volta com o mesmo apelido, sala, microfone/câmera ligados ou não e os mesmos dispositivos. A senha **não** volta.
+14. [ ] Celular (Chrome Android, pelo HTTPS do Caddy): o lobby cabe na tela sem rolagem lateral, o preview vem primeiro e os botões são fáceis de tocar.
+
 ### Cenário 7: Erros de câmera
 
-- [ ] Bloqueie a permissão no ícone de cadeado e entre: mensagem "Permissão de câmera/microfone negada...".
-- [ ] Abra o app em `http://<IP-da-LAN>:5173`: mensagem "getUserMedia indisponível. Use HTTPS ou localhost.".
-- [ ] Com a câmera aberta no app Câmera do Windows, em navegador diferente do que já a usa: mensagem "Câmera/microfone em uso por outro aplicativo.".
+Os erros aparecem no lobby, por dispositivo (badge ao lado do seletor e aviso com "Tentar de novo"), e na sala como aviso flutuante no topo. Em nenhum caso a entrada é bloqueada: dá para entrar sem o dispositivo.
+
+- [ ] Bloqueie a câmera no ícone de cadeado e ligue a câmera no lobby: badge "Sem permissão" e "Permissão de câmera negada. Libere o acesso...". O microfone continua funcionando.
+- [ ] Abra o app em `http://<IP-da-LAN>:5173`: "Dispositivos indisponíveis neste contexto. Abra o Velt via HTTPS ou localhost.".
+- [ ] Com a câmera aberta no app Câmera do Windows, em navegador diferente do que já a usa: badge "Em uso" e "Não foi possível abrir a câmera: pode estar em uso por outro aplicativo.".
 
 ## 4. Troubleshooting
 
@@ -309,9 +330,9 @@ Use fones, ou mute o microfone em uma das janelas.
 
 O hot reload do Vite re-executa o cleanup do `App`, que para as tracks locais. Saia e entre de novo na sala ou recarregue a página. Não acontece no build de produção.
 
-### Nada acontece ao clicar em "Entrar na Sala"
+### O botão fica em "Entrando..." e não entra
 
-Veja se aparece o prompt de permissão escondido na barra de endereço. Se o navegador nunca pede, confira Windows > Privacidade > Câmera/Microfone.
+O lobby espera o dispositivo que está abrindo (prompt de permissão aberto). Veja se o prompt está escondido na barra de endereço. Respondido o prompt (aceito ou negado), a entrada continua sozinha. Se o navegador nunca pede, confira Windows > Privacidade > Câmera/Microfone.
 
 ## 5. Registro do resultado
 
@@ -323,6 +344,7 @@ Veja se aparece o prompt de permissão escondido na barra de endereço. Se o nav
 | 4 Saída abrupta | | |
 | 5 Reconexão (opcional) | | |
 | 6 Sala cheia (opcional) | | |
+| 6g Lobby e entrada sem webcam | | |
 | 7 Erros de câmera | | |
 
 Ao reportar uma falha, inclua: o cenário, os logs da área "Logs" das duas janelas, o trecho do Terminal 1, e se foi em `npm run dev` ou `npm run preview`.
