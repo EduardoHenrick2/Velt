@@ -63,10 +63,10 @@ Legenda de **Situação**: Pronto, Parcial, Não iniciado, Bloqueado.
 | Chat em tempo real | Pronto (cliente) | Painel na sala (lateral no desktop, tela cheia no celular), apelido e horário, não lidas, rolagem que respeita a leitura, entrada e saída, estados de envio, fila offline e limite local abaixo do servidor. Sem mudança no servidor nem no protocolo (seção 10) | APROVADO (navegador: 24 testes unitários + 50 verificações E2E com 3 usuários em Chrome headless e servidor de TESTE) / NÃO TESTADO (servidor Go real e duas máquinas) | Nada |
 | Indicador de quem está falando | Não iniciado | A prop `isSpeaking` existe e nada a calcula | NÃO TESTADO | Nada. Análise de áudio local, sem protocolo |
 | Estado de mic e câmera | Parcial | Só o próprio usuário vê o seu; os outros veem quadro preto | **REPROVADO** (remoto) | Decisão de 01/12. Alternativa sem mudar o contrato: direção da track no SDP |
-| Entrar sem webcam | Não iniciado | `getUserMedia({video, audio})` falha e cancela a entrada (A6) | NÃO TESTADO | Nada |
+| Entrar sem webcam | Pronto (lobby) | Lobby pré-chamada: câmera e microfone abertos separadamente, entrada só com áudio, só com vídeo ou sem nada, ligar depois na sala, permissão negada e dispositivo desconectado tratados (A6 resolvido). Ver seção 12 | APROVADO (navegador: 15 testes unitários; E2E com WebRTC real em Chrome headless, ver seção 12) / NÃO TESTADO (hardware real e servidor Go, Cenário 6g) | Nada |
 | Push-to-Talk | Parcial | Modo PTT com a janela em foco: tecla configurável (padrão V), botão de segurar, mute manual com prioridade, solta ao perder foco. Global (com jogo em primeiro plano) não existe: o Rust só trata o evento "pressionado" | APROVADO (navegador: 45 testes unitários + 42 verificações E2E em Chrome headless) / NÃO TESTADO (chamada real e global) | Rust para o atalho global |
 | Seleção de dispositivos | Pronto (na sala) | `DeviceSelector` + `replaceTrack`; não existe antes de entrar | NÃO TESTADO | Nada |
-| Teste de áudio antes de entrar | Pronto (lobby) | "Testar microfone e som" no lobby: medidor em dB, indicador de captação, diagnóstico (sem sinal, baixo, saturação), troca de microfone, som de teste na saída escolhida. Ver seção 11 | APROVADO (navegador: 35 testes unitários; E2E em Chrome headless 41/42, a que falta é a P11-1) / NÃO TESTADO (hardware real, Cenário 6f) | Correção P11-1 em `useVeltMedia.start` |
+| Teste de áudio antes de entrar | Pronto (lobby) | "Testar microfone e som" no lobby: medidor em dB, indicador de captação, diagnóstico (sem sinal, baixo, saturação), troca de microfone, som de teste na saída escolhida. Ver seção 11 | APROVADO (navegador: 35 testes unitários; E2E em Chrome headless 41/42, a que falta é a P11-1) / NÃO TESTADO (hardware real, Cenário 6f) | P11-1 corrigida na sessão do lobby (seção 12): rerodar o E2E do teste de áudio |
 | Volume individual | Não iniciado | Os vídeos remotos tocam no volume máximo | NÃO TESTADO | Nada |
 
 ### Desempenho
@@ -184,7 +184,7 @@ A aplicação só pode ser declarada pronta para hospedagem quando todos estes i
    1. ~~senha de sala (servidor + cliente)~~: implementada (seção 9), servidor não compilado;
    2. ~~reconexão de ICE (M2)~~: feita (recuperação com backoff; ver Reconexões na seção 4);
    3. orçamento de banda e prioridade de áudio;
-   4. entrar sem webcam;
+   4. ~~entrar sem webcam~~: feito, com o lobby pré-chamada (seção 12);
    5. depois as funcionalidades de comunicação, na ordem: chat → indicador de fala → compartilhamento de tela → volume individual → teste de áudio antes de entrar → Push-to-Talk.
 3. **Limpeza:** dependências sem uso (com justificativa), duplicações, logs (N3, B6), documentação.
 4. **Testes do cliente** com Vitest: protocolo, URL de sinalização, backoff, cálculo do orçamento, fallback de mídia.
@@ -334,3 +334,80 @@ Os erros cobertos são: permissão negada, dispositivo não encontrado, microfon
 5. Opcional: botão "Ouvir minha voz" (retorno com atraso). Ficou de fora para evitar microfonia em alto-falante.
 
 **APK:** não se aplica. Não existe cliente Android (`client/src-tauri/gen/android` não existe; o alvo é o desktop Tauri).
+
+## 12. Lobby pré-chamada e entrada sem webcam (P1), implementado em 01/12 à tarde
+
+Sem mudança no servidor, no protocolo, na senha das salas, no PTT ou na recuperação de ICE. O lobby substitui a tela de entrada (`LoginScreen` continua no repositório, mas não é mais renderizada; ver Recomendações).
+
+**O que o usuário vê**
+- Uma tela antes da sala com preview da câmera, botões de ligar/desligar microfone e câmera sobre o preview, seletores de câmera, microfone e saída de áudio (quando o navegador permite), "Testar microfone e som" (seção 11), sala, apelido, senha e "Entrar na sala".
+- Estado de cada dispositivo num badge: Ligado, Desligado, Ligando..., Sem permissão, Não encontrado, Em uso, Desconectado, Indisponível. Os problemas vêm com uma mensagem que diz o que fazer e "Tentar de novo".
+- Um resumo antes do botão: "Você vai entrar com o microfone ligado e a câmera desligada. Dá para ligar depois, já na sala."
+- Na sala, falha ao ligar um dispositivo ou dispositivo desconectado aparece num aviso no topo, que some sozinho. Quem não envia vídeo aparece como avatar com "Câmera desligada", não como quadro preto.
+
+**Regras**
+- Câmera e microfone são abertos separadamente. A permissão de câmera só é pedida quando o usuário liga a câmera.
+- Primeira vez: microfone ligado e câmera desligada. Depois, o lobby lembra a escolha (`localStorage` `velt.lobby.v1`: microfone/câmera ligados, dispositivos, apelido e sala; **a senha nunca é salva**).
+- No lobby, desligar libera o dispositivo (a luz da câmera apaga). Na sala, desligar pausa a track (`enabled = false`), como antes, sem renegociar.
+- Entrar é possível sem nenhum dispositivo (só ouvindo). Ligar a câmera ou o microfone depois de entrar adiciona a track e renegocia com cada peer (perfect negotiation já existente).
+- Ao abrir o app e ao voltar por senha errada, o lobby religa o que o usuário escolheu. Depois de "Sair", não religa nada: sair libera câmera e microfone.
+- Dispositivo salvo que sumiu: abre o padrão do sistema e avisa ("A câmera escolhida não está conectada. Usando o padrão do sistema.").
+- Clicar em "Entrar na sala" enquanto um dispositivo abre (prompt de permissão aberto): a entrada espera e continua sozinha, aceito ou negado.
+
+**Arquivos**
+
+| Arquivo | Papel |
+|---|---|
+| `client/src/components/PreCallLobby.tsx` (novo) | Tela do lobby: preview, botões, seletores, estado dos dispositivos, identificação e entrada. Responsiva (coluna única no celular) |
+| `client/src/components/MediaIssueNotice.tsx` (novo) | Aviso flutuante na sala |
+| `client/src/services/mediaAccess.ts` (novo) | Abre um dispositivo por vez com `exact` e cai no padrão se ele sumiu; classifica o erro (negado, não encontrado, em uso, sem HTTPS, desconectado) e monta a mensagem |
+| `client/src/services/lobbyPrefs.ts` (novo) | Lê e salva as escolhas, validando campo a campo |
+| `client/src/hooks/useStreamHasVideo.ts` (novo) | Diz se um stream tem vídeo vivo, acompanhando `addtrack`/`removetrack`/`ended` |
+| `client/src/hooks/useVeltMedia.ts` | `setMic`/`setCamera` (abrir só um tipo, liberar no lobby), `ensureStream` (stream vazio), `preferDevice`, `pending`, `issues`, `lastIssue`, câmera desconectada (`ended`). `toggleMic`/`toggleCam` abrem o dispositivo quando não há track. `start()` mantido, com a P11-1 corrigida |
+| `client/src/hooks/useWebRTC.ts` | Uma linha de efeito: `addTrack` usa um MediaStream "envelope" fixo por conexão (ver Achado P12-1) |
+| `client/src/components/VideoTile.tsx` | Avatar quando o stream não tem vídeo; peer conectado sem nenhuma track não fica em "Conectando..." (Achado P12-2) |
+| `client/src/App.tsx` | Lobby no lugar do `LoginScreen`, preferências, entrada em espera, aviso na sala; o teste de áudio continua montado aqui |
+| `client/tests/lobby.test.ts`, `client/tests/e2e/lobby.e2e.mjs` (novos) | Testes (abaixo) |
+| `client/tests/e2e/mediaRecovery.e2e.mjs` | Liga a câmera pela preferência do lobby (o teste precisa de vídeo nos dois sentidos) |
+
+**Achados corrigidos nesta tarefa**
+- **P12-1, áudio sumia ao ligar a câmera depois.** O `addTrack` usava o stream local, que muda de identidade a cada troca de dispositivo. Uma câmera ligada depois chegava ao outro lado num MediaStream remoto separado, e o tile trocava para esse stream, perdendo o áudio. Agora todas as tracks de uma conexão vão no mesmo envelope. O E2E prova: o stream remoto mantém o mesmo id e o áudio continua chegando depois que a câmera liga.
+- **P12-2, "Conectando..." eterno.** Quem entra sem câmera e sem microfone não gera `ontrack`, então o tile dos outros ficava em "Conectando..." com a conexão já estabelecida. Agora, mídia conectada sem stream mostra o avatar.
+- **P11-1 (da seção 11), microfone escolhido ignorado.** O caminho do lobby abre o microfone com `exact` + fallback. O `start()` legado também deixou de usar `ideal`.
+- **Clique em "Entrar" ignorado** enquanto o microfone abria (achado pelo E2E do PTT). Agora a entrada espera.
+
+**Testes**
+
+| Teste | Resultado |
+|---|---|
+| `npm run test:unit`: 15 testes novos em `tests/lobby.test.ts` (preferências: padrão, storage bloqueado, ida e volta, senha nunca salva, valores corrompidos, JSON inválido; erros: classificação e mensagens; abertura: só o tipo pedido, `exact`, preferido desconectado cai no padrão, negado não tenta de novo, sem dispositivo, em uso, sem HTTPS) | APROVADO (135/135 no total) |
+| `typecheck`, `lint`, `vite build` | APROVADO |
+| E2E com WebRTC real, até 4 pessoas por sala, Chrome headless e dispositivos falsos (`tests/e2e/lobby.e2e.mjs`) | APROVADO, 84/84. Cobre: lobby sem pedir câmera; liga/desliga e libera; só áudio; só vídeo; sem nada (só ouvindo, nenhuma permissão pedida); ligar câmera e microfone na sala com renegociação; mesmo stream remoto; permissão de câmera negada no lobby e na sala; câmera e microfone desconectados no lobby e na sala, com religar; troca de câmera e microfone; dispositivo salvo ausente; sala com senha (errada → lobby com as escolhas preservadas → certa); queda e volta da sinalização com quem não envia nada; PTT entrando sem microfone e com microfone; celular 390x844 sem rolagem lateral e botões de 48 px; sair libera os dispositivos; nenhuma exceção |
+| Regressão: E2E do PTT (`tests/e2e/ptt.e2e.mjs`) | APROVADO, 42/42 |
+| Regressão: E2E da recuperação de mídia (`tests/e2e/mediaRecovery.e2e.mjs`) | APROVADO, 40/40 (porta 47141, para não colidir com outra sessão que rodava o mesmo teste) |
+| Servidor Go real, duas máquinas, webcam USB de verdade, celular real (Cenário 6g) | **NÃO TESTADO** (o Go não está instalado nesta máquina; o E2E usa o servidor de teste que segue o `protocol.md`) |
+
+Desconexão é simulada no E2E (`track.stop()` + evento `ended`, que é o que o navegador faz ao remover o dispositivo). Permissão negada é simulada recusando o `getUserMedia` de vídeo com `NotAllowedError`.
+
+**Limitação do ambiente de teste.** O `fake_device_1` do Chrome (segunda câmera falsa) abre e mostra quadros, mas o codificador WebRTC não o codifica (0 quadros, mesmo num loopback local). O E2E confere a troca para ela no preview, entra com a outra e, quando o app pede "qualquer câmera", usa a `fake_device_0` como padrão. Em máquinas reais, uma câmera de profundidade/IR exposta ao navegador pode ter o mesmo efeito se for escolhida; o seletor permite trocar.
+
+**Compatibilidade**
+
+| Ambiente | Situação |
+|---|---|
+| Chrome, Edge, WebView2 (app desktop) | Completo, incluindo saída de áudio (`setSinkId`) |
+| Firefox | Entrada sem webcam, lobby e troca de entrada pela API padrão (NÃO TESTADO). Saída: ver seção 11 |
+| Safari / iOS | Lobby e entrada sem webcam pela API padrão (NÃO TESTADO). Sem escolha de saída: aviso "padrão do sistema" |
+| Celular (layout) | Coluna única, preview primeiro, sem rolagem lateral em 390 px, campos com fonte de 16 px (sem zoom no iOS) |
+| Página fora de HTTPS/localhost | O lobby abre; os dispositivos mostram "Indisponível" com a orientação de usar HTTPS. Dá para entrar só ouvindo |
+| Clientes antigos na mesma sala | Compatível: o protocolo não mudou. Um cliente antigo vê quem entrou sem webcam como quadro preto, não como avatar |
+
+**Desempenho:** nenhum timer novo. Bundle: JS +17,5 kB (+4,4 kB gzip), CSS +1,4 kB (+0,24 kB gzip), comparando `e73a636` com esta mudança. Ligar a câmera na sala custa uma renegociação por peer (uma offer/answer cada).
+
+**Recomendações**
+1. Rodar o Cenário 6g com o servidor Go e uma webcam USB de verdade (desconectar o cabo).
+2. Apagar `LoginScreen.tsx` quando a integração confirmar que ninguém mais o usa (ficou para não mexer num componente que outras sessões tocaram hoje).
+3. Opcional: na sala, desligar a câmera poderia liberar o dispositivo (luz apagada) em vez de só pausar. Custa uma renegociação a cada toque; hoje só o lobby libera.
+4. Opcional: avisar os outros quando alguém liga/desliga a câmera (hoje o avatar aparece pela ausência de vídeo; câmera pausada na sala ainda chega como quadro preto). Exige mudar o protocolo, fora do escopo.
+
+**APK:** não se aplica. Não existe cliente Android (`client/src-tauri/gen/android` não existe).
