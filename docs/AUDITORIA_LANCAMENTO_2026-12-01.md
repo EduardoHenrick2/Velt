@@ -45,7 +45,7 @@ Situação do Velt frente às metas de lançamento, para decidir o que falta ant
 | Data | Decisão | Efeito |
 |---|---|---|
 | 01/12 | Nenhuma instalação além do `npm` (sem Go, Rust, Build Tools) | Servidor, Tauri e testes de integração ficam **NÃO TESTADO** |
-| 01/12 | Senha opcional de sala: **aprovada** | Muda o `protocol.md` (parâmetro `password`, código 4004). Ainda não implementada |
+| 01/12 | Senha opcional de sala: **aprovada** | Muda o `protocol.md` (parâmetro `password`, código 4004). Implementada no servidor e no cliente (ver seção 9); servidor NÃO TESTADO (sem Go) |
 | 01/12 | Orçamento de upload dividido entre os pares: **aprovado** | 8 Mbps e 1080p60 passam a ser o teto por par; a regra 5 precisa ser atualizada |
 | 01/12 | Novo tipo `media-state` (estado de mic e câmera dos outros): **recusado** | O item "estado de microfone e câmera" fica **REPROVADO** para os participantes remotos |
 | 01/12 | Projeto do servidor da velt-9f (`/ice-servers`, HTTP 429/503, 1013) prevalece | A proposta paralela (`/turn-credentials`) foi descartada |
@@ -100,7 +100,7 @@ Legenda de **Situação**: Pronto, Parcial, Não iniciado, Bloqueado.
 |---|---|---|---|
 | HTTPS e WSS | Parcial | Build bloqueia sem URL; aviso de `ws://` numa página https; `deploy/Caddyfile` com HTTPS automático, nunca executado | NÃO TESTADO |
 | TURN | Parcial | `/ice-servers` com HMAC temporário (`3974708`); o cliente busca antes de conectar e renova com 80% da validade (`39dbc50`); `deploy/turnserver.conf` nunca executado | NÃO TESTADO |
-| Autenticação e permissões | Parcial | Sem login; senha de sala aprovada e não implementada; política de origem e limites prontos; capabilities do Tauri mínimas | NÃO TESTADO |
+| Autenticação e permissões | Parcial | Sem login; senha de sala implementada (PBKDF2, limite de tentativas), servidor nunca compilado; política de origem e limites prontos; capabilities do Tauri mínimas | NÃO TESTADO (servidor) / APROVADO (cliente: testes unitários, typecheck, lint, build) |
 | Instalação em outro computador | Não iniciado | Só você pode fazer | NÃO TESTADO |
 | Build de produção | Parcial | Web: build aprovado com a variável definida; Tauri: nunca executado | APROVADO (web) / NÃO TESTADO (Tauri) |
 | Documentação de instalação e hospedagem | Pronto, não validado | `docs/DEPLOY.md` e `deploy/` (Caddyfile, docker-compose, turnserver.conf); ninguém seguiu o passo a passo ainda | NÃO TESTADO |
@@ -175,13 +175,13 @@ A aplicação só pode ser declarada pronta para hospedagem quando todos estes i
 | 4 | TURN não validado | Subir o coturn e testar com relay forçado (`iceTransportPolicy: "relay"`) | Você + agente |
 | 5 | Nenhuma chamada real feita | Teste com 2, depois com 6 pessoas em redes diferentes | Você |
 | 6 | Instalação em outra máquina | Instalar o `.msi`/`.exe` num PC limpo | Você |
-| 7 | Sala aberta para quem souber o nome | Implementar a senha aprovada | Agente (velt-c6) |
+| 7 | Sala aberta para quem souber o nome | Senha opcional implementada (seção 9). Falta rodar `go test -race` (bloqueio 1) e o Cenário 6b do smoke test | Precisa do bloqueio 1 + você |
 
 ## 8. Ordem de trabalho
 
 1. ~~velt-9f termina a hospedagem~~: concluído em `39dbc50`.
 2. **velt-c6:**
-   1. senha de sala (servidor + cliente);
+   1. ~~senha de sala (servidor + cliente)~~: implementada (seção 9), servidor não compilado;
    2. reconexão de ICE (M2);
    3. orçamento de banda e prioridade de áudio;
    4. entrar sem webcam;
@@ -189,3 +189,38 @@ A aplicação só pode ser declarada pronta para hospedagem quando todos estes i
 3. **Limpeza:** dependências sem uso (com justificativa), duplicações, logs (N3, B6), documentação.
 4. **Testes do cliente** com Vitest: protocolo, URL de sinalização, backoff, cálculo do orçamento, fallback de mídia.
 5. **Matriz final** com APROVADO, REPROVADO ou NÃO TESTADO. Os itens que dependem do bloqueio 1, 2 ou 5 ficam NÃO TESTADO até alguém rodar.
+
+## 9. Senha da sala (P0), implementada em 01/12 à tarde
+
+Contrato: `protocol.md`, "Senha da sala" (parâmetro `password`, código 4004, como aprovado). Nada mudou no fio além disso. O limite de tentativas reaproveita o 1013, que já estava no contrato.
+
+**Servidor**
+- `internal/roompass`: PBKDF2-HMAC-SHA256 com sal aleatório de 16 bytes e 600.000 iterações (OWASP), comparação em tempo constante. A implementação é própria, sobre `crypto/hmac`, porque o `go.mod` está em Go 1.22 (o `crypto/pbkdf2` só existe a partir do 1.24) e uma dependência nova exigiria atualizar o `go.sum` sem Go instalado. Os testes conferem os vetores do RFC 7914, também validados no Node.
+- O cálculo é limitado a metade dos núcleos. Quem espera mais de 5 s recebe 1013.
+- `hub`: a sala guarda só o digest. A verificação roda fora do mutex e o commit confere se o digest ainda é o mesmo (a sala pode ter sido esvaziada e recriada nesse meio tempo). A senha é conferida antes de sala cheia e `userId` repetido, então quem não tem a senha não descobre nada.
+- `handler`: 5 senhas erradas por IP, depois 1 a cada 30 s. A ficha é reservada antes da verificação e devolvida se a senha estiver certa. Os logs registram `protected=true/false`, nunca a senha. Os 6 logs com `%s` (N3) passaram para `%q`.
+
+**Cliente**
+- Campo "Senha da sala (opcional)" na tela de entrada, com botão de mostrar e ocultar e uma dica.
+- A senha é validada em bytes UTF-8 antes de abrir a câmera.
+- 4004 leva de volta à tela de entrada com a mensagem de erro, preservando sala e apelido e liberando câmera e microfone.
+- A senha só fica em memória enquanto a sessão existe e é reenviada em cada reconexão.
+- O log de desenvolvimento mostra `password=***`.
+
+**Testes**
+
+| Teste | Resultado |
+|---|---|
+| Cliente: `npm run test:unit` (4 testes novos de URL, log mascarado e limite em bytes, mais os 12 da velt-a9) | APROVADO (16/16) |
+| Cliente: `typecheck`, `lint` | APROVADO |
+| Cliente: build de produção (`VITE_SIGNALING_URL` definido) | APROVADO. O bundle não contém o log com a URL e só envia `password` quando há senha |
+| Servidor: 6 testes do `roompass`, 13 do hub (senha, corridas de criação e recriação, concorrência), 8 de integração WebSocket no handler, 1 do `limit` | **NÃO TESTADO**: escritos, nunca executados (Go não instalado) |
+| Servidor: revisão por leitura (agente independente) | Nenhum erro de compilação, de vet ou corrida encontrado. Dois achados baixos, já corrigidos: reserva atômica de ficha e espera no teste de log |
+| Chamada real com senha (Cenário 6b do smoke test) | **NÃO TESTADO** |
+
+**Riscos conhecidos**
+- A senha viaja na query string. Exige `wss://` e proxy sem log da query (documentado no `DEPLOY.md` e no Caddyfile).
+- Força bruta distribuída por muitos IPs não é contida pelo limite por IP. Senhas curtas continuam fracas.
+- Muitos IPs errando a senha de uma sala existente podem ocupar as vagas de hash e atrasar entradas legítimas (1013, que se resolve sozinho com o backoff).
+- Quem chega primeiro numa sala vazia define a senha, por desenho do contrato. Não há dono nem troca de senha.
+- A câmera abre antes de o servidor conferir a senha. Uma senha errada liga e desliga a câmera.

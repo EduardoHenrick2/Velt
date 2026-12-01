@@ -15,7 +15,7 @@
 # leitura em conexões longas, então o ping/pong de 54 s do servidor funciona.
 #
 # Logs: não ligue o access log sem filtrar a query string. A URL do /ws contém
-# a sala e o apelido (e, no futuro, a senha da sala).
+# a sala, o apelido e a senha da sala (parâmetro password).
 
 {$VELT_DOMAIN} {
 	encode zstd gzip

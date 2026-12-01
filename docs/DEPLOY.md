@@ -145,7 +145,8 @@ npm run tauri:build
 
 - **`TRUST_PROXY=true` só** com a porta do servidor fechada para a internet. Com ela aberta, qualquer pessoa forja `X-Forwarded-For` e escapa dos limites por IP.
 - **`TURN_SECRET`** fica só em `deploy/.env` e na memória do servidor/coturn. Se vazar, troque nos dois lugares e reinicie. As credenciais já emitidas morrem no fim do `TURN_TTL`.
-- **Logs:** não ative o access log do proxy com a query string. A URL do `/ws` contém sala e apelido.
+- **Logs:** não ative o access log do proxy com a query string. A URL do `/ws` contém sala, apelido e a senha da sala (quando houver). O servidor Go nunca registra a senha.
+- **Senha da sala:** só com `wss://` (a senha viaja na URL). O servidor guarda apenas o hash PBKDF2 em memória. Cada verificação custa CPU de propósito: PBKDF2 com 600.000 iterações levou ~130 ms num i7-1185G7 (medido com o Node/OpenSSL; a implementação Go ainda não foi medida e deve ser um pouco mais lenta). Isso vale para cada entrada numa sala protegida. O servidor usa no máximo metade dos núcleos para isso e recusa com 1013 se a fila passar de 5 s.
 - **Limites:** os padrões (`server/.env.example`) cabem com folga numa malha de 6 pessoas. Recusas aparecem no log do servidor (`rate limit ...`) e, para o cliente, como HTTP 429/503 ou fechamento 1013, que o cliente trata reconectando.
 - **Sem autenticação:** quem souber o nome da sala entra. Use nomes difíceis de adivinhar até existir proteção de sala.
 

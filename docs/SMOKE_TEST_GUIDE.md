@@ -126,6 +126,28 @@ Variante opcional, queda de rede sem fechamento limpo (finalize o processo do na
 1. Abra 7 abas na mesma sala.
 2. [ ] A 7ª mostra `Signaling: rejected (code 4001)` e não tenta reconectar.
 
+### Cenário 6b: Senha da sala
+
+Use uma sala nova (ex.: `sala-senha`), para que a primeira entrada a crie.
+
+1. A entra em `sala-senha` com a senha `teste123`.
+2. [ ] B entra com a senha `errada`: volta para a tela de entrada com "Senha incorreta. Se a sala não tem senha, deixe o campo em branco.", sala e apelido preservados, campo de senha vazio, câmera desligada. No log do servidor: `wrong room password room="sala-senha" ...`, **sem** a senha.
+3. [ ] B entra sem senha: mesma mensagem.
+4. [ ] B entra com `teste123`: entra, vídeo nas duas janelas.
+5. [ ] Com A e B na sala, pare e suba o servidor de novo (como no Cenário 5): os dois voltam, e a sala continua exigindo `teste123` (quem volta primeiro recria a sala com a senha que tinha).
+6. [ ] A e B saem. C entra em `sala-senha` **sem** senha: entra (a sala sumiu com a senha). D tenta entrar com `teste123`: recusado (4004), porque agora a sala é aberta.
+7. [ ] Numa sala aberta, entrar com uma senha qualquer: recusado com a mesma mensagem.
+8. [ ] Força bruta: erre a senha 5 vezes seguidas na mesma sala protegida. Na 6ª tentativa (mesmo com a senha certa) a sala fica em `reconnecting`; o servidor fecha com 1013 e registra `password attempts blocked`. Em até ~30 s o cliente reconecta sozinho e entra, se a senha for a certa.
+9. [ ] No DevTools (só `npm run dev`), o log `Signaling: connecting ...` mostra `password=***`, nunca a senha.
+
+Pelo terminal (com `ALLOWED_ORIGINS` preenchido, acrescente `-o <origem permitida>`):
+
+```bash
+wscat -c "ws://localhost:8080/ws?room=sala-senha&userId=a&nickname=A&password=teste123"   # cria
+wscat -c "ws://localhost:8080/ws?room=sala-senha&userId=b&nickname=B&password=errada"     # fecha com 4004
+wscat -c "ws://localhost:8080/ws?room=sala-senha&userId=c&nickname=C"                     # fecha com 4004
+```
+
 ### Cenário 7: Erros de câmera
 
 - [ ] Bloqueie a permissão no ícone de cadeado e entre: mensagem "Permissão de câmera/microfone negada...".
@@ -160,7 +182,15 @@ Sala com 6 usuários. Use outro Room ID ou espere alguém sair.
 
 ### `Signaling: rejected (code 4003)`
 
-Parâmetros inválidos (Room, ID ou Nickname vazios ou com mais de 64 caracteres) ou mensagem fora do contrato. Veja o log do Terminal 1 (`protocol error ...`).
+Parâmetros inválidos (Room, ID ou Nickname vazios ou com mais de 64 caracteres, senha com mais de 64 bytes) ou mensagem fora do contrato. Veja o log do Terminal 1 (`protocol error ...`).
+
+### Volta para a tela de entrada com "Senha incorreta" (código 4004)
+
+A senha não confere com a da sala, faltou a senha numa sala protegida, ou foi informada senha numa sala aberta. O servidor não diz qual dos três, de propósito. A senha é comparada exatamente (maiúsculas e espaços contam). Se ninguém mais estiver na sala, a senha antiga já não vale: a sala é recriada por quem entrar primeiro.
+
+### Sala protegida fica em `reconnecting` depois de várias senhas erradas
+
+Limite contra força bruta: 5 senhas erradas por IP, depois 1 a cada 30 s. Entradas com senha recebem 1013 até liberar, e o cliente tenta de novo sozinho. Entradas sem senha não são afetadas.
 
 ### `Signaling: reconnecting` em loop
 
