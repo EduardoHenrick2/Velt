@@ -236,6 +236,31 @@ O comportamento com WebRTC real já é testado automaticamente (`client/tests/e2
 5. Pare o servidor de sinalização por ~5 s com a chamada ativa (Cenário 5).
    - [ ] A mídia continua enquanto o WebSocket está fora; quando ele volta, a malha é refeita (sessão nova, limitação N2) e a mídia volta.
 
+### Cenário 6e: Compartilhamento de tela (três máquinas, ou duas e um celular)
+
+Coberto automaticamente entre abas de um mesmo Chrome (`client/tests/e2e/screenShare.e2e.mjs`). Aqui se confere entre máquinas reais, no app desktop e com áudio do sistema. Detalhes em `docs/SCREEN_SHARE.md`.
+
+1. A, B e C na sala. A clica no botão de tela (monitor com seta) e escolhe **uma aba** com vídeo/música, marcando o áudio da aba.
+   - [ ] B e C veem a aba em destaque, com o selo "AO VIVO · Tela de A" e o áudio. As câmeras dos três continuam na faixa ao lado.
+   - [ ] O quadro da câmera de A mostra o ícone de compartilhamento ao lado do nome.
+   - [ ] Com A mutado (M), B e C ainda ouvem o áudio da aba, e o quadro de A não acende "falando".
+2. A clica em **Trocar fonte** (setas) e escolhe uma **janela** (ex.: um jogo).
+   - [ ] B e C passam a ver a janela sem piscar o layout. Não há reconexão no log (`replaceTrack`).
+3. A clica em Trocar fonte e **cancela** o seletor.
+   - [ ] A janela continua sendo compartilhada, sem mensagem de erro.
+4. A compartilha a **tela inteira** com o áudio do sistema (Windows).
+   - [ ] B ouve o áudio do sistema de A. Se B ouvir a própria voz de volta (eco), registre o navegador/versão e use fone em A.
+5. A clica em "Parar compartilhamento" **na barra do navegador** (não no Velt).
+   - [ ] O compartilhamento para para todos; A vê o aviso "encerrado pelo navegador ou pelo sistema".
+6. B também compartilha enquanto A compartilha.
+   - [ ] C vê uma tela em destaque e a outra em miniatura; "Destacar" troca qual fica grande.
+7. Abra a sala em um **celular** (assistindo).
+   - [ ] A tela fica no topo e as câmeras numa faixa abaixo, com rolagem lateral. O botão de compartilhar não aparece.
+8. A sai da sala compartilhando.
+   - [ ] A tela de A some para todos e o indicador de captura do sistema/navegador em A apaga.
+9. **App desktop (Tauri/WebView2):** repita os passos 1, 4 e 5.
+   - [ ] O seletor do WebView2 abre e a tela chega aos outros. **Ainda não testado em nenhum ambiente.**
+
 ### Não chega offer/answer
 
 - No log do Terminal 1, confira os dois `join`. Se só um aparece, o outro nem conectou.

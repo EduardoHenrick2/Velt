@@ -705,8 +705,12 @@ try {
   await caio.send('Emulation.clearDeviceMetricsOverride');
 
   // 10. Encerrar pelo usuário (Bruno) e sair da sala compartilhando (Duda não compartilha; Bruno sai depois).
+  // Com 4 usuários num só Chrome headless a renegociação pode levar >10 s
+  // (CPU saturada): espera até 30 s e registra o tempo.
+  const stopAt = Date.now();
   await bruno.evaluate(`window.__t.click('Parar compartilhamento')`);
-  const brunoGone = await waitGone(caio, screenSel('Bruno'));
+  const brunoGone = await waitGone(caio, screenSel('Bruno'), 30_000);
+  console.log(`      tela do Bruno sumiu no Caio em ${((Date.now() - stopAt) / 1000).toFixed(1)} s`);
   const brunoEnded = await bruno.evaluate(`window.__displays.at(-1).getTracks().every((t) => t.readyState === 'ended')`);
   check(
     'Parar: tela do Bruno some para os outros e a captura é encerrada',
