@@ -2,11 +2,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { TriangleAlert, Users } from 'lucide-react';
 
+import { useRoomChat } from '../hooks/useRoomChat';
 import { useSignaling } from '../hooks/useSignaling';
 import { useWebRTC } from '../hooks/useWebRTC';
 import type { MediaStatus } from '../services/mediaRecovery';
 import { loadIceServers } from '../services/webrtcConfig';
 import { CloseCode } from '../types/protocol';
+import { ChatPanel } from './chat/ChatPanel';
+import { ChatToggleButton } from './chat/ChatToggleButton';
 import { ControlsBar } from './ControlsBar';
 import type { PttControls } from './ControlsBar';
 import { Button } from './ui/Button';
@@ -139,6 +142,15 @@ export function RoomView({
   const signaling = useSignaling({ room, nickname, password, enabled: iceReady });
   const { userId } = signaling;
 
+  // Chat da sala (components/chat): painel lateral no desktop, tela cheia no celular.
+  const chat = useRoomChat(signaling);
+  const [chatOpen, setChatOpen] = useState(false);
+  const chatToggleRef = useRef<HTMLButtonElement>(null);
+  const closeChat = (): void => {
+    setChatOpen(false);
+    chatToggleRef.current?.focus();
+  };
+
   // Senha recusada: volta para a tela de entrada, onde o usuário corrige a senha.
   const wrongPassword =
     signaling.connectionStatus === 'rejected' && signaling.closeCode === CloseCode.WrongPassword;
@@ -214,13 +226,22 @@ export function RoomView({
             {room}
           </span>
         </div>
-        <span
-          className="flex items-center gap-1.5 text-sm text-velt-text-secondary"
-          aria-label={`${participants.length} de 6 participantes`}
-        >
-          <Users className="h-4 w-4" aria-hidden="true" />
-          <span className="font-mono tabular-nums">{participants.length}/6</span>
-        </span>
+        <div className="flex shrink-0 items-center gap-3">
+          <span
+            className="flex items-center gap-1.5 text-sm text-velt-text-secondary"
+            aria-label={`${participants.length} de 6 participantes`}
+          >
+            <Users className="h-4 w-4" aria-hidden="true" />
+            <span className="font-mono tabular-nums">{participants.length}/6</span>
+          </span>
+          <ChatToggleButton
+            ref={chatToggleRef}
+            open={chatOpen}
+            unread={chat.unread}
+            onToggle={() => (chatOpen ? closeChat() : setChatOpen(true))}
+            panelId="velt-chat-panel"
+          />
+        </div>
       </header>
 
       {signaling.connectionStatus === 'rejected' && (
@@ -237,9 +258,12 @@ export function RoomView({
       )}
 
       {/* pb reserva o espaço da ControlsBar fixa. */}
-      <main className="min-h-0 flex-1 pb-16 sm:pb-20">
-        <VideoGrid participants={participants} localUserId={userId} audioOutputId={audioOutputId} />
-      </main>
+      <div className="flex min-h-0 flex-1 pb-16 sm:pb-20">
+        <main className="min-h-0 min-w-0 flex-1">
+          <VideoGrid participants={participants} localUserId={userId} audioOutputId={audioOutputId} />
+        </main>
+        <ChatPanel id="velt-chat-panel" chat={chat} open={chatOpen} onClose={closeChat} />
+      </div>
 
       <ControlsBar
         isMuted={!micOn}
