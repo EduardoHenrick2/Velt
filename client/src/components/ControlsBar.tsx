@@ -1,7 +1,19 @@
 // client/src/components/ControlsBar.tsx
 import { AnimatePresence, motion } from 'framer-motion';
 import type { KeyboardEvent, PointerEvent } from 'react';
-import { Mic, MicOff, Minimize2, MonitorUp, PhoneOff, Radio, Settings, Video, VideoOff } from 'lucide-react';
+import {
+  Mic,
+  MicOff,
+  Minimize2,
+  MonitorOff,
+  MonitorUp,
+  PhoneOff,
+  Radio,
+  RefreshCw,
+  Settings,
+  Video,
+  VideoOff,
+} from 'lucide-react';
 
 import { cn } from '../lib/utils';
 import type { SignalingStatus } from '../hooks/useSignaling';
@@ -31,9 +43,15 @@ export interface ControlsBarProps {
   onLeave: () => void;
   onOpenDevices: () => void;
   connectionStatus: SignalingStatus;
-  /** Reservado para compartilhamento de tela. Sem `onToggleScreenShare` o botão não aparece. */
+  /** Compartilhamento de tela. Sem `onToggleScreenShare` o botão não aparece (ex.: celular). */
   isScreenSharing?: boolean;
   onToggleScreenShare?: () => void;
+  /** Trocar a fonte compartilhada (aparece só compartilhando). */
+  onReplaceScreenShare?: () => void;
+  /** Seletor nativo aberto: os botões de tela ficam ocupados. */
+  screenSharePicking?: boolean;
+  /** Linha extra no tooltip (o que esperar de áudio nesta plataforma). */
+  screenShareHint?: string;
   /** Atalhos globais ativos (desktop), mostrados ao lado de M/C. Ex.: { mute: 'Ctrl+Shift+M' }. */
   globalShortcuts?: { mute?: string; camera?: string };
   /** Esconde a janela na bandeja (desktop). Sem ele o botão não aparece. */
@@ -178,6 +196,9 @@ export function ControlsBar({
   connectionStatus,
   isScreenSharing = false,
   onToggleScreenShare,
+  onReplaceScreenShare,
+  screenSharePicking = false,
+  screenShareHint,
   globalShortcuts = {},
   onHideToTray,
   ptt,
@@ -274,15 +295,43 @@ export function ControlsBar({
             </Tooltip>
 
             {onToggleScreenShare && (
-              <Tooltip content={isScreenSharing ? 'Parar compartilhamento' : 'Compartilhar tela'}>
+              <Tooltip
+                content={
+                  isScreenSharing ? (
+                    'Parar compartilhamento'
+                  ) : (
+                    <span className="flex max-w-[16rem] flex-col gap-0.5">
+                      <span>Compartilhar tela, janela ou aba</span>
+                      {screenShareHint && <span className="text-xs text-velt-text-muted">{screenShareHint}</span>}
+                    </span>
+                  )
+                }
+              >
                 <Button
                   size="icon"
                   variant={isScreenSharing ? 'primary' : 'secondary'}
                   aria-label={isScreenSharing ? 'Parar compartilhamento' : 'Compartilhar tela'}
                   aria-pressed={isScreenSharing}
+                  aria-busy={screenSharePicking || undefined}
+                  disabled={screenSharePicking && !isScreenSharing}
                   onClick={onToggleScreenShare}
                 >
-                  <MonitorUp aria-hidden="true" />
+                  {isScreenSharing ? <MonitorOff aria-hidden="true" /> : <MonitorUp aria-hidden="true" />}
+                </Button>
+              </Tooltip>
+            )}
+
+            {onReplaceScreenShare && isScreenSharing && (
+              <Tooltip content="Trocar a tela, janela ou aba compartilhada">
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Trocar fonte compartilhada"
+                  aria-busy={screenSharePicking || undefined}
+                  disabled={screenSharePicking}
+                  onClick={onReplaceScreenShare}
+                >
+                  <RefreshCw aria-hidden="true" />
                 </Button>
               </Tooltip>
             )}
