@@ -171,8 +171,7 @@ O servidor não está de pé ou a URL está errada. Teste `Invoke-RestMethod htt
 1. Nos logs, apareceram `-> candidate` e `<- candidate` nos dois lados? Se só um lado envia, o outro está com a mensagem sendo descartada. Verifique `user=` e `target` no Terminal 1.
 2. Na mesma máquina ou LAN, `connecting` eterno costuma ser VPN, firewall ou antivírus bloqueando UDP. Desligue a VPN e teste de novo.
 3. Em `chrome://webrtc-internals`, veja `candidate-pair`: sem par com `state: succeeded`, nenhum caminho funcionou.
-4. Entre redes diferentes ou NAT simétrico, STUN não basta. Configure TURN em `client/.env.local`:
-   `VITE_TURN_URL`, `VITE_TURN_USERNAME`, `VITE_TURN_CREDENTIAL` (as três são obrigatórias).
+4. Entre redes diferentes ou NAT simétrico, STUN não basta. O TURN é configurado **no servidor** (`TURN_URLS` e `TURN_SECRET` em `server/.env.example`); o cliente busca uma credencial temporária em `GET /ice-servers`. Confira no console `[Velt] ICE: ... com TURN`. Detalhes em `docs/DEPLOY.md`.
 5. O hook tenta um `restartIce()` automático ao ver `failed`. O log mostra `restarting ICE`.
 
 ### Não chega offer/answer

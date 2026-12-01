@@ -1,9 +1,10 @@
 // client/src/components/RoomView.tsx
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { TriangleAlert, Users } from 'lucide-react';
 
 import { useSignaling } from '../hooks/useSignaling';
 import { useWebRTC } from '../hooks/useWebRTC';
+import { loadIceServers } from '../services/webrtcConfig';
 import { CloseCode } from '../types/protocol';
 import { ControlsBar } from './ControlsBar';
 import { Button } from './ui/Button';
@@ -74,8 +75,32 @@ export function RoomView({
 }: RoomViewProps) {
   const [peers, setPeers] = useState<Map<string, RemotePeer>>(new Map());
 
+  // STUN/TURN vêm do servidor (credencial TURN temporária). A sinalização só
+  // abre depois da primeira busca (ou da falha/timeout dela), para os peers já
+  // nascerem com o TURN. A credencial é renovada antes de expirar.
+  const [iceReady, setIceReady] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    let renewTimer: number | undefined;
+    const load = (): void => {
+      void loadIceServers(controller.signal).then((ttlSeconds) => {
+        if (controller.signal.aborted) return;
+        setIceReady(true);
+        if (ttlSeconds > 0) {
+          // Renova com 80% da validade (limitado ao máximo do setTimeout).
+          renewTimer = window.setTimeout(load, Math.min(ttlSeconds * 800, 2_147_483_647));
+        }
+      });
+    };
+    load();
+    return () => {
+      controller.abort();
+      window.clearTimeout(renewTimer);
+    };
+  }, []);
+
   // O userId é gerado pelo useSignaling e muda a cada (re)conexão.
-  const signaling = useSignaling({ room, nickname });
+  const signaling = useSignaling({ room, nickname, enabled: iceReady });
   const { userId } = signaling;
 
   const { getPeerConnection } = useWebRTC({
@@ -165,7 +190,7 @@ export function RoomView({
         onToggleCamera={onToggleCamera}
         onOpenDevices={onOpenDevices}
         onLeave={onLeave}
-        connectionStatus={signaling.connectionStatus}
+        connectionStatus={iceReady ? signaling.connectionStatus : 'connecting'}
         globalShortcuts={globalShortcuts}
         onHideToTray={onHideToTray}
       />

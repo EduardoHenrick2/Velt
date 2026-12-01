@@ -1,11 +1,39 @@
 // client/src/services/webrtcConfig.ts
 //
-// Configuração WebRTC do Velt: ICE servers, qualidade forçada (1080p60, 8 Mbps)
-// e fábrica de RTCPeerConnection.
+// Configuração WebRTC do Velt: endereço do servidor, ICE servers (buscados no
+// servidor), qualidade forçada (1080p60, 8 Mbps) e fábrica de RTCPeerConnection.
 
-/** Base do servidor de sinalização (sem o caminho /ws). */
-export const SIGNALING_BASE_URL: string =
-  import.meta.env.VITE_SIGNALING_URL ?? 'ws://localhost:8080';
+/** Só para `npm run dev`. Builds de produção sem VITE_SIGNALING_URL falham no vite.config.ts. */
+const DEV_SIGNALING_URL = 'ws://localhost:8080';
+
+function resolveSignalingBaseUrl(): string {
+  const configured = import.meta.env.VITE_SIGNALING_URL?.trim();
+  if (configured) {
+    if (
+      typeof window !== 'undefined' &&
+      window.location.protocol === 'https:' &&
+      configured.startsWith('ws://')
+    ) {
+      // O navegador bloqueia ws:// em página https (conteúdo misto).
+      console.error(`[Velt] VITE_SIGNALING_URL usa ws:// numa página https: use wss:// (${configured}).`);
+    }
+    return configured;
+  }
+  console.warn(
+    `[Velt] VITE_SIGNALING_URL não definida: usando ${DEV_SIGNALING_URL} (só desenvolvimento; veja client/.env.example).`,
+  );
+  return DEV_SIGNALING_URL;
+}
+
+/** Base do servidor de sinalização (ws:// ou wss://, sem o caminho /ws). */
+export const SIGNALING_BASE_URL: string = resolveSignalingBaseUrl();
+
+/** URL HTTP(S) de um caminho do servidor de sinalização: ws→http, wss→https. */
+export function signalingHttpUrl(path: string, base: string = SIGNALING_BASE_URL): string {
+  const url = new URL(path, base);
+  url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:';
+  return url.toString();
+}
 
 /** Limites de qualidade exigidos pela arquitetura (architecture.md, regra 5). */
 export const QUALITY = {
@@ -15,25 +43,92 @@ export const QUALITY = {
   degradationPreference: 'maintain-framerate',
 } as const;
 
-function buildIceServers(): RTCIceServer[] {
-  const servers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
+// ---------------------------------------------------------------------------
+// ICE servers
+//
+// Nenhuma credencial TURN fica no app. O servidor de sinalização entrega STUN e
+// uma credencial TURN temporária em GET /ice-servers (protocol.md). Se o
+// endpoint falhar, o Velt segue só com STUN público: conecta na maioria das
+// redes, mas não atrás de NAT simétrico/CGNAT.
+// ---------------------------------------------------------------------------
 
-  // TURN é necessário atrás de NAT simétrico. Habilita quando as 3 variáveis existem.
-  const url = import.meta.env.VITE_TURN_URL;
-  const username = import.meta.env.VITE_TURN_USERNAME;
-  const credential = import.meta.env.VITE_TURN_CREDENTIAL;
-  if (url && username && credential) {
-    servers.push({ urls: url, username, credential });
-  }
-  return servers;
+const DEFAULT_ICE_SERVERS: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
+const ICE_FETCH_TIMEOUT_MS = 5_000;
+
+let currentIceServers: RTCIceServer[] = DEFAULT_ICE_SERVERS;
+
+function isStringList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === 'string');
 }
 
-export const RTC_CONFIG: RTCConfiguration = {
-  iceServers: buildIceServers(),
-  // Uma única transport por peer: menos handshakes e menos portas.
-  bundlePolicy: 'max-bundle',
-  iceCandidatePoolSize: 2,
-};
+/** Valida um RTCIceServer vindo da rede e copia só os campos conhecidos. */
+function toIceServer(value: unknown): RTCIceServer | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const record = value as Record<string, unknown>;
+  const urls = record['urls'];
+  const username = record['username'];
+  const credential = record['credential'];
+  if (typeof urls !== 'string' && !isStringList(urls)) return null;
+  if (username !== undefined && typeof username !== 'string') return null;
+  if (credential !== undefined && typeof credential !== 'string') return null;
+  const server: RTCIceServer = { urls };
+  if (typeof username === 'string') server.username = username;
+  if (typeof credential === 'string') server.credential = credential;
+  return server;
+}
+
+/**
+ * Busca os ICE servers no servidor e passa a usá-los nas próximas conexões.
+ *
+ * @returns validade da credencial TURN em segundos (0 = sem TURN ou falha),
+ *          para o chamador agendar a renovação.
+ */
+export async function loadIceServers(outer?: AbortSignal): Promise<number> {
+  if (outer?.aborted) return 0;
+  const controller = new AbortController();
+  const abort = (): void => controller.abort();
+  outer?.addEventListener('abort', abort);
+  const timer = setTimeout(abort, ICE_FETCH_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(signalingHttpUrl('/ice-servers'), {
+      signal: controller.signal,
+      cache: 'no-store',
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const body: unknown = await response.json();
+    if (typeof body !== 'object' || body === null) throw new Error('resposta inválida');
+    const record = body as Record<string, unknown>;
+    const list = record['iceServers'];
+    const ttl = record['ttl'];
+    if (!Array.isArray(list)) throw new Error('resposta sem iceServers');
+
+    const servers = list.map(toIceServer).filter((s): s is RTCIceServer => s !== null);
+    if (servers.length === 0) throw new Error('nenhum ICE server válido');
+
+    currentIceServers = servers;
+    const hasTurn = servers.some((s) => s.credential !== undefined);
+    console.log(`[Velt] ICE: ${servers.length} servidor(es) do servidor de sinalização${hasTurn ? ', com TURN' : ', sem TURN'}`);
+    return typeof ttl === 'number' && Number.isFinite(ttl) && ttl > 0 ? ttl : 0;
+  } catch (error: unknown) {
+    if (outer?.aborted) return 0;
+    // Mantém o que já estava valendo (STUN padrão ou uma busca anterior).
+    console.warn('[Velt] ICE: não foi possível buscar /ice-servers; seguindo sem TURN novo', error);
+    return 0;
+  } finally {
+    clearTimeout(timer);
+    outer?.removeEventListener('abort', abort);
+  }
+}
+
+function rtcConfig(): RTCConfiguration {
+  return {
+    iceServers: currentIceServers,
+    // Uma única transport por peer: menos handshakes e menos portas.
+    bundlePolicy: 'max-bundle',
+    iceCandidatePoolSize: 2,
+  };
+}
 
 /**
  * Força 1080p60 a 8 Mbps priorizando fluidez em um sender de vídeo.
@@ -75,13 +170,14 @@ export async function enforceHighQualityStream(sender: RTCRtpSender): Promise<bo
 }
 
 /**
- * Cria um RTCPeerConnection com a configuração do Velt.
- * `onTrack` é ligado a `ontrack`; o chamador é dono do ciclo de vida (close()).
+ * Cria um RTCPeerConnection com a configuração do Velt e os ICE servers atuais
+ * (ver loadIceServers). `onTrack` é ligado a `ontrack`; o chamador é dono do
+ * ciclo de vida (close()).
  */
 export function createPeerConnection(
   onTrack: (event: RTCTrackEvent) => void,
 ): RTCPeerConnection {
-  const pc = new RTCPeerConnection(RTC_CONFIG);
+  const pc = new RTCPeerConnection(rtcConfig());
   pc.ontrack = onTrack;
   return pc;
 }

@@ -1,0 +1,161 @@
+# Velt — Instalação e deploy
+
+Guia para rodar o Velt localmente e publicá-lo com HTTPS/WSS e TURN.
+
+> **Estado:** os arquivos de `deploy/` são modelos e **ainda não foram testados** num deploy real. Revise cada passo no primeiro uso.
+
+## 1. Peças
+
+| Peça | O que faz | Onde |
+|---|---|---|
+| Servidor de sinalização (Go) | WebSocket `/ws`, `GET /ice-servers` (STUN + credencial TURN temporária), `/health` | `server/` |
+| Cliente web (React) | Interface no navegador | `client/` → `client/dist` |
+| App desktop (Tauri) | Mesmo cliente empacotado para Windows/macOS/Linux | `client/src-tauri/` |
+| Proxy reverso (Caddy) | HTTPS/WSS automático, serve o cliente web | `deploy/Caddyfile` |
+| TURN (coturn) | Relay de mídia para quem está atrás de NAT simétrico/CGNAT | `deploy/turnserver.conf` |
+
+A mídia (áudio/vídeo) vai direto entre os participantes (P2P). O servidor Go só troca mensagens de sinalização. O coturn só carrega mídia quando a conexão direta falha.
+
+## 2. Desenvolvimento local
+
+Requisitos: Go 1.22+, Node 20+, e Rust 1.94+ para o app desktop.
+
+```bash
+# Terminal 1: servidor (sem variáveis: aceita qualquer origem, sem TURN)
+cd server
+go run ./cmd/server
+
+# Terminal 2: cliente web
+cd client
+cp .env.example .env.development.local   # VITE_SIGNALING_URL=ws://localhost:8080
+npm ci
+npm run dev                               # http://localhost:5173
+
+# Desktop (opcional)
+npm run tauri:dev
+```
+
+No log do servidor aparecem avisos `warning: ALLOWED_ORIGINS is empty` e `TURN_URLS is empty`. Em desenvolvimento local isso é esperado.
+
+Testes do servidor: `cd server && go test ./... && go vet ./...`.
+
+## 3. Variáveis
+
+- **Servidor:** todas documentadas em `server/.env.example`. O servidor **recusa iniciar** com valor inválido e, com `VELT_ENV=production`, sem `ALLOWED_ORIGINS`.
+- **Cliente:** só `VITE_SIGNALING_URL` (`client/.env.example`). Ela entra no bundle na hora do build. `npm run build` e `npm run tauri:build` **falham** se ela estiver vazia. Nenhum segredo vai para o cliente.
+- **Docker compose:** `deploy/.env.example` (`VELT_DOMAIN`, `TURN_SECRET`).
+
+### Origens permitidas (`ALLOWED_ORIGINS`)
+
+O navegador envia o header `Origin`, e o servidor compara com a lista exata, sem barra no final:
+
+| Cliente | Origem |
+|---|---|
+| Web | `https://velt.example.com` |
+| Tauri no Windows | `http://tauri.localhost` (e `https://tauri.localhost` se o app usar esquema https) |
+| Tauri no macOS/Linux | `tauri://localhost` |
+| Dev (Vite) | `http://localhost:5173` |
+
+Se faltar a origem do Tauri, o app desktop recebe 403 ao conectar.
+
+## 4. Produção com docker compose (VM com IP público)
+
+Requisitos: VM Linux com Docker, domínio apontando para o IP da VM e UDP liberado.
+
+1. **Firewall:**
+
+   | Porta | Protocolo | Uso |
+   |---|---|---|
+   | 80, 443 | TCP | HTTP/HTTPS (Caddy) |
+   | 443 | UDP | HTTP/3 (opcional) |
+   | 3478 | TCP e UDP | TURN |
+   | 49152-65535 | UDP | relay do TURN |
+   | 5349 | TCP | TURN sobre TLS (só se habilitado) |
+
+   A porta 8080 do servidor Go **não** deve ser aberta: só o Caddy fala com ela.
+
+2. **Segredo TURN e domínio:**
+   ```bash
+   cp deploy/.env.example deploy/.env
+   # edite VELT_DOMAIN e TURN_SECRET (openssl rand -hex 32)
+   ```
+
+3. **Servidor:**
+   ```bash
+   cp server/.env.example server/.env
+   ```
+   Ajuste:
+   ```
+   VELT_ENV=production
+   ALLOWED_ORIGINS=https://<VELT_DOMAIN>,http://tauri.localhost,https://tauri.localhost,tauri://localhost
+   TRUST_PROXY=true
+   TURN_URLS=turn:<VELT_DOMAIN>:3478?transport=udp,turn:<VELT_DOMAIN>:3478?transport=tcp
+   ```
+   Deixe `TURN_SECRET` vazio aqui. O compose injeta o valor de `deploy/.env`.
+
+4. **Cliente web:**
+   ```bash
+   cd client
+   echo "VITE_SIGNALING_URL=wss://<VELT_DOMAIN>" > .env.production
+   npm ci && npm run build      # gera client/dist
+   ```
+
+5. **Subir:**
+   ```bash
+   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+   ```
+
+6. **Em nuvem com NAT 1:1** (AWS, GCP, Azure), descomente `external-ip=` em `deploy/turnserver.conf` com o IP público.
+
+### Verificação
+
+```bash
+# Credenciais ICE (precisa de Origin permitido)
+curl -s -H "Origin: https://<VELT_DOMAIN>" https://<VELT_DOMAIN>/ice-servers
+# Esperado: {"iceServers":[{"urls":["stun:..."]},{"urls":["turn:..."],"username":"<expiração>:velt-...","credential":"..."}],"ttl":43200}
+
+# Origem estranha deve ser recusada
+curl -s -o /dev/null -w "%{http_code}\n" -H "Origin: https://evil.example" https://<VELT_DOMAIN>/ice-servers   # 403
+
+# Saúde (de dentro da VM)
+docker compose -f deploy/docker-compose.yml exec velt-server /app/velt-server -health
+```
+
+No navegador:
+- o console do app mostra `[Velt] ICE: 2 servidor(es) do servidor de sinalização, com TURN`;
+- em `chrome://webrtc-internals`, um par de candidatos `relay` comprova que o TURN funciona.
+
+### Plataformas sem UDP (Render, Railway, Fly sem IP dedicado etc.)
+
+O servidor Go e o cliente web funcionam atrás de qualquer proxy com WebSocket e TLS. O coturn precisa de UDP e de uma faixa de portas, então deve rodar numa VM à parte. Nesse caso, aponte `TURN_URLS` para essa VM.
+
+## 5. App desktop (Tauri)
+
+```bash
+cd client
+echo "VITE_SIGNALING_URL=wss://<VELT_DOMAIN>" > .env.production
+npm run tauri:build
+```
+
+- O endereço do servidor fica gravado no app. Trocar de servidor exige um novo build.
+- A CSP do app (`client/src-tauri/tauri.conf.json`) permite `wss:` (sinalização) e `https:` (`/ice-servers`).
+- As origens do Tauri precisam estar em `ALLOWED_ORIGINS` (seção 3).
+
+## 6. Segurança
+
+- **`TRUST_PROXY=true` só** com a porta do servidor fechada para a internet. Com ela aberta, qualquer pessoa forja `X-Forwarded-For` e escapa dos limites por IP.
+- **`TURN_SECRET`** fica só em `deploy/.env` e na memória do servidor/coturn. Se vazar, troque nos dois lugares e reinicie. As credenciais já emitidas morrem no fim do `TURN_TTL`.
+- **Logs:** não ative o access log do proxy com a query string. A URL do `/ws` contém sala e apelido.
+- **Limites:** os padrões (`server/.env.example`) cabem com folga numa malha de 6 pessoas. Recusas aparecem no log do servidor (`rate limit ...`) e, para o cliente, como HTTP 429/503 ou fechamento 1013, que o cliente trata reconectando.
+- **Sem autenticação:** quem souber o nome da sala entra. Use nomes difíceis de adivinhar até existir proteção de sala.
+
+## 7. Problemas comuns
+
+| Sintoma | Causa provável |
+|---|---|
+| Build do cliente falha com "VITE_SIGNALING_URL não definida" | Falta `client/.env.production` ou a variável no CI |
+| Servidor não sobe: "invalid configuration" | Valor inválido em `server/.env`; a mensagem diz qual |
+| App desktop não conecta (403) | Origem do Tauri ausente em `ALLOWED_ORIGINS` |
+| Página https não conecta, console fala de ws:// | Use `wss://` em `VITE_SIGNALING_URL` |
+| Funciona na mesma rede, falha entre redes | TURN ausente, porta UDP fechada ou `external-ip` faltando |
+| `[Velt] ICE: não foi possível buscar /ice-servers` | Proxy não encaminha `/ice-servers`, ou CORS/origem recusada |

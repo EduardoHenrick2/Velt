@@ -23,4 +23,5 @@ Velt é um sistema de comunicação em tempo real baseado em arquitetura híbrid
 - [Arquitetura](./.kiro/steering/architecture.md)
 - [Protocolo](./.kiro/specs/protocol.md)
 - [Design System](./.kiro/steering/design-system.md)
+- [Instalação e deploy](./docs/DEPLOY.md)
 - [Agentes](./agents.md)

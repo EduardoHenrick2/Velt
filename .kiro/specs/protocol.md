@@ -124,6 +124,50 @@ Códigos de fechamento WebSocket (faixa de aplicação 4000-4999). O servidor n�
 
 Os códigos 4001 e 4002 NÃO devem causar reconexão automática com os mesmos parâmetros.
 
+Identidade por conexão (cliente): cada conexão, inclusive cada reconexão automática, usa um `userId` novo, gerado aleatoriamente (UUID). O servidor pode levar até 60 s (pong) para notar que uma conexão caiu; reaproveitar o `userId` nesse intervalo resultaria em 4002. Para os demais participantes, uma reconexão aparece como `user-left` do id antigo e `user-joined` do novo.
+
+## Limites operacionais
+
+Proteção contra abuso, configurável no servidor (`server/.env.example`). Não muda nenhuma mensagem; o cliente não precisa tratá-los de forma especial.
+
+| Situação | Resposta do servidor | Comportamento esperado do cliente |
+| --- | --- | --- |
+| Muitas tentativas de conexão do mesmo IP | HTTP 429 antes do upgrade | Falha de conexão comum: reconectar com backoff |
+| Limite total de conexões ou por IP atingido | HTTP 503 antes do upgrade | Idem |
+| Limite de salas simultâneas atingido (só ao criar sala nova) | Upgrade e fechamento com código padrão 1013 (Try Again Later) | Idem (1013 não é fatal) |
+| `Origin` fora de `ALLOWED_ORIGINS` | HTTP 403 antes do upgrade | Erro de configuração, não de rede |
+| Mensagens acima da taxa por conexão | Mensagem descartada em silêncio, conexão mantida | Nenhum (limites bem acima do uso real) |
+
+`ALLOWED_ORIGINS` deve listar a origem web (ex.: `https://velt.example.com`) e as do Tauri: `http://tauri.localhost` e `https://tauri.localhost` (Windows) e `tauri://localhost` (macOS e Linux).
+
+Validação do `chat` no servidor: o `payload` precisa ter `message` (string) e `timestamp` (number); senão a conexão fecha com 4003. O servidor repassa só esses dois campos (campos extras são removidos).
+
+## HTTP: GET /ice-servers
+
+Entrega os servidores STUN e uma credencial TURN temporária. Nenhuma credencial TURN fica no cliente.
+
+- URL: mesma origem do servidor de sinalização, com `ws`→`http` e `wss`→`https` (ex.: `wss://signal.example.com` → `https://signal.example.com/ice-servers`).
+- CORS: liberado para as origens de `ALLOWED_ORIGINS` (lista vazia = qualquer origem, só em desenvolvimento). Origem fora da lista: HTTP 403.
+- Limite por IP compartilhado com as tentativas de conexão: HTTP 429.
+- `Cache-Control: no-store`.
+
+Resposta 200:
+
+```json
+{
+  "iceServers": [
+    { "urls": ["stun:stun.l.google.com:19302"] },
+    { "urls": ["turn:turn.example.com:3478?transport=udp"], "username": "1733043600:velt-1f2e3d4c5b6a7980", "credential": "base64..." }
+  ],
+  "ttl": 43200
+}
+```
+
+- `iceServers` segue o formato `RTCIceServer` do navegador e pode ser passado direto para `RTCPeerConnection`.
+- A credencial segue o esquema "TURN REST API" do coturn (`use-auth-secret`): `username = "<expiração unix>:<rótulo aleatório>"`, `credential = base64(HMAC-SHA1(TURN_SECRET, username))`.
+- `ttl`: validade da credencial em segundos (0 quando não há TURN configurado). O cliente deve buscar de novo antes de expirar.
+- Se o endpoint falhar, o cliente usa só STUN público (sem relay).
+
 ## Regras de Implementação
 
 ### Backend (Go)

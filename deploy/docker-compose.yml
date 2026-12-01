@@ -1,0 +1,57 @@
+# deploy/docker-compose.yml
+#
+# Modelo de produção numa VM Linux com IP público (UDP liberado).
+# NÃO testado ainda: revise antes do primeiro deploy (docs/DEPLOY.md).
+#
+# Pré-requisitos:
+#   1. deploy/.env (não versionado) com VELT_DOMAIN e TURN_SECRET (ver deploy/.env.example)
+#   2. server/.env (não versionado) a partir de server/.env.example
+#   3. client/dist gerado com VITE_SIGNALING_URL=wss://<VELT_DOMAIN>
+#
+# Subir: docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+
+services:
+  velt-server:
+    build: ../server
+    restart: unless-stopped
+    env_file: ../server/.env
+    environment:
+      # Segredo vem só do deploy/.env: um único lugar para trocar.
+      TURN_SECRET: ${TURN_SECRET}
+    # Sem "ports": a 8080 só é acessível pelo Caddy, na rede interna.
+    expose:
+      - "8080"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - velt-server
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      VELT_DOMAIN: ${VELT_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../client/dist:/srv/client:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  coturn:
+    image: coturn/coturn:4.6
+    restart: unless-stopped
+    # Relay de mídia precisa de muitas portas UDP: rede do host é o mais simples.
+    network_mode: host
+    volumes:
+      - ./turnserver.conf:/etc/coturn/turnserver.conf:ro
+    command:
+      - "-c"
+      - "/etc/coturn/turnserver.conf"
+      - "--static-auth-secret=${TURN_SECRET}"
+      - "--realm=${VELT_DOMAIN}"
+
+volumes:
+  caddy_data:
+  caddy_config:

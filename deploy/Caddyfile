@@ -1,0 +1,47 @@
+# deploy/Caddyfile
+#
+# Proxy reverso com HTTPS automático (Let's Encrypt) para o Velt.
+# Um único domínio serve o cliente web e a sinalização:
+#   https://{$VELT_DOMAIN}/            -> cliente web (client/dist)
+#   wss://{$VELT_DOMAIN}/ws            -> servidor Go (WebSocket)
+#   https://{$VELT_DOMAIN}/ice-servers -> servidor Go (STUN + credencial TURN temporária)
+#
+# Nesse arranjo:
+#   client: VITE_SIGNALING_URL=wss://{$VELT_DOMAIN}
+#   server: ALLOWED_ORIGINS=https://{$VELT_DOMAIN},http://tauri.localhost,https://tauri.localhost,tauri://localhost
+#           TRUST_PROXY=true (a porta 8080 do servidor NÃO é publicada)
+#
+# Caddy repassa o upgrade de WebSocket automaticamente e não impõe timeout de
+# leitura em conexões longas, então o ping/pong de 54 s do servidor funciona.
+#
+# Logs: não ligue o access log sem filtrar a query string. A URL do /ws contém
+# a sala e o apelido (e, no futuro, a senha da sala).
+
+{$VELT_DOMAIN} {
+	encode zstd gzip
+
+	@signal path /ws /ice-servers
+	handle @signal {
+		reverse_proxy velt-server:8080
+	}
+
+	# /health fica só na rede interna do docker (healthcheck), não na internet.
+	handle /health {
+		respond 404
+	}
+
+	# Cliente web: SPA, qualquer rota cai no index.html.
+	handle {
+		root * /srv/client
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		# Câmera, microfone e captura de tela só para a própria origem.
+		Permissions-Policy "camera=(self), microphone=(self), display-capture=(self)"
+	}
+}
