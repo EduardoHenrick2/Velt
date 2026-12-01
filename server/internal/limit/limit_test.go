@@ -87,3 +87,48 @@ func TestClientIP(t *testing.T) {
 		t.Fatalf("invalid XFF must fall back to RemoteAddr, got %s", got)
 	}
 }
+
+func TestRefundGivesBackOneToken(t *testing.T) {
+	r := NewIPRate(1.0/30, 2) // 2 tokens, then one every 30 s
+	now := time.Unix(1000, 0)
+
+	// Taken and refunded (a right password): nothing is spent.
+	for i := 0; i < 10; i++ {
+		if !r.Allow("1.1.1.1", now) {
+			t.Fatalf("attempt %d refused although every token was refunded", i)
+		}
+		r.Refund("1.1.1.1")
+	}
+	// Two failures (not refunded) use the burst up.
+	r.Allow("1.1.1.1", now)
+	r.Allow("1.1.1.1", now)
+	if r.Allow("1.1.1.1", now) {
+		t.Fatal("after the burst of failures the IP must be blocked")
+	}
+	if !r.Allow("2.2.2.2", now) {
+		t.Fatal("other IPs are not affected")
+	}
+	if !r.Allow("1.1.1.1", now.Add(30*time.Second)) {
+		t.Fatal("one token refills after 30 s")
+	}
+
+	// Refund never goes above the burst.
+	r2 := NewIPRate(1.0/30, 2)
+	r2.Allow("3.3.3.3", now)
+	r2.Refund("3.3.3.3")
+	r2.Refund("3.3.3.3")
+	r2.Refund("3.3.3.3")
+	r2.Allow("3.3.3.3", now)
+	r2.Allow("3.3.3.3", now)
+	if r2.Allow("3.3.3.3", now) {
+		t.Fatal("refunds must be capped at the burst")
+	}
+
+	// Unknown IP and nil limiter: no panic.
+	r.Refund("9.9.9.9")
+	var disabled *IPRate
+	disabled.Refund("1.1.1.1")
+	if !disabled.Allow("1.1.1.1", now) {
+		t.Fatal("nil limiter allows everything")
+	}
+}

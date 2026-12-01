@@ -2,12 +2,14 @@
 package hub
 
 import (
+	"context"
 	"errors"
 	"log"
 	"sync"
 	"sync/atomic"
 
 	"velt/server/internal/models"
+	"velt/server/internal/roompass"
 )
 
 // Errors returned by Hub operations.
@@ -17,7 +19,18 @@ var (
 	ErrTargetNotFound = errors.New("target not found in room")
 	ErrReservedType   = errors.New("message type is reserved for the server")
 	ErrTooManyRooms   = errors.New("room limit reached")
+	// ErrWrongPassword covers every password mismatch: wrong password, missing
+	// password on a protected room, and a password sent to an open room. The
+	// cases are deliberately indistinguishable (protocol.md, code 4004).
+	ErrWrongPassword = errors.New("wrong room password")
+	// ErrBusy means the join could not be decided in time (hashing capacity
+	// exhausted, or the room kept changing). The client may retry later.
+	ErrBusy = errors.New("server busy")
 )
+
+// joinAttempts bounds how often Join re-reads a room that changed (emptied and
+// recreated) while a password was being checked outside the lock.
+const joinAttempts = 3
 
 // Client is one connected participant. The WebSocket handler owns the
 // connection and drains Send; the hub only enqueues into it.
@@ -52,8 +65,17 @@ func (c *Client) Dropped() uint64 { return c.dropped.Load() }
 // beyond the mutex.
 type Hub struct {
 	mu       sync.RWMutex
-	rooms    map[string]map[string]*Client // room -> userID -> client
-	maxRooms int                           // 0 = unlimited
+	rooms    map[string]*room // room name -> room
+	maxRooms int              // 0 = unlimited
+	hasher   *roompass.Hasher
+}
+
+// room is one call. pass is nil for an open room; otherwise it is the digest
+// set by whoever created the room. pass never changes during the room's life,
+// so its pointer identifies this incarnation of the room.
+type room struct {
+	clients map[string]*Client // userID -> client
+	pass    *roompass.Digest
 }
 
 // Option configures a Hub.
@@ -65,18 +87,43 @@ func WithMaxRooms(n int) Option {
 	return func(h *Hub) { h.maxRooms = n }
 }
 
+// WithPasswordHasher sets the hasher for room passwords. The default uses
+// roompass.DefaultIterations; tests pass a cheap one.
+func WithPasswordHasher(hasher *roompass.Hasher) Option {
+	return func(h *Hub) { h.hasher = hasher }
+}
+
 // New creates an empty hub.
 func New(opts ...Option) *Hub {
-	h := &Hub{rooms: make(map[string]map[string]*Client)}
+	h := &Hub{rooms: make(map[string]*room)}
 	for _, opt := range opts {
 		opt(h)
+	}
+	if h.hasher == nil {
+		h.hasher = roompass.NewHasher(0, 0)
 	}
 	return h
 }
 
-// Join registers the client, sends it the current room members and announces
-// it to the rest of the room. It fails with ErrRoomFull, ErrDuplicateUser or
-// ErrTooManyRooms without changing any state.
+// Join registers the client in an open room (no password). See JoinWithPassword.
+func (h *Hub) Join(c *Client) error {
+	return h.JoinWithPassword(context.Background(), c, "")
+}
+
+// JoinWithPassword registers the client, sends it the current room members and
+// announces it to the rest of the room. It fails with ErrWrongPassword,
+// ErrRoomFull, ErrDuplicateUser, ErrTooManyRooms or ErrBusy without changing
+// any state. ctx bounds the wait for a password-hashing slot.
+//
+// Password (protocol.md, "Senha da sala"): whoever creates the room sets it;
+// "" means an open room. Later joins must send exactly the same password, and
+// a password sent to an open room is refused too. The password is checked
+// before capacity, so a caller without it learns nothing about who is inside.
+//
+// Hashing is slow, so it runs outside the lock: Join reads the room's digest,
+// checks or derives outside the lock, then commits only if the room still has
+// that same digest. A digest that matched our password is also a valid digest
+// for recreating the room if it emptied in the meantime.
 //
 // State sync (protocol.md, "Connection Handshake & State Sync"): the new
 // client first receives one user-joined per existing member, then the others
@@ -85,7 +132,64 @@ func New(opts ...Option) *Hub {
 // is either fully before this one (included in the sync) or fully after it
 // (announced by its own broadcast). All sends are non-blocking, so holding the
 // lock here is cheap (at most MaxRoomUsers-1 small enqueues).
-func (h *Hub) Join(c *Client) error {
+func (h *Hub) JoinWithPassword(ctx context.Context, c *Client, password string) error {
+	for attempt := 0; attempt < joinAttempts; attempt++ {
+		pass, err := h.digestFor(ctx, c.Room, password)
+		if err != nil {
+			return err
+		}
+		err = h.commitJoin(c, pass)
+		if !errors.Is(err, errRoomChanged) {
+			return err
+		}
+	}
+	return ErrBusy
+}
+
+// errRoomChanged: the room was recreated with another password between the
+// check and the commit. Join reads it again.
+var errRoomChanged = errors.New("room changed during join")
+
+// digestFor returns the digest the room must have for this password to be
+// accepted: the room's own digest when it exists and matches, a new digest
+// when the room does not exist yet, or nil for an open room.
+func (h *Hub) digestFor(ctx context.Context, name, password string) (*roompass.Digest, error) {
+	h.mu.RLock()
+	r := h.rooms[name]
+	exists := r != nil
+	var current *roompass.Digest
+	if exists {
+		current = r.pass
+	}
+	h.mu.RUnlock()
+
+	switch {
+	case exists && current == nil:
+		if password != "" {
+			return nil, ErrWrongPassword
+		}
+		return nil, nil
+	case exists:
+		ok, err := h.hasher.Verify(ctx, current, password)
+		if err != nil {
+			return nil, ErrBusy
+		}
+		if !ok {
+			return nil, ErrWrongPassword
+		}
+		return current, nil
+	case password == "":
+		return nil, nil
+	default:
+		d, err := h.hasher.Hash(ctx, password)
+		if err != nil {
+			return nil, ErrBusy
+		}
+		return d, nil
+	}
+}
+
+func (h *Hub) commitJoin(c *Client, pass *roompass.Digest) error {
 	joined, err := models.NewUserJoined(c.Room, c.ID, c.Nickname)
 	if err != nil {
 		log.Printf("hub: build user-joined: %v", err)
@@ -101,23 +205,25 @@ func (h *Hub) Join(c *Client) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	room := h.rooms[c.Room]
-	if room == nil {
+	r := h.rooms[c.Room]
+	if r == nil {
 		if h.maxRooms > 0 && len(h.rooms) >= h.maxRooms {
 			return ErrTooManyRooms
 		}
-		room = make(map[string]*Client)
-		h.rooms[c.Room] = room
+		r = &room{clients: make(map[string]*Client), pass: pass}
+		h.rooms[c.Room] = r
+	} else if r.pass != pass {
+		return errRoomChanged
 	}
-	if _, exists := room[c.ID]; exists {
+	if _, exists := r.clients[c.ID]; exists {
 		return ErrDuplicateUser
 	}
-	if len(room) >= models.MaxRoomUsers {
+	if len(r.clients) >= models.MaxRoomUsers {
 		return ErrRoomFull
 	}
 
 	// Initial sync: one user-joined per existing member, only to the new client.
-	for id, peer := range room {
+	for id, peer := range r.clients {
 		msg, err := models.NewUserJoined(c.Room, id, peer.Nickname)
 		if err != nil {
 			log.Printf("hub: build sync user-joined for %s: %v", id, err)
@@ -131,10 +237,10 @@ func (h *Hub) Join(c *Client) error {
 		enqueue(c, data)
 	}
 
-	room[c.ID] = c
+	r.clients[c.ID] = c
 
 	if joinedData != nil {
-		for id, peer := range room {
+		for id, peer := range r.clients {
 			if id != c.ID {
 				enqueue(peer, joinedData)
 			}
@@ -147,14 +253,16 @@ func (h *Hub) Join(c *Client) error {
 // It is safe to call more than once.
 func (h *Hub) Leave(c *Client) {
 	h.mu.Lock()
-	room := h.rooms[c.Room]
+	r := h.rooms[c.Room]
 	// Compare pointers so a stale client never evicts a newer one with the same ID.
-	if room == nil || room[c.ID] != c {
+	if r == nil || r.clients[c.ID] != c {
 		h.mu.Unlock()
 		return
 	}
-	delete(room, c.ID)
-	if len(room) == 0 {
+	delete(r.clients, c.ID)
+	if len(r.clients) == 0 {
+		// The password goes with the room: the next person to arrive creates a
+		// new room and sets a new one.
 		delete(h.rooms, c.Room)
 	}
 	// Closed under the write lock: senders hold the read lock while sending,
@@ -198,24 +306,28 @@ func (h *Hub) Stats() (rooms, clients int) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	for _, r := range h.rooms {
-		clients += len(r)
+		clients += len(r.clients)
 	}
 	return len(h.rooms), clients
 }
 
-func (h *Hub) broadcast(room, exceptID string, msg *models.Message) {
+func (h *Hub) broadcast(roomName, exceptID string, msg *models.Message) {
 	data, err := msg.Bytes()
 	if err != nil {
 		log.Printf("hub: encode %s: %v", msg.Type, err)
 		return
 	}
-	h.broadcastRaw(room, exceptID, data)
+	h.broadcastRaw(roomName, exceptID, data)
 }
 
-func (h *Hub) broadcastRaw(room, exceptID string, data []byte) {
+func (h *Hub) broadcastRaw(roomName, exceptID string, data []byte) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	for id, peer := range h.rooms[room] {
+	r := h.rooms[roomName]
+	if r == nil {
+		return
+	}
+	for id, peer := range r.clients {
 		if id == exceptID {
 			continue
 		}
@@ -223,10 +335,14 @@ func (h *Hub) broadcastRaw(room, exceptID string, data []byte) {
 	}
 }
 
-func (h *Hub) sendTo(room, targetID string, data []byte) error {
+func (h *Hub) sendTo(roomName, targetID string, data []byte) error {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	peer, ok := h.rooms[room][targetID]
+	r := h.rooms[roomName]
+	if r == nil {
+		return ErrTargetNotFound
+	}
+	peer, ok := r.clients[targetID]
 	if !ok {
 		return ErrTargetNotFound
 	}

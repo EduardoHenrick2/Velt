@@ -49,6 +49,11 @@ func (b *Bucket) Allow(now time.Time) bool {
 	return true
 }
 
+// Refund gives back one token taken by Allow, never above the burst.
+func (b *Bucket) Refund() {
+	b.tokens = math.Min(b.burst, b.tokens+1)
+}
+
 // IPRate applies one token bucket per client IP. It is safe for concurrent use.
 type IPRate struct {
 	mu        sync.Mutex
@@ -90,6 +95,20 @@ func (r *IPRate) Allow(ip string, now time.Time) bool {
 		r.buckets[ip] = b
 	}
 	return b.Allow(now)
+}
+
+// Refund gives back a token that Allow took from ip. It makes "count only
+// failures" atomic: take a token before the attempt (so concurrent attempts
+// cannot all slip through), refund it when the attempt did not fail.
+func (r *IPRate) Refund(ip string) {
+	if r == nil || r.rate <= 0 {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if b := r.buckets[ip]; b != nil {
+		b.Refund()
+	}
 }
 
 // Conns counts open connections, in total and per client IP. It is safe for

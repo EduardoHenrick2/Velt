@@ -14,6 +14,9 @@ const (
 	// MaxIDLength bounds room, sender, target and nickname lengths.
 	MaxIDLength = 64
 
+	// MaxPasswordLength bounds the room password in bytes ("" = open room).
+	MaxPasswordLength = 64
+
 	// MaxPayloadSize bounds the raw payload in bytes (SDP offers are a few KB).
 	MaxPayloadSize = 64 * 1024
 
@@ -33,6 +36,16 @@ const (
 	CloseRoomFull        = 4001
 	CloseDuplicateUser   = 4002
 	CloseInvalidProtocol = 4003
+	CloseWrongPassword   = 4004
+)
+
+// Brute-force limit for room passwords: each client IP may get the password
+// wrong PasswordFailureBurst times, then once every PasswordFailureInterval.
+// Over the limit, joins that carry a password are refused with 1013 before
+// any check, so the answer reveals nothing about the password.
+const (
+	PasswordFailureBurst    = 5
+	PasswordFailureInterval = 30 * time.Second
 )
 
 // UserJoinedPayload is the payload of user-joined.

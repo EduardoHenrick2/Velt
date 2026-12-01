@@ -2,6 +2,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -32,6 +33,9 @@ type Limits struct {
 	JoinRate *limit.IPRate
 	// TrustProxy reads the client IP from X-Forwarded-For (only behind our proxy).
 	TrustProxy bool
+	// PasswordFailures counts wrong room passwords per client IP. Only failures
+	// spend tokens; with none left, joins carrying a password get 1013.
+	PasswordFailures *limit.IPRate
 
 	// Per-connection message rates (messages per second, burst). 0 = unlimited.
 	MessageRate  float64
@@ -93,20 +97,51 @@ func (s *WebSocket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return // Upgrade already replied with an HTTP error.
 	}
 
-	room, userID, nickname, ok := parseQuery(r)
+	room, userID, nickname, password, ok := parseQuery(r)
 	if !ok {
 		closeWith(conn, models.CloseInvalidProtocol, "invalid connection parameters")
 		return
 	}
 
+	// Brute-force limit. Every attempt with a password takes a token up front,
+	// so concurrent guesses from one IP cannot all slip through; the token is
+	// refunded unless the password turns out wrong. With no token left the join
+	// is refused before any check, so the answer says nothing about the
+	// password. 1013 is not fatal: a legitimate client retries with backoff and
+	// gets in once a token is back.
+	reserved := false
+	if password != "" {
+		if !s.limits.PasswordFailures.Allow(ip, time.Now()) {
+			log.Printf("password attempts blocked room=%q user=%q", room, userID)
+			closeWith(conn, websocket.CloseTryAgainLater, "server busy")
+			return
+		}
+		reserved = true
+	}
+
 	client := hub.NewClient(room, userID, nickname)
-	if err := s.hub.Join(client); err != nil {
+	// Own context: after the upgrade (hijack) r.Context() no longer follows the connection.
+	ctx, cancel := context.WithTimeout(context.Background(), passwordCheckTimeout)
+	err = s.hub.JoinWithPassword(ctx, client, password)
+	cancel()
+	wrongPassword := errors.Is(err, hub.ErrWrongPassword)
+	switch {
+	case reserved && !wrongPassword:
+		s.limits.PasswordFailures.Refund(ip) // success, or refused for another reason
+	case !reserved && wrongPassword:
+		s.limits.PasswordFailures.Allow(ip, time.Now()) // missing password on a protected room
+	}
+	if err != nil {
 		switch {
+		case wrongPassword:
+			// Never log the password, only that it did not match.
+			log.Printf("wrong room password room=%q user=%q", room, userID)
+			closeWith(conn, models.CloseWrongPassword, "wrong password")
 		case errors.Is(err, hub.ErrRoomFull):
 			closeWith(conn, models.CloseRoomFull, "room full")
 		case errors.Is(err, hub.ErrDuplicateUser):
 			closeWith(conn, models.CloseDuplicateUser, "duplicate user")
-		case errors.Is(err, hub.ErrTooManyRooms):
+		case errors.Is(err, hub.ErrTooManyRooms), errors.Is(err, hub.ErrBusy):
 			// Standard "try again later": the client is not told to give up.
 			closeWith(conn, websocket.CloseTryAgainLater, "server busy")
 		default:
@@ -114,7 +149,7 @@ func (s *WebSocket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	log.Printf("join room=%s user=%s", room, userID)
+	log.Printf("join room=%q user=%q protected=%t", room, userID, password != "")
 
 	writerDone := make(chan struct{})
 	go func() {
@@ -127,20 +162,30 @@ func (s *WebSocket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Leave closes client.Send, which ends writePump; wait so nothing leaks.
 	s.hub.Leave(client)
 	<-writerDone
-	log.Printf("leave room=%s user=%s dropped=%d", room, userID, client.Dropped())
+	log.Printf("leave room=%q user=%q dropped=%d", room, userID, client.Dropped())
 }
 
-func parseQuery(r *http.Request) (room, userID, nickname string, ok bool) {
+// passwordCheckTimeout bounds the wait for a password-hashing slot. Past it the
+// join gets 1013 and the client retries with backoff.
+const passwordCheckTimeout = 5 * time.Second
+
+// parseQuery reads the connection parameters. The password is optional ("" =
+// open room) and is used as is, without trimming: it must match exactly.
+func parseQuery(r *http.Request) (room, userID, nickname, password string, ok bool) {
 	q := r.URL.Query()
 	room = strings.TrimSpace(q.Get("room"))
 	userID = strings.TrimSpace(q.Get("userId"))
 	nickname = strings.TrimSpace(q.Get("nickname"))
 	for _, v := range []string{room, userID, nickname} {
 		if v == "" || len(v) > models.MaxIDLength {
-			return "", "", "", false
+			return "", "", "", "", false
 		}
 	}
-	return room, userID, nickname, true
+	password = q.Get("password")
+	if len(password) > models.MaxPasswordLength {
+		return "", "", "", "", false
+	}
+	return room, userID, nickname, password, true
 }
 
 func closeWith(conn *websocket.Conn, code int, reason string) {
@@ -178,7 +223,7 @@ func (s *WebSocket) readPump(conn *websocket.Conn, c *hub.Client) {
 		if err != nil {
 			if websocket.IsUnexpectedCloseError(err,
 				websocket.CloseNormalClosure, websocket.CloseGoingAway, websocket.CloseNoStatusReceived) {
-				log.Printf("read room=%s user=%s: %v", c.Room, c.ID, err)
+				log.Printf("read room=%q user=%q: %v", c.Room, c.ID, err)
 			}
 			return
 		}
@@ -200,7 +245,7 @@ func (s *WebSocket) readPump(conn *websocket.Conn, c *hub.Client) {
 
 		msg, err := models.ParseMessage(data)
 		if err != nil {
-			log.Printf("protocol error room=%s user=%s: %v", c.Room, c.ID, err)
+			log.Printf("protocol error room=%q user=%q: %v", c.Room, c.ID, err)
 			_ = conn.WriteControl(websocket.CloseMessage,
 				websocket.FormatCloseMessage(models.CloseInvalidProtocol, "invalid message"),
 				time.Now().Add(models.WriteWait))
@@ -214,10 +259,10 @@ func (s *WebSocket) readPump(conn *websocket.Conn, c *hub.Client) {
 
 		if err := s.hub.Route(c, msg); err != nil {
 			if errors.Is(err, hub.ErrTargetNotFound) || errors.Is(err, hub.ErrReservedType) {
-				log.Printf("route room=%s user=%s type=%s: %v", c.Room, c.ID, msg.Type, err)
+				log.Printf("route room=%q user=%q type=%s: %v", c.Room, c.ID, msg.Type, err)
 				continue
 			}
-			log.Printf("route error room=%s user=%s: %v", c.Room, c.ID, err)
+			log.Printf("route error room=%q user=%q: %v", c.Room, c.ID, err)
 		}
 	}
 }

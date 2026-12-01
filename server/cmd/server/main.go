@@ -18,6 +18,7 @@ import (
 	"velt/server/internal/handler"
 	"velt/server/internal/hub"
 	"velt/server/internal/limit"
+	"velt/server/internal/models"
 	"velt/server/internal/turn"
 )
 
@@ -58,9 +59,12 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.Handle("/ws", handler.NewWebSocket(h, cfg.AllowedOrigins, handler.WithLimits(handler.Limits{
-		Conns:        limit.NewConns(cfg.MaxConnections, cfg.MaxConnectionsPerIP),
-		JoinRate:     joinRate,
-		TrustProxy:   cfg.TrustProxy,
+		Conns:      limit.NewConns(cfg.MaxConnections, cfg.MaxConnectionsPerIP),
+		JoinRate:   joinRate,
+		TrustProxy: cfg.TrustProxy,
+		// Room passwords: 5 wrong guesses per IP, then one every 30 s.
+		PasswordFailures: limit.NewIPRate(
+			1/models.PasswordFailureInterval.Seconds(), models.PasswordFailureBurst),
 		MessageRate:  cfg.MessageRate,
 		MessageBurst: cfg.MessageBurst,
 		ChatRate:     cfg.ChatRate,
