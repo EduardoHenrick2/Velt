@@ -140,15 +140,24 @@ function rtcConfig(): RTCConfiguration {
  * de `track.contentHint`), então também marcamos a track como 'motion', o que
  * faz o Chrome/WebView2 reduzir resolução antes de reduzir framerate.
  *
+ * Perfil 'screen' (compartilhamento de tela): respeita o contentHint que a
+ * captura definiu (services/screenShare.ts). 'detail' (aba com texto) prioriza
+ * resolução; 'motion' (jogo, tela inteira) prioriza framerate, como a câmera.
+ *
  * @returns true se os parâmetros foram aplicados.
  */
-export async function enforceHighQualityStream(sender: RTCRtpSender): Promise<boolean> {
+export async function enforceHighQualityStream(
+  sender: RTCRtpSender,
+  profile: 'camera' | 'screen' = 'camera',
+): Promise<boolean> {
   const track = sender.track;
   if (track && track.kind !== 'video') return false;
 
   if (track && track.contentHint === '') {
     track.contentHint = 'motion';
   }
+  const degradationPreference: RTCDegradationPreference =
+    profile === 'screen' && track?.contentHint === 'detail' ? 'maintain-resolution' : QUALITY.degradationPreference;
 
   try {
     const params = sender.getParameters();
@@ -160,7 +169,7 @@ export async function enforceHighQualityStream(sender: RTCRtpSender): Promise<bo
       encoding.maxFramerate = QUALITY.maxFramerate;
       encoding.scaleResolutionDownBy = QUALITY.scaleResolutionDownBy;
     }
-    params.degradationPreference = QUALITY.degradationPreference;
+    params.degradationPreference = degradationPreference;
     await sender.setParameters(params);
     return true;
   } catch (error) {
