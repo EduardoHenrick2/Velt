@@ -15,7 +15,7 @@ Arquitetura Híbrida Descentralizada: Sinalização centralizada leve (Go) + Mí
 
 ## Regras Não-Negociáveis
 
-1. **Limite de sala:** Máximo 5-6 usuários (a topologia mesh N*(N-1) não escala além disso com qualidade).
+1. **Limite de sala:** hoje 6 usuários, em malha mesh N*(N-1). Acima de 6 o plano é um SFU (Cloudflare Realtime), descrito como proposta em `docs/protocol.md`; ainda não implementado.
 2. **Contrato central:** Todos os módulos DEVEM seguir o `docs/protocol.md` à risca.
 3. **Concorrência Go:** Sempre usar canais bufferizados e `sync.RWMutex`. Nunca bloquear o loop principal.
 4. **TypeScript:** Proibido usar `any`. Tipagem estrita em todos os hooks e componentes.
