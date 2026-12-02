@@ -19,6 +19,9 @@ var (
 	ErrTargetNotFound = errors.New("target not found in room")
 	ErrReservedType   = errors.New("message type is reserved for the server")
 	ErrTooManyRooms   = errors.New("room limit reached")
+	// ErrNotInRoom: a room switch from a client that is no longer registered
+	// (it left, or a newer connection of the same account replaced it).
+	ErrNotInRoom = errors.New("client is not in a room")
 	// ErrWrongPassword covers every password mismatch: wrong password, missing
 	// password on a protected room, and a password sent to an open room. The
 	// cases are deliberately indistinguishable (protocol.md, code 4004).
@@ -43,8 +46,19 @@ type Client struct {
 	// is dropped. The hub closes it when the client leaves.
 	Send chan []byte
 
-	dropped atomic.Uint64
+	// Replace makes a join with an id already in the room take that id over
+	// instead of failing with ErrDuplicateUser. Set for authenticated
+	// connections, whose id is the account id (protocol.md, "Autenticação").
+	Replace bool
+
+	dropped   atomic.Uint64
+	closeCode atomic.Int32 // WebSocket close code to send when Send closes (0 = normal)
 }
+
+// CloseCode returns the code the connection must close with once Send is
+// closed: 0 for a normal close, or the code the hub set when it replaced the
+// client (models.CloseSessionReplaced).
+func (c *Client) CloseCode() int { return int(c.closeCode.Load()) }
 
 // NewClient creates a client with a buffered send channel.
 func NewClient(room, id, nickname string) *Client {
@@ -215,16 +229,29 @@ func (h *Hub) commitJoin(c *Client, pass *roompass.Digest) error {
 	} else if r.pass != pass {
 		return errRoomChanged
 	}
-	if _, exists := r.clients[c.ID]; exists {
+	old, exists := r.clients[c.ID]
+	if exists && !c.Replace {
 		return ErrDuplicateUser
 	}
-	if len(r.clients) >= models.MaxRoomUsers {
+	// A replacement frees the old seat, so it never makes the room "full".
+	if !exists && len(r.clients) >= models.MaxRoomUsers {
 		return ErrRoomFull
 	}
+	if exists {
+		h.evictLocked(r, old)
+	}
+	admitLocked(r, c, c.Room, joinedData)
+	return nil
+}
 
-	// Initial sync: one user-joined per existing member, only to the new client.
+// admitLocked seats c in r: first the state sync (one user-joined per member
+// already there, only to c), then c's registration, then the announcement to
+// the others. roomName is the room's name, used in the sync messages.
+// joinedData is c's own encoded user-joined (nil if it could not be built).
+// The caller holds h.mu for writing.
+func admitLocked(r *room, c *Client, roomName string, joinedData []byte) {
 	for id, peer := range r.clients {
-		msg, err := models.NewUserJoined(c.Room, id, peer.Nickname)
+		msg, err := models.NewUserJoined(roomName, id, peer.Nickname)
 		if err != nil {
 			log.Printf("hub: build sync user-joined for %s: %v", id, err)
 			continue
@@ -246,7 +273,160 @@ func (h *Hub) commitJoin(c *Client, pass *roompass.Digest) error {
 			}
 		}
 	}
+}
+
+// SwitchRoom moves a connected client to another room without closing its
+// connection (protocol.md, "Troca de canal"). The destination is checked like
+// a new join (password, then duplicate id and capacity) and nothing changes if
+// it is refused: the client stays in its current room and the caller closes the
+// connection with the matching code, as for a refused join.
+//
+// On success, under one write lock: the old room receives channel_switch and
+// then user-left for c, c receives the completion notice (first, before the
+// sync) and the destination's state sync, and the destination's members
+// receive user-joined for c. Switching to the current room only sends the
+// completion notice.
+//
+// c.Room is rewritten here, under the write lock. Everywhere else it is read
+// under h.mu or by the single goroutine that calls Route and SwitchRoom (the
+// connection's read loop), so there is no race.
+func (h *Hub) SwitchRoom(ctx context.Context, c *Client, to, password string) error {
+	for attempt := 0; attempt < joinAttempts; attempt++ {
+		var pass *roompass.Digest
+		if to != c.Room {
+			var err error
+			if pass, err = h.digestFor(ctx, to, password); err != nil {
+				return err
+			}
+		}
+		err := h.commitSwitch(c, to, pass)
+		if !errors.Is(err, errRoomChanged) {
+			return err
+		}
+	}
+	return ErrBusy
+}
+
+func (h *Hub) commitSwitch(c *Client, to string, pass *roompass.Digest) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	from := c.Room
+	src := h.rooms[from]
+	if src == nil || src.clients[c.ID] != c {
+		return ErrNotInRoom // already left or replaced by a newer connection
+	}
+
+	done, err := models.NewChannelSwitchDone(to, c.ID, c.Nickname)
+	if err != nil {
+		return err
+	}
+	doneData, err := done.Bytes()
+	if err != nil {
+		return err
+	}
+	if to == from {
+		enqueue(c, doneData)
+		return nil
+	}
+
+	// Validate the destination before changing anything.
+	dst := h.rooms[to]
+	var old *Client
+	if dst == nil {
+		freed := 0
+		if len(src.clients) == 1 {
+			freed = 1 // our old room disappears when we leave it
+		}
+		if h.maxRooms > 0 && len(h.rooms)-freed >= h.maxRooms {
+			return ErrTooManyRooms
+		}
+	} else {
+		if dst.pass != pass {
+			return errRoomChanged
+		}
+		var exists bool
+		old, exists = dst.clients[c.ID]
+		if exists && !c.Replace {
+			return ErrDuplicateUser
+		}
+		if !exists && len(dst.clients) >= models.MaxRoomUsers {
+			return ErrRoomFull
+		}
+	}
+
+	// Leave the old room: channel_switch, then the usual user-left.
+	delete(src.clients, c.ID)
+	if len(src.clients) == 0 {
+		delete(h.rooms, from)
+	} else {
+		var notice, left []byte
+		if m, err := models.NewChannelSwitchLeft(from, c.ID, c.Nickname); err != nil {
+			log.Printf("hub: build channel_switch: %v", err)
+		} else if notice, err = m.Bytes(); err != nil {
+			log.Printf("hub: encode channel_switch: %v", err)
+			notice = nil
+		}
+		if m, err := models.NewUserLeft(from, c.ID); err != nil {
+			log.Printf("hub: build user-left: %v", err)
+		} else if left, err = m.Bytes(); err != nil {
+			log.Printf("hub: encode user-left: %v", err)
+			left = nil
+		}
+		for _, peer := range src.clients {
+			if notice != nil {
+				enqueue(peer, notice)
+			}
+			if left != nil {
+				enqueue(peer, left)
+			}
+		}
+	}
+
+	// Join the new room.
+	if dst == nil {
+		dst = &room{clients: make(map[string]*Client), pass: pass}
+		h.rooms[to] = dst
+	}
+	if old != nil {
+		h.evictLocked(dst, old)
+	}
+	c.Room = to
+	enqueue(c, doneData) // first thing the client reads from the new room
+
+	var joinedData []byte
+	if joined, err := models.NewUserJoined(to, c.ID, c.Nickname); err != nil {
+		log.Printf("hub: build user-joined: %v", err)
+	} else if joinedData, err = joined.Bytes(); err != nil {
+		log.Printf("hub: encode user-joined: %v", err)
+		joinedData = nil
+	}
+	admitLocked(dst, c, to, joinedData)
 	return nil
+}
+
+// evictLocked removes old from the room because a newer connection of the same
+// account is taking its id: it tells old's connection to close with
+// CloseSessionReplaced and tells the others that the id left, so they drop the
+// peer connection they had with it. The joiner is announced right after, as a
+// fresh user-joined. The caller holds h.mu for writing.
+func (h *Hub) evictLocked(r *room, old *Client) {
+	delete(r.clients, old.ID)
+	old.closeCode.Store(models.CloseSessionReplaced)
+	close(old.Send)
+	left, err := models.NewUserLeft(old.Room, old.ID)
+	if err != nil {
+		log.Printf("hub: build user-left: %v", err)
+		return
+	}
+	data, err := left.Bytes()
+	if err != nil {
+		log.Printf("hub: encode user-left: %v", err)
+		return
+	}
+	for _, peer := range r.clients {
+		enqueue(peer, data)
+	}
 }
 
 // Leave removes the client, closes its Send channel and announces the exit.
@@ -283,7 +463,8 @@ func (h *Hub) Leave(c *Client) {
 // If msg.Target is set the message goes only to that user; otherwise it is
 // broadcast to everyone in the room except the sender.
 func (h *Hub) Route(c *Client, msg *models.Message) error {
-	if msg.Type == models.TypeUserJoined || msg.Type == models.TypeUserLeft {
+	// channel_switch is a request handled by SwitchRoom, never relayed.
+	if msg.Type == models.TypeUserJoined || msg.Type == models.TypeUserLeft || msg.Type == models.TypeChannelSwitch {
 		return ErrReservedType
 	}
 	msg.Room = c.Room

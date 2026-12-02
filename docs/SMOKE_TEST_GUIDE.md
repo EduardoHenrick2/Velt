@@ -112,7 +112,7 @@ Observação: com a câmera desligada o bitrate cai a quase zero e o indicador p
 Variante opcional, queda de rede sem fechamento limpo (finalize o processo do navegador de B com `taskkill /IM chrome.exe /F`, ciente de que fecha todas as janelas do Chrome):
 
 - [ ] A mostra o estado do peer indo para `disconnected` e depois `failed` (de 5 a 30 s).
-- [ ] O servidor só detecta a conexão morta pelo ping/pong em até 60 s (`PongWait`). O `Peer left` pode demorar esse tempo.
+- [ ] O servidor só detecta a conexão morta pelo ping/pong em até 25 s (`PongWait`). O `Peer left` pode demorar esse tempo.
 
 ### Cenário 5 (opcional): Reconexão do servidor
 

@@ -215,7 +215,7 @@ export function ControlsBar({
       <div
         role="toolbar"
         aria-label="Controles da chamada"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-velt-border bg-velt-bg-secondary/90 backdrop-blur"
+        className="absolute inset-x-0 bottom-0 z-40 border-t border-velt-border bg-velt-bg-secondary/90 backdrop-blur"
       >
         <div className="mx-auto grid h-16 max-w-5xl grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 sm:h-20 sm:px-4">
           <span className={cn('flex min-w-0 items-center gap-2 text-sm', status.text)} role="status">

@@ -47,6 +47,30 @@ type Config struct {
 	TURNTTL                time.Duration
 	CloudflareTURNKeyID    string
 	CloudflareTURNAPIToken string
+
+	// DatabaseURL is the PostgreSQL connection string. Empty disables accounts,
+	// servers and the REST API: the process then only does signaling.
+	DatabaseURL string
+	// JWTSecret signs the account tokens (HS256). Required with DatabaseURL.
+	JWTSecret string
+	// JWTTTL is how long an issued token stays valid.
+	JWTTTL time.Duration
+	// AuthRate and AuthBurst limit /api/auth/* requests per client IP (bcrypt is
+	// deliberately slow, so this is also a CPU guard). 0 = unlimited.
+	AuthRate  float64
+	AuthBurst int
+
+	// AppURL is the public web address of the app, used to build invite links
+	// (AppURL + "/invite/" + code). No trailing slash.
+	AppURL string
+	// InviteRate and InviteBurst limit invite creation per account. 0 = unlimited.
+	InviteRate  float64
+	InviteBurst int
+
+	// ChannelMessageRate and ChannelMessageBurst limit messages posted to text
+	// channels per account (REST). 0 = unlimited.
+	ChannelMessageRate  float64
+	ChannelMessageBurst int
 }
 
 // Defaults sized for a mesh of at most 6 people per room. One join produces
@@ -63,6 +87,15 @@ const (
 	defaultJoinRate            = 2
 	defaultJoinBurst           = 30
 	defaultTURNTTL             = 12 * time.Hour
+	defaultJWTTTL              = 7 * 24 * time.Hour
+	defaultAuthRate            = 0.5 // one login/register every 2 s per IP, after the burst
+	defaultAuthBurst           = 10
+	defaultAppURL              = "http://localhost:5173"
+	defaultInviteRate          = 0.1 // one invite every 10 s per account, after the burst
+	defaultInviteBurst         = 10
+	defaultChannelMessageRate  = 2 // messages per second per account, after the burst
+	defaultChannelMessageBurst = 10
+	minJWTSecretLength         = 32
 	defaultSTUN                = "stun:stun.l.google.com:19302"
 )
 
@@ -92,6 +125,16 @@ func Load(getenv func(string) string) (Config, error) {
 		TURNTTL:                p.duration("TURN_TTL", defaultTURNTTL),
 		CloudflareTURNKeyID:    strings.TrimSpace(getenv("CLOUDFLARE_TURN_KEY_ID")),
 		CloudflareTURNAPIToken: strings.TrimSpace(getenv("CLOUDFLARE_TURN_API_TOKEN")),
+		DatabaseURL:            strings.TrimSpace(getenv("DATABASE_URL")),
+		JWTSecret:              strings.TrimSpace(getenv("JWT_SECRET")),
+		JWTTTL:                 p.duration("JWT_TTL", defaultJWTTTL),
+		AuthRate:               p.number("AUTH_RATE", defaultAuthRate),
+		AuthBurst:              p.integer("AUTH_BURST", defaultAuthBurst),
+		AppURL:                 strings.TrimRight(p.str("APP_URL", defaultAppURL), "/"),
+		InviteRate:             p.number("INVITE_RATE", defaultInviteRate),
+		InviteBurst:            p.integer("INVITE_BURST", defaultInviteBurst),
+		ChannelMessageRate:     p.number("CHANNEL_MESSAGE_RATE", defaultChannelMessageRate),
+		ChannelMessageBurst:    p.integer("CHANNEL_MESSAGE_BURST", defaultChannelMessageBurst),
 	}
 
 	for _, origin := range cfg.AllowedOrigins {
@@ -117,7 +160,38 @@ func Load(getenv func(string) string) (Config, error) {
 	if (cfg.CloudflareTURNKeyID == "") != (cfg.CloudflareTURNAPIToken == "") {
 		p.fail("CLOUDFLARE_TURN_KEY_ID and CLOUDFLARE_TURN_API_TOKEN must both be set")
 	}
+	if cfg.DatabaseURL != "" {
+		if err := checkDatabaseURL(cfg.DatabaseURL); err != nil {
+			p.fail("DATABASE_URL: %v", err)
+		}
+	}
+	if err := checkOrigin(cfg.AppURL); err != nil {
+		p.fail("APP_URL: %v", err)
+	}
+	if cfg.Production && cfg.AccountsEnabled() && p.getenv("APP_URL") == "" {
+		p.fail("APP_URL is required when VELT_ENV=production with accounts (invite links would point to localhost)")
+	}
+	// Accounts need both: the database holds them, the secret signs their tokens.
+	if (cfg.DatabaseURL == "") != (cfg.JWTSecret == "") {
+		p.fail("DATABASE_URL and JWT_SECRET must both be set (accounts) or both be empty (signaling only)")
+	}
+	if cfg.JWTSecret != "" && len(cfg.JWTSecret) < minJWTSecretLength {
+		p.fail("JWT_SECRET must have at least %d characters (generate with: openssl rand -hex 32)", minJWTSecretLength)
+	}
 	return cfg, errors.Join(p.errs...)
+}
+
+// AccountsEnabled reports whether the REST API and authenticated WebSockets run.
+func (c Config) AccountsEnabled() bool { return c.DatabaseURL != "" && c.JWTSecret != "" }
+
+// checkDatabaseURL accepts a postgres:// or postgresql:// URL with a host.
+// The value is never echoed back: it carries the database password.
+func checkDatabaseURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.Host == "" {
+		return errors.New("want a URL like postgres://user:password@host:5432/dbname")
+	}
+	return nil
 }
 
 // Warnings lists settings that are allowed but risky, for logging at startup.

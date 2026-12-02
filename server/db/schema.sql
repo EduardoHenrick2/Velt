@@ -1,0 +1,84 @@
+-- server/db/schema.sql
+--
+-- Schema inicial do Velt (Fase 1). O servidor Go aplica este arquivo ao iniciar
+-- (internal/database.Migrate), dentro de uma transação e sob um advisory lock,
+-- então ele DEVE continuar idempotente: só CREATE ... IF NOT EXISTS.
+-- Mudanças futuras em tabelas existentes entram como ALTER ... IF NOT EXISTS
+-- no fim deste arquivo, ou numa ferramenta de migração versionada (Fase 2).
+--
+-- Requer PostgreSQL 13+ (gen_random_uuid() é nativo).
+
+CREATE TABLE IF NOT EXISTS users (
+    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    username      VARCHAR(32)  NOT NULL UNIQUE,
+    email         VARCHAR(254) NOT NULL UNIQUE,
+    password_hash TEXT         NOT NULL,
+    avatar_url    TEXT,
+    created_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
+-- Nome de usuário único sem distinguir maiúsculas ("Ana" e "ana" são a mesma conta).
+CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_key ON users (lower(username));
+
+CREATE TABLE IF NOT EXISTS servers (
+    id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name       VARCHAR(64) NOT NULL,
+    owner_id   UUID        NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    icon_url   TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS servers_owner_id_idx ON servers (owner_id);
+
+CREATE TABLE IF NOT EXISTS server_members (
+    server_id UUID        NOT NULL REFERENCES servers (id) ON DELETE CASCADE,
+    user_id   UUID        NOT NULL REFERENCES users (id)   ON DELETE CASCADE,
+    role      VARCHAR(16) NOT NULL DEFAULT 'member' CHECK (role IN ('owner', 'admin', 'member')),
+    joined_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (server_id, user_id)
+);
+
+-- "Quais servidores desta conta?" (a chave primária cobre o caminho inverso).
+CREATE INDEX IF NOT EXISTS server_members_user_id_idx ON server_members (user_id);
+
+CREATE TABLE IF NOT EXISTS channels (
+    id        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    server_id UUID        NOT NULL REFERENCES servers (id) ON DELETE CASCADE,
+    name      VARCHAR(64) NOT NULL,
+    type      VARCHAR(8)  NOT NULL CHECK (type IN ('text', 'voice')),
+    position  INTEGER     NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS channels_server_id_position_idx ON channels (server_id, position);
+
+-- Histórico de chat. Só a estrutura entra na Fase 1; o envio em tempo real é da Fase 2.
+CREATE TABLE IF NOT EXISTS messages (
+    id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    channel_id UUID        NOT NULL REFERENCES channels (id) ON DELETE CASCADE,
+    user_id    UUID        NOT NULL REFERENCES users (id)    ON DELETE CASCADE,
+    content    TEXT        NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Paginação do histórico de um canal: mensagens mais recentes primeiro.
+CREATE INDEX IF NOT EXISTS messages_channel_id_created_at_idx ON messages (channel_id, created_at DESC);
+
+-- Convites para entrar num servidor. O código é o que vai no link /invite/{code}.
+-- expires_at é sempre preenchido (convite sem validade não existe); max_uses NULL = uso ilimitado.
+-- Revogar apaga a linha.
+CREATE TABLE IF NOT EXISTS invites (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    server_id   UUID        NOT NULL REFERENCES servers (id) ON DELETE CASCADE,
+    code        VARCHAR(16) NOT NULL UNIQUE,
+    created_by  UUID        NOT NULL REFERENCES users (id)   ON DELETE CASCADE,
+    expires_at  TIMESTAMPTZ NOT NULL,
+    max_uses    INTEGER CHECK (max_uses IS NULL OR max_uses > 0),
+    uses_count  INTEGER     NOT NULL DEFAULT 0 CHECK (uses_count >= 0),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS invites_server_id_idx ON invites (server_id);
+
+-- Paginação por cursor do chat (created_at, id): o desempate por id mantém a ordem total
+-- quando duas mensagens têm o mesmo created_at. Cobre o ORDER BY e a comparação de linha.
+CREATE INDEX IF NOT EXISTS messages_channel_created_id_idx ON messages (channel_id, created_at DESC, id DESC);

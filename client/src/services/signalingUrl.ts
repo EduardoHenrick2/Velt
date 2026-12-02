@@ -35,18 +35,22 @@ export function buildSignalingUrl(
   userId: string,
   nickname: string,
   password = '',
+  token = '',
 ): string {
   const url = new URL('/ws', baseUrl);
   url.searchParams.set('room', room);
   url.searchParams.set('userId', userId);
   url.searchParams.set('nickname', nickname);
   if (password !== '') url.searchParams.set('password', password);
+  // Com token, o servidor usa a identidade da conta e ignora userId e nickname.
+  if (token !== '') url.searchParams.set('token', token);
   return url.toString();
 }
 
-/** A mesma URL sem o valor da senha, para logs. */
+/** A mesma URL sem os valores da senha e do token, para logs. */
 export function redactSignalingUrl(rawUrl: string): string {
   const url = new URL(rawUrl);
   if (url.searchParams.has('password')) url.searchParams.set('password', '***');
+  if (url.searchParams.has('token')) url.searchParams.set('token', '***');
   return url.toString();
 }

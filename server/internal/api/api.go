@@ -1,0 +1,194 @@
+// server/internal/api/api.go
+//
+// Package api serves the REST endpoints under /api (accounts, servers,
+// channels). Contract: .kiro/specs/protocol.md ("HTTP: API REST").
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+
+	"velt/server/internal/auth"
+	"velt/server/internal/chat"
+	"velt/server/internal/handler"
+	"velt/server/internal/limit"
+	"velt/server/internal/presence"
+)
+
+// maxBodyBytes bounds every JSON request body.
+const maxBodyBytes = 8 << 10
+
+// API wires the REST handlers to the database and the token issuer.
+type API struct {
+	db          *gorm.DB
+	tokens      *auth.Tokens
+	origins     handler.OriginPolicy
+	authRate    *limit.IPRate
+	inviteRate  *limit.IPRate // keyed by account id, not by IP
+	presence    *presence.Hub
+	messages    *chat.Store
+	chat        *chat.Hub
+	messageRate *limit.IPRate // keyed by account id, not by IP
+	appURL      string
+	trustProxy  bool
+}
+
+// Options configures New.
+type Options struct {
+	DB     *gorm.DB
+	Tokens *auth.Tokens
+	// AllowedOrigins are the exact Origin values allowed to call the API
+	// (same list as /ws). Empty accepts any origin (development only).
+	AllowedOrigins []string
+	// AuthRate limits /api/auth/* per client IP. nil = unlimited.
+	AuthRate *limit.IPRate
+	// InviteRate limits invite creation per account. nil = unlimited.
+	InviteRate *limit.IPRate
+	// Presence knows who is online (member list) and is told about new members.
+	Presence *presence.Hub
+	// Chat fans new messages out to the clients connected on /ws/chat. nil =
+	// messages are saved but nobody is notified live.
+	Chat *chat.Hub
+	// MessageRate limits message posting per account (keyed by account id). nil = unlimited.
+	MessageRate *limit.IPRate
+	// AppURL is the public web address used in invite links, without trailing slash.
+	AppURL     string
+	TrustProxy bool
+}
+
+// New returns the handler for everything under /api/.
+func New(o Options) http.Handler {
+	a := &API{
+		db:          o.DB,
+		tokens:      o.Tokens,
+		origins:     handler.NewOriginPolicy(o.AllowedOrigins),
+		authRate:    o.AuthRate,
+		inviteRate:  o.InviteRate,
+		presence:    o.Presence,
+		messages:    chat.NewStore(o.DB),
+		chat:        o.Chat,
+		messageRate: o.MessageRate,
+		appURL:      strings.TrimRight(o.AppURL, "/"),
+		trustProxy:  o.TrustProxy,
+	}
+	if a.presence == nil {
+		a.presence = presence.New() // nobody online; keeps handlers free of nil checks
+	}
+	protected := a.tokens.Middleware
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/auth/register", a.limited(a.register))
+	mux.HandleFunc("POST /api/auth/login", a.limited(a.login))
+	mux.Handle("GET /api/me", protected(http.HandlerFunc(a.me)))
+	mux.Handle("GET /api/servers", protected(http.HandlerFunc(a.listServers)))
+	mux.Handle("POST /api/servers", protected(http.HandlerFunc(a.createServer)))
+	mux.Handle("GET /api/servers/{id}/channels", protected(http.HandlerFunc(a.listChannels)))
+	mux.Handle("GET /api/servers/{id}/members", protected(http.HandlerFunc(a.listMembers)))
+	mux.Handle("POST /api/servers/{id}/invite", protected(http.HandlerFunc(a.createInvite)))
+	mux.Handle("GET /api/servers/{id}/invites", protected(http.HandlerFunc(a.listInvites)))
+	mux.HandleFunc("GET /api/invites/{code}", a.limited(a.previewInvite))
+	mux.Handle("POST /api/invites/{code}/accept", protected(a.limited(a.acceptInvite)))
+	mux.Handle("DELETE /api/invites/{code}", protected(http.HandlerFunc(a.revokeInvite)))
+	mux.Handle("POST /api/channels/{id}/messages", protected(http.HandlerFunc(a.postMessage)))
+	mux.Handle("GET /api/channels/{id}/messages", protected(http.HandlerFunc(a.listMessages)))
+	return a.cors(mux)
+}
+
+// cors enforces ALLOWED_ORIGINS and answers preflights. Requests without an
+// Origin header (curl, native clients) pass: the token is their authorization.
+func (a *API) cors(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if origin := r.Header.Get("Origin"); origin != "" {
+			if !a.origins.Allows(origin) {
+				writeError(w, http.StatusForbidden, "origem não permitida")
+				return
+			}
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Add("Vary", "Origin")
+		}
+		if r.Method == http.MethodOptions {
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+			w.Header().Set("Access-Control-Max-Age", "600")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// limited applies the per-IP budget of the auth endpoints.
+func (a *API) limited(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !a.authRate.Allow(limit.ClientIP(r, a.trustProxy), time.Now()) {
+			writeError(w, http.StatusTooManyRequests, "muitas tentativas, aguarde um pouco")
+			return
+		}
+		next(w, r)
+	}
+}
+
+// decodeJSON reads a bounded JSON body into dst. On failure it has already
+// answered the client and returns false.
+func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	dec := json.NewDecoder(r.Body)
+	if err := dec.Decode(dst); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeError(w, http.StatusRequestEntityTooLarge, "corpo grande demais")
+			return false
+		}
+		writeError(w, http.StatusBadRequest, "JSON inválido")
+		return false
+	}
+	return true
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(body); err != nil {
+		log.Printf("api: encode response: %v", err)
+	}
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
+}
+
+// serverError logs the real cause and answers with a generic message, so
+// database details never reach the client.
+func serverError(w http.ResponseWriter, what string, err error) {
+	log.Printf("api: %s: %v", what, err)
+	writeError(w, http.StatusInternalServerError, "erro interno")
+}
+
+// isUUID reports whether s looks like a canonical UUID. Checking before the
+// query turns garbage ids into a 404 instead of a PostgreSQL syntax error.
+func isUUID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch i {
+		case 8, 13, 18, 23:
+			if c != '-' {
+				return false
+			}
+		default:
+			if !strings.ContainsRune("0123456789abcdefABCDEF", rune(c)) {
+				return false
+			}
+		}
+	}
+	return true
+}

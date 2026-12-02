@@ -466,3 +466,73 @@ test('snapshot é imutável e só muda quando algo muda (useSyncExternalStore)',
   s.handleChat('x', 'y');
   assert.equal(calls, before);
 });
+
+// ---------------------------------------------------------------------------
+// Troca de canal na mesma conexão (channel_switch)
+// ---------------------------------------------------------------------------
+
+test('trocar de sala zera o chat como uma entrada nova, sem "Conexão restabelecida"', () => {
+  const clock = new FakeClock();
+  const sent: string[] = [];
+  const session = new ChatSession({
+    clock,
+    transport: {
+      send: (payload) => {
+        sent.push(payload.message);
+        return true;
+      },
+    },
+  });
+  session.handleOpen();
+  session.handleUserJoined('u2', 'Bia');
+  clock.advance(CHAT_SYNC_WINDOW_MS + 1);
+  assert.equal(session.send('oi sala velha').ok, true);
+  session.handleChat('u2', 'resposta');
+  assert.ok(session.getSnapshot().entries.length >= 2);
+  assert.equal(session.getSnapshot().unread, 1);
+
+  session.handleRoomSwitch();
+
+  const after = session.getSnapshot();
+  assert.equal(after.connected, true);
+  assert.equal(after.unread, 0);
+  assert.equal(after.entries.length, 0, 'o histórico da sala antiga não vai para a nova');
+
+  // A sala nova anuncia quem está nela pelo sync; depois da janela vira a mensagem de entrada.
+  session.handleUserJoined('u3', 'Caio');
+  clock.advance(CHAT_SYNC_WINDOW_MS + 1);
+  const texts = session
+    .getSnapshot()
+    .entries.filter((e) => e.kind === 'system')
+    .map((e) => e.text);
+  assert.deepEqual(texts, ['Você entrou na sala. Também aqui: Caio.']);
+  assert.equal(texts.some((t) => t.includes('restabelecida')), false);
+
+  // Quem saiu da sala antiga não deixa rastro na nova, e mensagens novas seguem normais.
+  session.handleUserLeft('u2');
+  assert.equal(session.getSnapshot().entries.filter((e) => e.kind === 'system').length, 1);
+  assert.equal(session.send('oi sala nova').ok, true);
+  assert.deepEqual(sent, ['oi sala velha', 'oi sala nova']);
+});
+
+test('trocar de sala descarta mensagens que esperavam na fila de envio', () => {
+  const clock = new FakeClock();
+  const sent: string[] = [];
+  const session = new ChatSession({
+    clock,
+    transport: {
+      send: (payload) => {
+        sent.push(payload.message);
+        return true;
+      },
+    },
+  });
+  session.handleOpen();
+  session.handleConnectionLost();
+  assert.equal(session.send('para a sala antiga').ok, true); // fica na fila: offline
+
+  session.handleRoomSwitch();
+  clock.advance(5_000);
+
+  assert.deepEqual(sent, [], 'a fila da sala antiga não pode vazar para a sala nova');
+});

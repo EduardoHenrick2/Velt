@@ -53,6 +53,12 @@ export interface PreCallLobbyProps {
   onDeviceChange: (kind: LobbyDeviceKind, deviceId: string | null) => void;
   /** Abre o teste de microfone e som. Ausente: o botão não aparece. */
   onOpenAudioTest?: () => void;
+  /**
+   * Entrada num canal de voz de um servidor. A sala é o canal e o apelido é o
+   * nome da conta, então os dois campos ficam só para leitura, e a senha da sala
+   * não existe (o acesso é por ser membro do servidor).
+   */
+  channel?: { serverName: string; channelName: string };
 }
 
 const MAX_FIELD_LENGTH = 64; // protocol.md, Connection Handshake
@@ -277,6 +283,7 @@ export function PreCallLobby({
   devices,
   onDeviceChange,
   onOpenAudioTest,
+  channel,
 }: PreCallLobbyProps) {
   const roomId = useId();
   const nicknameId = useId();
@@ -309,7 +316,7 @@ export function PreCallLobby({
   else if (issues.videoinput && issues.videoinput.reason !== 'fallback') previewText = camStatus.text;
 
   return (
-    <main className="flex min-h-dvh items-start justify-center bg-velt-bg-primary p-3 sm:items-center sm:p-6">
+    <main className="flex min-h-full items-start justify-center bg-velt-bg-primary p-3 sm:items-center sm:p-6">
       <motion.form
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
@@ -460,11 +467,12 @@ export function PreCallLobby({
             <input
               id={roomId}
               className={inputClass}
-              value={room}
+              value={channel ? `${channel.serverName} / ${channel.channelName}` : room}
               maxLength={MAX_FIELD_LENGTH}
               autoComplete="off"
               spellCheck={false}
               required
+              readOnly={channel !== undefined}
               onChange={(e) => onRoomChange(e.target.value)}
             />
           </div>
@@ -480,10 +488,12 @@ export function PreCallLobby({
               maxLength={MAX_FIELD_LENGTH}
               placeholder="Como os outros vão te ver"
               autoComplete="nickname"
+              readOnly={channel !== undefined}
               onChange={(e) => onNicknameChange(e.target.value)}
             />
           </div>
 
+          {channel === undefined && (
           <div className="flex flex-col gap-2">
             <label htmlFor={passwordId} className="text-sm text-velt-text-secondary">
               Senha da sala <span className="text-velt-text-muted">(opcional)</span>
@@ -517,6 +527,7 @@ export function PreCallLobby({
               Quem cria a sala define a senha. Para entrar numa sala sem senha, deixe em branco.
             </p>
           </div>
+          )}
 
           {error && (
             <p

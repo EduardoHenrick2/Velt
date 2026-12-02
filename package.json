@@ -1,0 +1,14 @@
+{
+  "name": "velt",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "local:dev": "node scripts/local-dev.mjs",
+    "test:race": "node scripts/test-race.mjs",
+    "test:e2e": "node scripts/run-e2e.mjs",
+    "build:prod": "npm --prefix client run build:prod"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2"
+  }
+}

@@ -75,12 +75,44 @@ Usado para notificar todos os participantes. O campo `target` é **ignorado** (o
 - **Payload:** `{ "message": "string", "timestamp": number }`
 - **Roteamento:** Broadcast para todos (exceto o `sender`).
 
+### 4. Troca de canal (`channel_switch`)
+
+Mover a MESMA conexão WebSocket de uma sala para outra, sem fechar o socket nem refazer o handshake. A identidade (`userId`, `nickname`) não muda. O mesmo tipo tem três usos, distinguidos por quem envia e pelo destinatário.
+
+#### Pedido (cliente para servidor)
+
+- **Payload:** `{ "to": "string", "password": "string (opcional)" }`
+- `to`: id da sala de destino, 1 a 64 caracteres (as mesmas regras do parâmetro `room`). `password`: 0 a 64 bytes, com a mesma semântica de "Senha da sala".
+- O servidor valida o destino como valida uma entrada nova (senha, depois `userId` repetido e sala cheia) e só então muda a conexão de sala, de forma atômica: sai da sala atual e entra na nova na mesma seção crítica.
+- `to` igual à sala atual não muda nada, mas ainda recebe o aviso de conclusão.
+- Pedido com payload inválido (sem `to`, `to` ou `password` grandes demais) fecha a conexão com 4003, como um `chat` inválido.
+- Limite: 2 trocas por segundo por conexão, rajada de 4. Acima disso o servidor fecha com 1013 (não fatal).
+- Se a troca for recusada, o servidor fecha a conexão com o mesmo código de uma entrada recusada (4001, 4002, 4004, 1013). Não existe mensagem de erro em JSON. A conexão nunca fica "sem sala".
+
+#### Aviso de conclusão (servidor para quem trocou)
+
+- **Mensagem:** `type: "channel_switch"`, `room` = sala nova, `sender` = o próprio `userId`, payload `{ "userId": "string", "nickname": "string", "to": "string" }`.
+- É a primeira mensagem da sala nova para esse cliente, antes do sync de `user-joined`. Vale também quando a sala nova está vazia, caso em que o sync não traz nada.
+- Toda mensagem com `room` diferente da sala atual do cliente é de uma sala antiga (já estava na fila) e DEVE ser descartada. O cliente passa a considerar a sala nova assim que envia o pedido.
+
+#### Aviso aos que ficaram (servidor para a sala antiga)
+
+- **Mensagem:** `type: "channel_switch"`, `room` = sala antiga, `sender` = quem saiu, payload `{ "userId": "string", "nickname": "string" }`. O payload NÃO leva o destino: o id da sala nova só é conhecido por quem trocou.
+- Chega imediatamente antes do `user-left` do mesmo usuário (que continua sendo enviado). Serve para a interface distinguir "foi para outro canal" de uma queda, e para encerrar a conexão P2P com ele sem esperar.
+- Roteamento: broadcast para todos da sala antiga (exceto o `sender`).
+
+#### Compatibilidade
+
+- Servidor sem suporte a `channel_switch` fecha a conexão com 4003 ao receber o pedido (tipo desconhecido). O cliente trata 4003 logo após um pedido como "sem suporte" e reconecta normalmente na sala nova, sem avisar o usuário.
+- Clientes antigos ignoram o tipo `channel_switch` recebido.
+- Os clientes não enviam `user-joined`/`user-left`, e o servidor também não aceita `channel_switch` de ninguém como aviso: só o pedido acima é lido.
+
 ## Connection Handshake
 
 A conexão é um WebSocket em `/ws`. A identidade do cliente é definida na URL, não em mensagens:
 
 ```
-ws://HOST:PORT/ws?room=<room>&userId=<userId>&nickname=<nickname>[&password=<password>]
+ws://HOST:PORT/ws?room=<room>&userId=<userId>&nickname=<nickname>[&password=<password>][&token=<jwt>]
 ```
 
 | Parâmetro  | Obrigatório | Regra                                                   |
@@ -89,6 +121,22 @@ ws://HOST:PORT/ws?room=<room>&userId=<userId>&nickname=<nickname>[&password=<pas
 | `userId`   | sim         | 1 a 64 caracteres, único dentro da sala                 |
 | `nickname` | sim         | 1 a 64 caracteres, exibido aos outros no `user-joined`  |
 | `password` | não         | 0 a 64 bytes (UTF-8). Vazio ou ausente = sala aberta. Usada como veio, sem remover espaços |
+
+| `token`    | não*        | JWT da conta (ver "Autenticação"). Também aceito no header `Authorization: Bearer <jwt>` |
+
+\* Obrigatório quando o servidor roda com `JWT_SECRET`; sem ele (modo anônimo) o parâmetro é ignorado.
+
+### Autenticação (contas)
+
+Com `DATABASE_URL` e `JWT_SECRET` configurados, o servidor tem contas persistentes e a entrada em `/ws` exige um JWT emitido por `POST /api/auth/register` ou `POST /api/auth/login` (ver "HTTP: API REST").
+
+- O token vai no parâmetro `token` (navegadores não conseguem enviar headers num WebSocket) ou no header `Authorization: Bearer <jwt>` (wscat, clientes nativos). Como a senha da sala, ele viaja na query string: só use `wss://` e não registre a query string nos logs do proxy.
+- Com token válido, a identidade vem do token e **substitui** os parâmetros: `userId` = `sub` do token (o id da conta no banco) e `nickname` = claim `username`. Os parâmetros `userId` e `nickname` da URL são ignorados (podem ser omitidos), então ninguém se passa por outra pessoa.
+- Token ausente, malformado, de assinatura inválida ou expirado: o servidor faz o upgrade e fecha com 4005.
+- A validação do token vem antes de qualquer outra (4005, depois 4003, 4004, 4001).
+- Como o `userId` é o id da conta, o mesmo usuário não pode estar duas vezes na mesma sala. Uma nova conexão autenticada com o mesmo `userId` **substitui** a anterior (em vez de 4002): a conexão antiga é fechada com 4006, os demais participantes recebem `user-left` e depois `user-joined` para o mesmo id, e o novo cliente recebe o sync normal. Isso cobre a reconexão logo após uma queda (o servidor leva até 25 s para notar a conexão morta) e uma segunda aba ou dispositivo.
+- Sem `JWT_SECRET`, o servidor mantém o comportamento anterior (anônimo, `userId` aleatório por conexão, 4002 em duplicata).
+- Limitação da Fase 1: o servidor de sinalização ainda não confere se a conta é membro do servidor dono do canal de voz. O nome da sala é o id (UUID) do canal, que só quem é membro enxerga.
 
 ### Senha da sala
 
@@ -107,7 +155,7 @@ Regras:
 - Os campos `room` e `sender` de toda mensagem recebida são SOBRESCRITOS pelo servidor com a identidade da conexão. O cliente ainda deve enviá-los preenchidos (são obrigatórios), mas o valor enviado é ignorado.
 - `user-joined` e `user-left` são emitidos APENAS pelo servidor. Se um cliente enviar esses tipos, o servidor descarta a mensagem e mantém a conexão.
 - Se o `target` não existe na sala, a mensagem é descartada e a conexão é mantida (sem resposta de erro).
-- O servidor envia pings WebSocket a cada 54s e encerra conexões que não respondem com pong em 60s. Navegadores respondem automaticamente.
+- O servidor envia pings WebSocket a cada 10s e encerra conexões sem nenhum tráfego (pong ou mensagem) em 25s, para liberar rápido o lugar de conexões órfãs (queda de rede sem fechamento). Navegadores respondem aos pings automaticamente, sem JavaScript.
 - Tamanho máximo de um frame: 65 KB (payload: 64 KB).
 
 ## Connection Handshake & State Sync
@@ -142,9 +190,12 @@ Códigos de fechamento WebSocket (faixa de aplicação 4000-4999). O servidor n�
 | 4003   | Invalid Protocol | Parâmetros de conexão ausentes ou inválidos, JSON inválido, `type` desconhecido, campos obrigatórios ausentes ou grandes demais, `offer`/`answer`/`candidate` sem `target`, payload de `chat` inválido, `password` acima de 64 bytes. |
 | 4004   | Wrong Password   | Senha ausente ou diferente da senha da sala, ou senha informada numa sala aberta. |
 
-Os códigos 4001, 4002, 4003 e 4004 NÃO devem causar reconexão automática com os mesmos parâmetros.
+| 4005   | Unauthorized     | Token ausente, inválido ou expirado (só com `JWT_SECRET` configurado). O cliente deve renovar o login. |
+| 4006   | Session Replaced | Outra conexão da mesma conta entrou na mesma sala e substituiu esta (ver "Autenticação"). |
 
-Identidade por conexão (cliente): cada conexão, inclusive cada reconexão automática, usa um `userId` novo, gerado aleatoriamente (UUID). O servidor pode levar até 60 s (pong) para notar que uma conexão caiu; reaproveitar o `userId` nesse intervalo resultaria em 4002. Para os demais participantes, uma reconexão aparece como `user-left` do id antigo e `user-joined` do novo.
+Os códigos 4001, 4002, 4003, 4004, 4005 e 4006 NÃO devem causar reconexão automática com os mesmos parâmetros.
+
+Identidade por conexão (cliente): cada conexão, inclusive cada reconexão automática, usa um `userId` novo, gerado aleatoriamente (UUID). O servidor pode levar até 25 s (pong) para notar que uma conexão caiu; reaproveitar o `userId` nesse intervalo resultaria em 4002. Para os demais participantes, uma reconexão aparece como `user-left` do id antigo e `user-joined` do novo.
 
 ## Limites operacionais
 
@@ -189,6 +240,126 @@ Resposta 200:
 - A credencial segue o esquema "TURN REST API" do coturn (`use-auth-secret`): `username = "<expiração unix>:<rótulo aleatório>"`, `credential = base64(HMAC-SHA1(TURN_SECRET, username))`.
 - `ttl`: validade da credencial em segundos (0 quando não há TURN configurado). O cliente deve buscar de novo antes de expirar.
 - Se o endpoint falhar, o cliente usa só STUN público (sem relay).
+
+## HTTP: API REST (contas e servidores)
+
+Só existe com `DATABASE_URL` e `JWT_SECRET` configurados; sem eles os caminhos `/api/*` respondem 404 e o servidor segue só como sinalização. Corpo e resposta são JSON (`Content-Type: application/json`). CORS e `Origin` seguem a mesma regra de `/ice-servers` (`ALLOWED_ORIGINS`); requisições sem `Origin` (curl) são aceitas, pois a autorização é o token. Rotas protegidas exigem `Authorization: Bearer <jwt>`.
+
+Erros: `{"error": "mensagem"}` com o status HTTP adequado (400 dados inválidos, 401 sem token ou credenciais erradas, 404 não existe ou sem acesso, 409 já existe, 413 corpo grande, 429 limite por IP).
+
+| Método e caminho | Auth | Corpo | Resposta |
+| --- | --- | --- | --- |
+| `POST /api/auth/register` | não | `{"username","email","password"}` | 201 `{"token","user"}` |
+| `POST /api/auth/login` | não | `{"email","password"}` | 200 `{"token","user"}` |
+| `GET /api/me` | sim | | 200 `{"user"}` |
+| `GET /api/servers` | sim | | 200 `{"servers":[Server]}` (só os de que a conta é membro) |
+| `POST /api/servers` | sim | `{"name"}` | 201 `{"server":Server}` com os canais padrão `geral` (texto) e `Sala de voz` (voz); quem cria vira `owner` |
+| `GET /api/servers/{id}/channels` | sim | | 200 `{"channels":[Channel]}`. Conta que não é membro recebe 404 |
+| `GET /api/servers/{id}/members` | sim | | 200 `{"members":[Member]}`: só quem está online agora. Não membro recebe 404 |
+| `POST /api/servers/{id}/invite` | sim (dono/admin) | `{"expiresInHours"?,"maxUses"?}` | 201 `{"invite":Invite}` |
+| `GET /api/servers/{id}/invites` | sim (dono/admin) | | 200 `{"invites":[Invite]}`: só os ativos |
+| `GET /api/invites/{code}` | não | | 200 `{"server":InvitePreview}`. Não altera nada |
+| `POST /api/invites/{code}/accept` | sim | | 200 `{"server":Server,"alreadyMember":bool}`: a conta vira membro |
+| `DELETE /api/invites/{code}` | sim (dono/admin) | | 204 |
+
+Convites:
+
+- `code`: 6 caracteres de `A-Z` e `2-9` sem os parecidos (sem `0 O 1 I L`), gerados com `crypto/rand`. A busca ignora maiúsculas.
+- `expiresInHours`: 1 a 720, padrão 24. `maxUses`: 1 a 1000; ausente = uso ilimitado.
+- Convite inexistente, vencido ou esgotado respondem igual: 404 `convite inválido ou expirado`.
+- Aceitar é um POST (e não o GET) porque entrar num servidor muda estado, e um GET pode ser repetido por prefetch e preview de links. O cliente chama o GET para mostrar o convite e o POST ao confirmar (a página `/invite/{code}` confirma sozinha com login).
+- Quem já é membro recebe 200 com `alreadyMember: true`, sem gastar um uso. O limite de usos vale mesmo com aceites simultâneos.
+- Criar convite: 403 para membro comum, 404 para quem não é membro, 429 acima do limite por conta (`INVITE_RATE`) e 409 com 50 convites ativos no servidor.
+- `url` = `APP_URL` + `/invite/` + `code`. `APP_URL` é o endereço web do app (servidor), para o link funcionar também de quem usa o app desktop.
+
+```json
+Invite        { "code": "string", "url": "string", "serverId": "uuid", "expiresAt": "RFC3339", "maxUses": number|null, "usesCount": number, "createdAt": "RFC3339" }
+InvitePreview { "id": "uuid", "name": "string", "iconUrl": "string|null" }
+Member        { "userId": "uuid", "username": "string", "avatarUrl": "string|null", "role": "owner|admin|member", "status": "online" }
+```
+
+
+Regras dos campos:
+
+- `username`: 3 a 32 caracteres entre letras, números, `_`, `.` e `-`; único sem distinguir maiúsculas.
+- `email`: endereço válido, até 254 caracteres; guardado em minúsculas e único.
+- `password`: 8 a 72 bytes (limite do bcrypt). Guardada só como hash bcrypt.
+- `name` do servidor: 1 a 64 caracteres.
+- `token`: JWT HS256 com `sub` = id da conta (UUID), `username`, `iss` = `velt`, `iat` e `exp` (`JWT_TTL`, padrão 168h).
+- Login com e-mail inexistente e com senha errada respondem igual (401 `credenciais inválidas`).
+
+Formatos:
+
+```json
+User    { "id": "uuid", "username": "string", "email": "string", "avatarUrl": "string|null", "createdAt": "RFC3339" }
+Server  { "id": "uuid", "name": "string", "ownerId": "uuid", "iconUrl": "string|null", "role": "owner|admin|member", "createdAt": "RFC3339", "channels": [Channel] (opcional) }
+Channel { "id": "uuid", "serverId": "uuid", "name": "string", "type": "text|voice", "position": number }
+```
+
+O nome da sala de um canal de voz no `/ws` é o `id` do canal.
+
+## WebSocket: GET /ws/presence (presença)
+
+Presença por servidor, separada da sinalização: `/ws` só existe dentro de uma chamada, e quem está online precisa aparecer também fora dela. O app abre uma conexão `/ws/presence?token=<jwt>` ao entrar e a mantém aberta. Só existe com contas ligadas.
+
+- Autenticação, `Origin`, limites por IP, ping de 10 s e pong de 25 s: iguais ao `/ws`. Token ausente ou inválido: fechamento 4005.
+- O cliente não envia nada. O servidor envia JSON de texto:
+
+```json
+{ "type": "member_update", "serverId": "uuid", "userId": "uuid", "username": "string", "avatarUrl": "string|null", "role": "owner|admin|member", "status": "online|offline" }
+```
+
+- `member_update` vai para todas as conexões de membros do servidor quando a conta passa a ter alguma conexão (`online`) ou perde a última (`offline`). Várias abas da mesma conta contam como uma presença. Quando alguém entra pelo convite, os membros online recebem o `online` dele com `role: member`.
+- O estado fica em memória do processo (uma instância). Ao conectar não há snapshot: o cliente busca `GET /api/servers/{id}/members` e refaz a busca a cada reconexão.
+- Os eventos só chegam para servidores de que a conta era membro ao conectar, mais os que ela entrar depois pelo convite.
+
+## HTTP: mensagens dos canais de texto
+
+Mesmas regras da "API REST" (token, CORS, formato de erro). Só membros do servidor dono do canal leem e escrevem. Canal inexistente, id mal formado e conta que não é membro respondem igual (404), então o endpoint não revela quais ids existem. Canal de voz não tem chat (400).
+
+| Método e caminho | Auth | Corpo | Resposta |
+| --- | --- | --- | --- |
+| `POST /api/channels/{id}/messages` | sim | `{"content"}` | 201 `{"message":Message}` |
+| `GET /api/channels/{id}/messages?before={cursor}&limit=50` | sim | | 200 `{"messages":[Message],"nextCursor":"string\|null"}` |
+
+- `content`: 1 a 2000 caracteres depois de remover espaços e quebras de linha nas pontas. Não pode conter o caractere NUL. O texto é Markdown e o servidor o guarda como veio; quem exibe é responsável por não interpretar HTML. Mais de 10 mensagens em rajada ou 2 por segundo por conta: 429.
+- `GET` devolve as mensagens mais recentes primeiro na paginação, mas cada página vem em ordem cronológica (a mais antiga primeiro). Sem `before`, devolve a página mais recente. `before` é o `nextCursor` da página anterior: devolve só mensagens mais antigas que ele. `nextCursor` é `null` quando não há mais nada para carregar. O cursor é opaco; o cliente só o repassa. Cursor inválido: 400.
+- `limit`: 1 a 100, padrão 50. Acima de 100 vale 100. Não numérico ou menor que 1: 400.
+- Ordem total: `(createdAt, id)`. `createdAt` sempre tem 6 casas decimais e fuso UTC (`2025-01-31T14:03:09.123456Z`), então comparar as strings dá a mesma ordem do servidor.
+- Uma mensagem enviada aparece na resposta do `POST` e também no evento `new_message` (inclusive para quem enviou). O cliente deduplica por `id`.
+
+```json
+Message { "id": "uuid", "channelId": "uuid", "userId": "uuid", "content": "string", "createdAt": "RFC3339 UTC, 6 casas", "author": { "id": "uuid", "username": "string", "avatarUrl": "string|null" } }
+```
+
+## WebSocket: /ws/chat (eventos dos canais de texto)
+
+Conexão separada de `/ws` (a de `/ws` é uma sala de chamada, com limite de 6 pessoas e mensagens de sinalização). Uma conexão por aba, que pode assinar vários canais. Só existe com contas ligadas (`DATABASE_URL` e `JWT_SECRET`).
+
+- URL: `/ws/chat?token=<jwt>` (ou `Authorization: Bearer`). Token ausente, inválido ou expirado: upgrade e fechamento com 4005. `Origin` fora de `ALLOWED_ORIGINS`: HTTP 403.
+- Todas as mensagens são JSON de texto com o campo `type`. Frame binário, JSON inválido ou `type` desconhecido: fechamento com 4003.
+- A conexão pode assinar no máximo 20 canais. Os eventos de um canal só chegam a quem assinou, e assinar exige ser membro (conferido no banco no momento da assinatura).
+- Mensagens do cliente acima de 20 por segundo (rajada de 40) são descartadas em silêncio.
+- Se o cliente não consome e o buffer de saída enche, o servidor fecha a conexão com 1013. O cliente reconecta, assina de novo e busca a página mais recente por `GET`, para cobrir o que perdeu. O cliente deve fazer essa busca em toda (re)assinatura.
+
+Cliente para servidor:
+
+| `type` | Campos | Efeito |
+| --- | --- | --- |
+| `subscribe` | `channelId` | Assina o canal. Responde `subscribed` ou `error`. Assinar de novo um canal já assinado é inofensivo. |
+| `unsubscribe` | `channelId` | Cancela a assinatura. Sem resposta. |
+| `typing` | `channelId` | Avisa os outros assinantes que a conta está digitando. Só vale para canal assinado; senão é ignorado. |
+
+Servidor para cliente:
+
+| `type` | Campos | Quando |
+| --- | --- | --- |
+| `subscribed` | `channelId` | Depois de `subscribe` aceito. |
+| `new_message` | `channelId`, `message` (Message) | Uma mensagem foi criada no canal. Vai para todos os assinantes, inclusive a conexão de quem enviou. |
+| `typing` | `channelId`, `userId`, `username` | Outra conta está digitando. Nunca volta para a conexão de origem. |
+| `error` | `channelId`, `code`, `message` | `subscribe` recusado. `code`: `invalid` (id mal formado ou canal de voz), `not_found` (inexistente ou sem acesso), `limit` (mais de 20 canais), `unavailable` (falha interna, tente de novo). A conexão continua aberta. |
+
+Reservado para a fase 2 (ainda não enviado): `message_edited` e `message_deleted`. O cliente deve ignorar `type` desconhecido vindo do servidor.
 
 ## Regras de Implementação
 

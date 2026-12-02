@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // MessageType identifies the kind of message, as defined in .kiro/specs/protocol.md.
@@ -22,6 +23,11 @@ const (
 
 	// Chat (optional, broadcast).
 	TypeChat MessageType = "chat"
+
+	// Room switch. Client to server: a request to move this connection to
+	// another room. Server to client: the completion notice (to the one who
+	// moved) and the "left for another channel" notice (to the old room).
+	TypeChannelSwitch MessageType = "channel_switch"
 )
 
 // IsSignaling reports whether the type is a directed WebRTC signaling message.
@@ -36,7 +42,7 @@ func (t MessageType) IsSignaling() bool {
 // IsKnown reports whether the type is defined by the protocol.
 func (t MessageType) IsKnown() bool {
 	switch t {
-	case TypeOffer, TypeAnswer, TypeCandidate, TypeUserJoined, TypeUserLeft, TypeChat:
+	case TypeOffer, TypeAnswer, TypeCandidate, TypeUserJoined, TypeUserLeft, TypeChat, TypeChannelSwitch:
 		return true
 	}
 	return false
@@ -62,6 +68,7 @@ var (
 	ErrPayloadTooLarge = errors.New("payload too large")
 	ErrFieldTooLong    = errors.New("field too long")
 	ErrInvalidChat     = errors.New("invalid chat payload")
+	ErrInvalidSwitch   = errors.New("invalid channel_switch payload")
 )
 
 // Validate checks the message against the protocol contract.
@@ -91,7 +98,40 @@ func (m *Message) Validate() error {
 		}
 		m.Payload = normalized
 	}
+	if m.Type == TypeChannelSwitch {
+		normalized, err := normalizeChannelSwitch(m.Payload)
+		if err != nil {
+			return err
+		}
+		m.Payload = normalized
+	}
 	return nil
+}
+
+// normalizeChannelSwitch checks a channel_switch request ({"to": string,
+// "password": string optional}) and re-encodes it with only those fields. `to`
+// follows the rules of the `room` connection parameter: trimmed, 1 to
+// MaxIDLength bytes. The password is kept as sent, like the connection one.
+func normalizeChannelSwitch(raw json.RawMessage) (json.RawMessage, error) {
+	if len(raw) == 0 {
+		return nil, ErrInvalidSwitch
+	}
+	var in ChannelSwitchRequest
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidSwitch, err)
+	}
+	in.To = strings.TrimSpace(in.To)
+	if in.To == "" || len(in.To) > MaxIDLength {
+		return nil, fmt.Errorf("%w: to must have 1 to %d bytes", ErrInvalidSwitch, MaxIDLength)
+	}
+	if len(in.Password) > MaxPasswordLength {
+		return nil, fmt.Errorf("%w: password too long", ErrInvalidSwitch)
+	}
+	out, err := json.Marshal(in)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidSwitch, err)
+	}
+	return out, nil
 }
 
 // normalizeChat checks the chat payload against protocol.md
@@ -147,6 +187,20 @@ func NewUserJoined(room, userID, nickname string) (*Message, error) {
 // NewUserLeft builds a user-left broadcast.
 func NewUserLeft(room, userID string) (*Message, error) {
 	return newEvent(TypeUserLeft, room, userID, UserLeftPayload{UserID: userID})
+}
+
+// NewChannelSwitchDone builds the completion notice for the client that moved:
+// room is the new room, `to` repeats it so the client can match the notice.
+func NewChannelSwitchDone(room, userID, nickname string) (*Message, error) {
+	return newEvent(TypeChannelSwitch, room, userID,
+		ChannelSwitchPayload{UserID: userID, Nickname: nickname, To: room})
+}
+
+// NewChannelSwitchLeft builds the notice for the room a user left by switching.
+// It never names the destination.
+func NewChannelSwitchLeft(room, userID, nickname string) (*Message, error) {
+	return newEvent(TypeChannelSwitch, room, userID,
+		ChannelSwitchPayload{UserID: userID, Nickname: nickname})
 }
 
 func newEvent(t MessageType, room, sender string, payload any) (*Message, error) {

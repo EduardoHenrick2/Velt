@@ -1,138 +1,161 @@
-# Velt: Vídeo P2P Ultra-Low Latency
+# Velt v1.0 - Plataforma de Comunicação Ultra-Low Latency
 
-Chamadas de vídeo e voz para grupos de até 6 pessoas, feitas para jogar junto. A mídia vai direto entre os participantes (WebRTC, malha P2P). Um servidor Go leve só apresenta os participantes uns aos outros e não vê nem processa áudio ou vídeo.
-
-## 🚀 Comece a Usar o Velt
-
-Você pode usar o Velt como **App Desktop nativo (Windows)** ou diretamente pela **Versão Web (PWA instalável)** em qualquer dispositivo.
-
-### Opção 1: App Desktop (Windows)
-
-- **Download:** **[Velt_0.1.0_x64-setup.exe](LINK_DO_DOWNLOAD_AQUI)** *(troque pelo link da Release no GitHub)*.
-- **Benefícios:**
-  - Atalhos globais (`Ctrl+Shift+M` para mutar, `Ctrl+Shift+C` para câmera) mesmo com jogos em tela cheia.
-  - Bandeja do sistema (System Tray): fechar a janela mantém a chamada ativa em segundo plano.
-  - Desempenho nativo e baixo consumo de memória (Tauri v2 + WebView2).
-- **Instalação rápida:**
-  1. Execute o instalador `.exe`. Como o app ainda não possui assinatura digital, o Windows SmartScreen pode exibir *"O Windows protegeu o seu PC"* — clique em **Mais informações** → **Executar assim mesmo**.
-  2. Abra o Velt e permita o acesso à câmera e ao microfone quando o Windows pedir.
-  3. Escolha seus dispositivos no lobby, digite seu apelido e o **nome da sala** (e uma senha opcional) e compartilhe com seus amigos.
-
-### Opção 2: Versão Web / PWA (Todos os Dispositivos)
-
-- **Acesso direto:** **[https://velt-omega.vercel.app](https://velt-omega.vercel.app)** *(atualize se usar domínio próprio)*.
-- **Benefícios:**
-  - Zero instalação necessária — abra o link e entre na chamada imediatamente.
-  - Compatível com **Windows, macOS, Linux, Android e iOS**.
-  - Atualizações automáticas em segundo plano (Service Worker `autoUpdate`).
-- **Como instalar como App (PWA):**
-  - **Desktop (Chrome / Edge):** Abra o link e clique no **ícone de instalar** (`+` / monitor com seta) na barra de endereço.
-  - **Android (Chrome):** Toque no menu `⋮` → **Instalar app** (ou **Adicionar à tela inicial**).
-  - **iOS (Safari):** Toque em **Compartilhar** (`↑`) → **Adicionar à Tela de Início**.
-
-> **Nota técnica:** Ambas as versões (App Desktop Tauri e Versão Web PWA) compartilham exatamente o **mesmo código-base React + WebRTC**, conectam ao mesmo servidor de sinalização (`wss://velt-imgr.onrender.com`) e oferecem a mesma qualidade de vídeo/áudio P2P — usuários no `.exe` e no navegador podem conversar juntos na mesma sala normalmente.
+Plataforma completa de comunicação em tempo real por voz, vídeo e texto, feita para grupos de até 6 pessoas por canal de voz. A mídia trafega ponto a ponto entre os participantes (**WebRTC P2P**), enquanto um servidor Go leve cuida de autenticação, servidores, canais, convites, histórico de chat, presença online e sinalização WebSocket.
 
 ---
 
-## Como rodar (para desenvolvedores)
+## ✨ Funcionalidades da v1.0
 
-Pré-requisitos: Node.js 20+, Go 1.22+, Rust (stable) com as dependências do Tauri v2 para Windows (WebView2 e Build Tools do Visual Studio).
+- **Contas e Autenticação Segura:** Cadastro, login e sessão persistente com JWT (`HS256`) e senhas protegidas por `bcrypt`.
+- **Servidores e Canais:** Criação de servidores com canais de texto (`#geral`) e de voz (`Sala de voz`), controle de papéis (`owner`, `admin`, `member`) e persistência em PostgreSQL.
+- **Convites Seguros:** Geração de links compartilháveis (`/invite/CODIGO`) com prazo de validade configurável (1 h a 30 dias), limite opcional de usos, validação atômica no banco e revogação a qualquer momento.
+- **Chat Persistente:** Canais de texto com histórico salvo no PostgreSQL, paginação por cursor (scroll infinito sem salto visual), entrega em tempo real via WebSocket (`/ws/chat`), formatação **Markdown segura**, indicador *"digitando..."*, envio otimista com retry e ressincronização automática após reconexão.
+- **Presença Online:** Lista de membros atualizada em tempo real via `/ws/presence`, agrupada por cargo (**Dono**, **Admins**, **Membros**), indicando quem está online no servidor.
+- **Chamadas de Vídeo e Voz P2P:** WebRTC em topologia mesh (até 6 pessoas por canal), bitrate adaptativo (até 8 Mbps / 1080p60 com prioridade para áudio), compartilhamento de tela com áudio, detecção de atividade de voz (VAD), controle de volume individual por participante, teste de microfone/saída no lobby, Push-to-Talk (PTT) e atalhos globais no desktop.
+- **Transição Suave de Canal:** Troque de canal de voz durante uma chamada ativa com um clique (`channel_switch`) mantendo a mesma conexão WebSocket, câmera, microfone e estado de mute sem passar pelo lobby e sem derrubar a chamada.
+- **Multiplataforma (Desktop + PWA):** App Desktop nativo para Windows em Tauri v2 (com System Tray e atalhos globais mesmo com jogos em tela cheia) e versão Web PWA instalável (Windows, macOS, Linux, Android e iOS) compartilhando a mesma base React + TypeScript.
+
+---
+
+## 🚀 Guia de Início Rápido
+
+### Rodar localmente com um único comando
+
+**Pré-requisitos:** Node.js 20+, Go 1.22+, Docker Desktop (para o PostgreSQL 16). Para rodar ou compilar o app desktop nativo, também é necessário Rust (stable) com WebView2 e Build Tools do Visual Studio.
 
 ```bash
-# Terminal 1: servidor de sinalização em http://localhost:8080
-cd server
-go run ./cmd/server
+# 1. Instale as dependências do cliente (apenas na primeira vez)
+npm --prefix client install
 
-# Terminal 2: cliente web em http://localhost:5173
-cd client
-npm install
-npm run dev
-
-# Alternativa: app desktop em modo desenvolvimento
-npm run tauri:dev
+# 2. Suba PostgreSQL + servidor Go + cliente Vite
+npm run local:dev
 ```
 
-Sem `VITE_SIGNALING_URL`, o cliente usa `ws://localhost:8080` em desenvolvimento. Testes: `npm run test:unit` (cliente) e `go test ./...` (servidor).
+O script `npm run local:dev` inicia automaticamente:
+- **PostgreSQL 16** via `docker compose up -d --wait postgres` (schema `server/db/schema.sql` aplicado automaticamente ao iniciar o servidor)
+- **Servidor Go** em `http://localhost:8080`
+- **Cliente Web (Vite)** em `http://localhost:5173`
 
-### Gerar/Atualizar ícones PWA
+Para encerrar o banco depois: `docker compose down` (ou `docker compose down -v` para limpar os dados).
 
-Os ícones em `client/public/` (`pwa-192x192.png`, `pwa-512x512.png`, `apple-touch-icon.png` e `favicon.ico`) são derivados de `client/src-tauri/icons/icon.png` e `icon.ico`. Caso troque o ícone principal do Tauri, regere os PNGs com:
+Para testar o app desktop nativo em desenvolvimento (com o banco e o servidor já rodando):
 
 ```bash
-# Exemplo com sharp-cli (ou redimensionando client/src-tauri/icons/icon.png para 192x192, 512x512 e 180x180)
-npx sharp-cli -i client/src-tauri/icons/icon.png -o client/public/pwa-192x192.png resize 192 192
-npx sharp-cli -i client/src-tauri/icons/icon.png -o client/public/pwa-512x512.png resize 512 512
-npx sharp-cli -i client/src-tauri/icons/icon.png -o client/public/apple-touch-icon.png resize 180 180
-cp client/src-tauri/icons/icon.ico client/public/favicon.ico
+npm --prefix client run tauri:dev
 ```
 
-### Build de produção (App Desktop `.exe`)
+---
+
+## 📘 Manual do Usuário
+
+### 1. Criar conta e criar um servidor
+1. Acesse o Velt (Web ou App Desktop) e clique em **Criar conta**.
+2. Informe nome de usuário, e-mail e senha (mínimo de 8 caracteres).
+3. Na tela inicial, clique em **Criar servidor** (ou no botão `+` na barra lateral esquerda), escolha o nome do servidor e confirme.
+4. O servidor já nasce com um canal de texto (`#geral`) e um canal de voz (`Sala de voz`).
+
+### 2. Gerar e compartilhar um link de convite
+1. Como **Dono** ou **Admin**, clique no botão **Convidar** ao lado do nome do servidor.
+2. Escolha a validade do link (de 1 hora até 30 dias) e o limite de usos (ou deixe ilimitado).
+3. Clique em **Gerar link** e depois em **Copiar**.
+4. Quem abrir o link (`/invite/CODIGO`) verá a prévia do servidor, poderá fazer login ou criar uma conta e entrará automaticamente no servidor, aparecendo imediatamente na lista **Online**.
+5. Convites ativos podem ser revogados a qualquer momento no mesmo modal.
+
+### 3. Usar o chat persistente
+1. Selecione um canal de texto na barra lateral (ex.: `#geral`).
+2. Digite sua mensagem e pressione `Enter` para enviar (`Shift+Enter` insere quebra de linha).
+3. Você pode usar Markdown básico: `**negrito**`, `*itálico*`, `` `código` ``, blocos de código (` ``` `), listas, citações e links.
+4. Role para cima para carregar páginas antigas do histórico automaticamente — todas as mensagens ficam salvas no banco de dados mesmo após recarregar a página.
+
+### 4. Entrar em chamadas e migrar entre canais suavemente
+1. Selecione um canal de voz para abrir o **Lobby**: teste microfone/saída de áudio, escolha câmera e microfone preferidos e clique em **Entrar na sala**.
+2. Durante a chamada, você pode navegar para canais de texto sem encerrar a voz/vídeo — o painel inferior mostra a chamada ativa com atalho para voltar à grade de vídeo.
+3. Para **migrar para outro canal de voz sem perder a chamada**, basta clicar diretamente no novo canal de voz na barra lateral. O Velt executa o protocolo `channel_switch` na mesma conexão: sua câmera, microfone e estado de mute continuam ativos e a chamada reconecta os peers do canal de destino automaticamente.
+4. No App Desktop, use `Ctrl+Shift+M` (microfone) e `Ctrl+Shift+C` (câmera) globalmente, ou feche a janela para manter a chamada na bandeja do sistema (System Tray).
+
+---
+
+## ☁️ Deploy em Produção
+
+### Backend no Render (Docker + PostgreSQL)
+
+Consulte `.env.production.example` e `server/.env.example` para referência completa das variáveis.
+
+1. Crie um banco **PostgreSQL** gerenciado (Render PostgreSQL, Neon ou Supabase) e copie a `DATABASE_URL` com `?sslmode=require`.
+2. No [Render](https://render.com), crie um **Web Service** conectado a este repositório:
+   - **Runtime:** `Docker`
+   - **Root Directory:** `server` (usa `server/Dockerfile`, imagem multi-stage < 20 MB)
+   - **Health Check Path:** `/health`
+3. Configure as variáveis de ambiente obrigatórias:
+
+| Variável | Descrição / Exemplo |
+|---|---|
+| `PORT` | `8080` |
+| `VELT_ENV` | `production` (ativa validações estritas de segurança) |
+| `DATABASE_URL` | `postgres://usuario:senha@host:5432/velt?sslmode=require` |
+| `JWT_SECRET` | Segredo aleatório com 32+ caracteres (`openssl rand -hex 32`) |
+| `ALLOWED_ORIGINS` | `https://seu-app.vercel.app,http://tauri.localhost,https://tauri.localhost,tauri://localhost` |
+| `APP_URL` | `https://seu-app.vercel.app` (usado nos links de convite) |
+| `TRUST_PROXY` | `true` (para rate limit por IP real atrás do proxy do Render) |
+| `TURN_URLS` / `TURN_SECRET` | *(Opcional)* Servidor TURN para clientes atrás de NAT simétrico/CGNAT |
+
+4. Valide o deploy em `GET https://SEU-SERVICO.onrender.com/health` (deve retornar HTTP `200`).
+5. **Plano Free:** configure um monitor no [UptimeRobot](https://uptimerobot.com) apontando para `/health` a cada 5 minutos para evitar hibernação por inatividade.
+
+### Frontend Web / PWA na Vercel
+
+1. Conecte o repositório na **Vercel** mantendo o Root Directory na raiz (`.`) — o `vercel.json` já executa `cd client && npm run build` e publica `client/dist`.
+2. Cadastre a variável de ambiente:
+   - `VITE_SIGNALING_URL=wss://SEU-SERVICO.onrender.com` (sem `/ws` no final)
+3. Adicione a URL final da Vercel em `ALLOWED_ORIGINS` e `APP_URL` no Render (sem barra final).
+4. Valide o Service Worker e a instalação PWA seguindo o [PWA_DEPLOY_CHECKLIST.md](./PWA_DEPLOY_CHECKLIST.md).
+
+### Build de Produção (App Desktop `.exe` / `.msi` + PWA)
 
 ```bash
-cd client
-npm install
 npm run build:prod
 ```
 
-O comando roda `tauri build` com `VITE_SIGNALING_URL` embutida no bundle. A URL vem, nesta ordem, de:
+O comando gera:
+- **PWA (Web):** `client/dist/` (com code splitting de `ChatWindow` e `VideoGrid` + manifesto/Service Worker PWA).
+- **Instaladores Windows (Tauri v2):** `client/src-tauri/target/release/bundle/nsis/` (`.exe`) e `client/src-tauri/target/release/bundle/msi/` (`.msi`).
 
-1. variável de ambiente `VITE_SIGNALING_URL`;
-2. arquivo `client/.env.production` (não versionado; modelo em `client/.env.example`);
-3. padrão do script: `wss://velt-imgr.onrender.com`.
+A variável `VITE_SIGNALING_URL` é resolvida nesta ordem: variável de ambiente > `client/.env.production` > padrão do script `client/scripts/build-prod.mjs`.
 
-Informe só o endereço base, sem `/ws` (o cliente acrescenta o caminho automaticamente). Para outro servidor:
+---
 
-```powershell
-$env:VITE_SIGNALING_URL = "wss://meu-servidor.onrender.com"; npm run build:prod
+## 🧪 Testes e Qualidade
+
+```bash
+# Backend Go (unitários + integração)
+cd server && go test ./...
+
+# Backend Go com detector de data races (via Docker Linux)
+npm run test:race
+
+# Cliente React/TypeScript (unitários + checagem de tipos)
+npm --prefix client run test:unit
+npm --prefix client run typecheck
+
+# Teste E2E unificado da v1.0 (fluxo completo: registro, servidor, convite, presença, chat, voz e switch)
+npm run test:e2e
 ```
 
-Os instaladores saem em `client/src-tauri/target/release/bundle/nsis/` (`.exe`) e `.../msi/`. A URL fica fixa no app: trocar de servidor exige novo build.
+---
+
+## 📚 Documentação Adicional
+
+- [CHANGELOG.md](./CHANGELOG.md) — Histórico de versões e novidades da v1.0
+- [SECURITY.md](./SECURITY.md) — Arquitetura de segurança, criptografia, rate limiting e sanitização
+- [CONTRIBUTING.md](./CONTRIBUTING.md) — Guia para desenvolvedores, testes e fluxo Contract-First
+- [Protocolo e Contrato](./.kiro/specs/protocol.md) — Especificação completa de REST e WebSockets
+- [Guia de Deploy Avançado](./docs/DEPLOY.md) e [Checklist de Deploy](./CHECKLIST_DEPLOY.md)
 
 ---
 
-## Deploy Web (Vercel — PWA)
+## Limitações Conhecidas
 
-O repositório já contém `vercel.json` e `.vercelignore` na raiz apontando para `client/`:
-
-1. Conecte o repositório na **Vercel** (Framework: Other / Vite, Root Directory: raiz `.` — o `vercel.json` cuida de `cd client && npm run build` e `client/dist`).
-2. Em **Project Settings → Environment Variables**, cadastre:
-   - `VITE_SIGNALING_URL` = `wss://velt-imgr.onrender.com`
-3. **Importante (CORS / Origin no Render):** Adicione a URL final da Vercel (ex.: `https://seu-projeto.vercel.app`) à variável `ALLOWED_ORIGINS` do servidor Go no Render, sem barra no final — caso contrário o servidor recusará conexões WebSocket com HTTP `403`.
-4. Siga o [PWA_DEPLOY_CHECKLIST.md](./PWA_DEPLOY_CHECKLIST.md) para validar Service Worker e instalação PWA.
-
----
-
-## Deploy do servidor (Render)
-
-1. No Render, crie um **Web Service** a partir de https://github.com/EduardoHenrick2/Velt, com **Runtime: Docker**, **Root Directory: `server`** (usa `server/Dockerfile`) e plano Free.
-2. Defina **Health Check Path** como `/health`.
-3. Variáveis de ambiente:
-
-| Variável | Valor |
-|---|---|
-| `PORT` | `8080` (o Render roteia para a porta definida aqui) |
-| `VELT_ENV` | `production` (exige `ALLOWED_ORIGINS`) |
-| `ALLOWED_ORIGINS` | `http://tauri.localhost,https://tauri.localhost,tauri://localhost,https://velt-omega.vercel.app` |
-| `TRUST_PROXY` | `true` (o Render fica na frente e envia `X-Forwarded-For`) |
-
-4. Confira: `curl https://SEU-SERVICO.onrender.com/health` deve responder `200`.
-5. **Keep-alive:** o plano Free hiberna após cerca de 15 minutos sem tráfego e a primeira conexão seguinte demora até um minuto. No [UptimeRobot](https://uptimerobot.com), crie um monitor HTTP(s) em `https://SEU-SERVICO.onrender.com/health` com intervalo de 5 minutos.
-
-Todas as variáveis do servidor estão em `server/.env.example`. Mais detalhes em [docs/DEPLOY.md](./docs/DEPLOY.md). Antes de lançar, siga o [CHECKLIST_DEPLOY.md](./CHECKLIST_DEPLOY.md).
-
----
-
-## Limitações conhecidas
-
-- **Salas cheias reduzem a qualidade de vídeo.** Cada participante envia um fluxo separado a cada outro. O Velt limita o vídeo por peer: 8 Mbps com 1 peer, 4,5 Mbps com 2 a 3 e 2,5 Mbps com 4 ou mais. O áudio recebe prioridade máxima, então em redes limitadas a voz é preservada antes da imagem. 1080p60 pleno só é esperado em salas pequenas e com bom upload.
-- **Sem servidor TURN no Render.** O Render Free não expõe UDP, então não há relay. Quem está atrás de NAT simétrico ou CGNAT pode não conseguir conectar. O cliente usa STUN público. Veja [docs/DEPLOY.md](./docs/DEPLOY.md) para hospedar um coturn.
-- **Primeira conexão lenta** quando o servidor Free hibernou (mitigado pelo UptimeRobot).
-- **Instalador não assinado:** o Windows mostra o aviso do SmartScreen.
-- **Compartilhamento de tela** soma um segundo fluxo de vídeo por peer, aumentando o upload.
-- Máximo de 6 pessoas por sala.
-
-## Arquitetura e documentação
-
-- **Controle:** servidor Go (WebSocket) só roteia mensagens JSON. **Mídia:** WebRTC P2P.
-- **Stack:** Go + gorilla/websocket, React + TypeScript + Tailwind + Zustand, Vite + PWA, Tauri v2 (Rust).
-- [Arquitetura](./.kiro/steering/architecture.md), [Protocolo](./.kiro/specs/protocol.md), [Design System](./.kiro/steering/design-system.md), [Agentes](./agents.md).
+- **Topologia P2P Mesh (até 6 participantes por sala):** o bitrate de vídeo adapta-se automaticamente ao número de peers (8 Mbps com 1 peer, 4,5 Mbps com 2–3 peers, 2,5 Mbps com 4+ peers), sempre priorizando áudio.
+- **NAT simétrico / CGNAT sem TURN:** sem um servidor TURN configurado (`TURN_URLS` ou Cloudflare TURN), redes muito restritivas podem não estabelecer conexão P2P direta.
+- **Presença em memória:** o estado de presença (`/ws/presence`) reside na memória da instância do servidor Go; múltiplas réplicas horizontais exigiriam pub/sub externo (ex.: Redis).
+- **Instalador Windows sem assinatura digital:** o Windows SmartScreen pode exibir aviso na primeira instalação.

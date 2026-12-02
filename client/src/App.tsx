@@ -1,23 +1,50 @@
 // client/src/App.tsx
+//
+// Layout principal do Velt (rota /app, só com login): servidores à esquerda,
+// canais no meio e, à direita, a tela do canal selecionado. Num canal de voz,
+// a área central mostra o lobby e, depois, a sala com a grade de vídeo.
+//
+// A chamada (mídia, push-to-talk, atalhos) vive aqui, acima das colunas, para
+// continuar de pé enquanto a lista de canais atualiza. Servidor e canal vêm da
+// URL: /app/:serverId/:channelId.
+//
+// A chamada também sobrevive à navegação: a sala fica montada (escondida quando
+// outro canal está na tela) e o painel da chamada, na coluna de canais, leva de
+// volta a ela ou encerra. Clicar noutro canal de voz com a chamada ativa move a
+// MESMA conexão para o canal novo (channel_switch): câmera, microfone e mute
+// seguem como estavam e não passa pelo lobby.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MotionConfig } from 'framer-motion';
-
+import { TriangleAlert } from 'lucide-react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { AudioTestDialog } from './components/AudioTestDialog';
 import { DeviceSelector } from './components/DeviceSelector';
 import type { CurrentDevices, DeviceKind } from './components/DeviceSelector';
 import type { PttControls } from './components/ControlsBar';
+import { CallStatusBar } from './components/layout/CallStatusBar';
+import { ChannelSidebar } from './components/layout/ChannelSidebar';
+import { CreateServerDialog } from './components/layout/CreateServerDialog';
+import { InviteModal } from './components/layout/InviteModal';
+import { MainContentArea } from './components/layout/MainContentArea';
+import { MemberList } from './components/layout/MemberList';
+import { ServerSidebar } from './components/layout/ServerSidebar';
 import { MediaIssueNotice } from './components/MediaIssueNotice';
 import { PreCallLobby } from './components/PreCallLobby';
 import type { LobbyDeviceKind } from './components/PreCallLobby';
 import { PushToTalkSettings } from './components/PushToTalkSettings';
-import { RoomView, WRONG_PASSWORD_MESSAGE } from './components/RoomView';
+import { RoomView } from './components/RoomView';
+import { Button } from './components/ui/Button';
+import { useAuth } from './hooks/useAuth';
 import { usePushToTalk } from './hooks/usePushToTalk';
 import { GLOBAL_SHORTCUT_LABELS, useTauriIntegration } from './hooks/useTauriIntegration';
+import { useMembers, usePresence } from './hooks/useVeltMembers';
+import { useChannels, useCreateServer, useServers } from './hooks/useVeltServers';
 import { useVeltMedia } from './hooks/useVeltMedia';
 import { browserStorage, loadLobbyPrefs, saveLobbyPrefs } from './services/lobbyPrefs';
 import type { LobbyPrefs } from './services/lobbyPrefs';
 import { isTransmitting, pttAriaKey, pttKeyLabel, pttVisualState } from './services/pushToTalk';
-import { validateRoomPassword } from './services/signalingUrl';
+import { useVeltCallStore } from './store/useVeltCallStore';
+import type { Channel } from './types/api';
 
 /** Campo de preferência de cada dispositivo. */
 const PREF_KEY: Record<LobbyDeviceKind, 'audioInputId' | 'videoInputId' | 'audioOutputId'> = {
@@ -26,11 +53,12 @@ const PREF_KEY: Record<LobbyDeviceKind, 'audioInputId' | 'videoInputId' | 'audio
   audiooutput: 'audioOutputId',
 };
 
+/** Chamada em andamento: o canal de voz, que também é o nome da sala no servidor. */
 interface Session {
-  room: string;
-  nickname: string;
-  /** Só em memória, enquanto a sessão existir (necessária para reconectar). */
-  password: string;
+  channelId: string;
+  serverId: string;
+  serverName: string;
+  channelName: string;
 }
 
 /** Atalhos não disparam enquanto o usuário digita. */
@@ -44,15 +72,37 @@ function isEditableTarget(target: EventTarget | null): boolean {
   );
 }
 
+const noop = (): void => undefined;
+
 export function App() {
-  // Só para o apelido padrão. A identidade na sala é gerada por conexão (useSignaling).
-  const [userId] = useState<string>(() => crypto.randomUUID());
-  // Escolhas do lobby (microfone/câmera, dispositivos, apelido, sala) salvas entre sessões.
+  const { user, token, logout } = useAuth();
+  const navigate = useNavigate();
+
+  // /app/:serverId/:channelId, lido da rota curinga.
+  const [serverId, channelId] = (useParams()['*'] ?? '').split('/');
+  const serversQuery = useServers();
+  const servers = serversQuery.data;
+  const selectedServer = servers?.find((s) => s.id === serverId) ?? null;
+  const channelsQuery = useChannels(selectedServer?.id);
+  const channels = channelsQuery.data;
+  const selectedChannel = channels?.find((c) => c.id === channelId) ?? null;
+  const createServer = useCreateServer();
+  const [createOpen, setCreateOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
+
+  // Presença: a conexão fica aberta enquanto o app está aberto e mantém a lista de online em dia.
+  const presenceConnected = usePresence();
+  const membersQuery = useMembers(selectedServer?.id);
+
+  // Escolhas do lobby (microfone/câmera, dispositivos) salvas entre sessões.
   const [prefs, setPrefs] = useState<LobbyPrefs>(() => loadLobbyPrefs(browserStorage()));
-  const [room, setRoom] = useState(prefs.room);
-  const [nickname, setNickname] = useState(prefs.nickname);
-  const [password, setPassword] = useState('');
   const [session, setSession] = useState<Session | null>(null);
+  // Canal de voz para onde o clique acabou de levar a chamada, até a URL chegar lá.
+  // Evita um quadro com o canal antigo na tela entre o clique e a navegação.
+  const [navTarget, setNavTarget] = useState<string | null>(null);
+  const transition = useVeltCallStore((state) => state.transition);
+  const beginTransition = useVeltCallStore((state) => state.beginTransition);
+  const resetTransition = useVeltCallStore((state) => state.reset);
   const [error, setError] = useState<string | null>(null);
   const [joinQueued, setJoinQueued] = useState(false);
   const [devicesOpen, setDevicesOpen] = useState(false);
@@ -71,23 +121,79 @@ export function App() {
     });
   }, []);
 
-  // Lobby: ao abrir o app (e ao voltar por senha errada), liga só o que o
+  // --- Seleção de servidor e canal (URL) -----------------------------------
+
+  // Sem servidor na URL: abre o primeiro. Servidor que não existe mais: volta ao início.
+  const firstServerId = servers?.[0]?.id;
+  const serversLoaded = serversQuery.isSuccess;
+  useEffect(() => {
+    if (!serversLoaded) return;
+    if (serverId && !selectedServer) navigate('/app', { replace: true });
+    else if (!serverId && firstServerId) navigate(`/app/${firstServerId}`, { replace: true });
+  }, [serversLoaded, serverId, selectedServer, firstServerId, navigate]);
+
+  // Sem canal na URL: abre o primeiro (o servidor entrega por posição). Canal que não existe: idem.
+  const firstChannelId = channels?.[0]?.id;
+  const channelsLoaded = channelsQuery.isSuccess;
+  useEffect(() => {
+    if (!selectedServer || !channelsLoaded) return;
+    if (channelId && !selectedChannel) navigate(`/app/${selectedServer.id}`, { replace: true });
+    else if (!channelId && firstChannelId) navigate(`/app/${selectedServer.id}/${firstChannelId}`, { replace: true });
+  }, [selectedServer, channelsLoaded, channelId, selectedChannel, firstChannelId, navigate]);
+
+  const handleSelectServer = (id: string): void => {
+    if (id !== selectedServer?.id) navigate(`/app/${id}`);
+  };
+  const handleSelectChannel = (channel: Channel): void => {
+    if (!selectedServer) return;
+    // Já em chamada, escolher outro canal de voz leva a chamada junto, sem passar pelo lobby.
+    if (session && media.stream && channel.type === 'voice' && channel.id !== session.channelId) {
+      beginTransition(channel.id, channel.name);
+      setNavTarget(channel.id);
+      setSession({
+        channelId: channel.id,
+        serverId: selectedServer.id,
+        serverName: selectedServer.name,
+        channelName: channel.name,
+      });
+    }
+    navigate(`/app/${selectedServer.id}/${channel.id}`);
+  };
+  // O canal da URL mudou (ou o clique caiu na mesma URL): o navTarget cumpriu o papel.
+  const selectedChannelId = selectedChannel?.id ?? null;
+  useEffect(() => {
+    setNavTarget(null);
+  }, [selectedChannelId]);
+  const handleCreateServer = async (name: string): Promise<void> => {
+    const server = await createServer.mutateAsync(name);
+    navigate(`/app/${server.id}`);
+  };
+
+  // --- Lobby e dispositivos ------------------------------------------------
+
+  // Lobby: ao abrir um canal de voz (e ao voltar a ele), liga só o que o
   // usuário escolheu da última vez. Na primeira vez a câmera fica desligada e
   // nada pede permissão de câmera. Depois de "Sair" o lobby NÃO religa nada:
   // sair libera câmera e microfone; as escolhas continuam salvas e os
   // dispositivos preferidos são usados quando o usuário ligar de novo.
+  // Fora de um canal de voz (chat, sem canal), nada fica aberto.
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
   const autoOpenRef = useRef(true);
+  const lobbyVisible = selectedChannel?.type === 'voice';
   useEffect(() => {
     if (session) return;
+    if (!lobbyVisible) {
+      stop();
+      return;
+    }
     const saved = prefsRef.current;
     preferDevice('audioinput', saved.audioInputId);
     preferDevice('videoinput', saved.videoInputId);
     if (!autoOpenRef.current) return;
     if (saved.micOn) void setMic(true);
     if (saved.camOn) void setCamera(true);
-  }, [session, preferDevice, setMic, setCamera]);
+  }, [session, lobbyVisible, stop, preferDevice, setMic, setCamera]);
 
   const localStream = media.stream;
 
@@ -126,17 +232,7 @@ export function App() {
   };
 
   const handleJoin = (): void => {
-    const trimmedRoom = room.trim();
-    if (!trimmedRoom) {
-      setError('Informe o nome da sala.');
-      return;
-    }
-    // A senha não é aparada: o servidor compara exatamente o que foi digitado.
-    const passwordError = validateRoomPassword(password);
-    if (passwordError) {
-      setError(passwordError);
-      return;
-    }
+    if (!selectedServer || selectedChannel?.type !== 'voice') return;
     // Dispositivo ainda abrindo (aguardando permissão): entra assim que terminar.
     if (media.pending.audioinput || media.pending.videoinput) {
       setJoinQueued(true);
@@ -149,15 +245,20 @@ export function App() {
     // câmera nem microfone, entra só ouvindo e pode ligar os dois na sala.
     media.ensureStream();
     media.clearLastIssue();
-    updatePrefs({ room: trimmedRoom, nickname: nickname.trim() });
-    const finalNickname = nickname.trim() || `user-${userId.slice(0, 4)}`;
-    setRoom(trimmedRoom);
-    setNickname(finalNickname);
-    setSession({ room: trimmedRoom, nickname: finalNickname, password });
+    // "Entrar" com uma chamada em outro canal (voltou no histórico, por exemplo): é uma troca.
+    if (session && session.channelId !== selectedChannel.id) {
+      beginTransition(selectedChannel.id, selectedChannel.name);
+    }
+    setSession({
+      channelId: selectedChannel.id,
+      serverId: selectedServer.id,
+      serverName: selectedServer.name,
+      channelName: selectedChannel.name,
+    });
   };
 
   // Entrada pedida enquanto um dispositivo abria: conclui quando ele termina
-  // (aberto ou recusado — sem permissão, entra sem ele).
+  // (aberto ou recusado: sem permissão, entra sem ele).
   const handleJoinRef = useRef(handleJoin);
   handleJoinRef.current = handleJoin;
   const devicesPending = media.pending.audioinput || media.pending.videoinput;
@@ -203,23 +304,27 @@ export function App() {
     releasePtt();
     autoOpenRef.current = false; // saiu: o lobby não religa câmera nem microfone
     setDevicesOpen(false);
+    setJoinQueued(false);
+    setNavTarget(null);
+    resetTransition();
     setSession(null);
-    setPassword('');
     stop();
-  }, [stop, releasePtt]);
+  }, [stop, releasePtt, resetTransition]);
 
-  // O servidor recusou a senha (4004): volta à tela de entrada com o erro,
-  // mantendo sala e apelido, e libera câmera e microfone. O lobby reabre as
-  // escolhas do usuário: ele ainda está entrando.
-  const handleWrongPassword = useCallback((): void => {
-    releasePtt();
-    autoOpenRef.current = true;
-    setDevicesOpen(false);
-    setSession(null);
-    setPassword('');
-    stop();
-    setError(WRONG_PASSWORD_MESSAGE);
-  }, [stop, releasePtt]);
+  // Voltar à tela da chamada (o painel da chamada, na coluna de canais).
+  const handleReturnToCall = (): void => {
+    if (session) navigate(`/app/${session.serverId}/${session.channelId}`);
+  };
+
+  // Pedido de entrada que ficou para trás (o usuário trocou de canal enquanto o dispositivo abria).
+  useEffect(() => {
+    if (joinQueued && !lobbyVisible) setJoinQueued(false);
+  }, [joinQueued, lobbyVisible]);
+
+  const handleLogout = (): void => {
+    handleLeave();
+    logout();
+  };
 
   const handleDeviceChange = useCallback(
     async (kind: DeviceKind, deviceId: string): Promise<void> => {
@@ -258,75 +363,177 @@ export function App() {
     audiooutput: audioOutputId,
   };
 
+  // O ProtectedRoute garante o login; isto só estreita o tipo.
+  if (!user || !token) return null;
+
+  // Só dono e admins gerenciam convites (o servidor confere de novo).
+  const canInvite = selectedServer?.role === 'owner' || selectedServer?.role === 'admin';
+
+  // Chamada ativa: a sala fica montada enquanto durar, mesmo com outro canal na tela.
+  const callActive = session !== null && localStream !== null;
+  const viewingCall = callActive && (selectedChannel?.id === session.channelId || navTarget === session.channelId);
+  const callContent = callActive ? (
+    <>
+      <RoomView
+        room={session.channelId}
+        roomLabel={`${session.serverName} / ${session.channelName}`}
+        nickname={user.username}
+        token={token}
+        onUnauthorized={logout}
+        localStream={localStream}
+        micOn={media.micOn}
+        camOn={media.camOn}
+        audioOutputId={audioOutputId}
+        onToggleMute={toggleMic}
+        onToggleCamera={toggleCam}
+        onOpenDevices={() => setDevicesOpen(true)}
+        onLeave={handleLeave}
+        globalShortcuts={globalShortcuts}
+        onHideToTray={desktop.hideToTray ?? undefined}
+        transmitting={transmitting}
+        micAvailable={media.micAvailable}
+        ptt={pttControls}
+      />
+      <DeviceSelector
+        open={devicesOpen}
+        onOpenChange={setDevicesOpen}
+        currentDevices={currentDevices}
+        onDeviceChange={handleDeviceChange}
+        previewStream={localStream}
+        extraSettings={
+          <PushToTalkSettings
+            mode={ptt.mode}
+            onModeChange={ptt.setMode}
+            code={ptt.code}
+            onCodeChange={ptt.setCode}
+            isDesktop={desktop.isDesktop}
+          />
+        }
+      />
+      {/* Falha ao ligar câmera/microfone ou dispositivo desconectado durante a chamada. */}
+      <MediaIssueNotice issue={media.lastIssue} onDismiss={media.clearLastIssue} />
+    </>
+  ) : null;
+
+  const lobbyContent = (
+    <PreCallLobby
+      room={selectedChannel?.id ?? ''}
+      nickname={user.username}
+      password=""
+      onRoomChange={noop}
+      onNicknameChange={noop}
+      onPasswordChange={noop}
+      onSubmit={handleJoin}
+      isJoining={joinQueued}
+      error={error}
+      stream={localStream}
+      micOn={media.micOn}
+      camOn={media.camOn}
+      pending={media.pending}
+      issues={media.issues}
+      onToggleMic={handleLobbyToggleMic}
+      onToggleCam={handleLobbyToggleCam}
+      devices={{
+        audioinput: media.selectedDevices.audioinput,
+        videoinput: media.selectedDevices.videoinput,
+        audiooutput: audioOutputId,
+      }}
+      onDeviceChange={handleLobbyDeviceChange}
+      onOpenAudioTest={() => setAudioTestOpen(true)}
+      channel={
+        selectedServer && selectedChannel
+          ? { serverName: selectedServer.name, channelName: selectedChannel.name }
+          : undefined
+      }
+    />
+  );
+
   return (
     <MotionConfig reducedMotion="user">
-      {session && localStream ? (
-        <>
-          <RoomView
-            room={session.room}
-            nickname={session.nickname}
-            password={session.password}
-            onWrongPassword={handleWrongPassword}
-            localStream={localStream}
-            micOn={media.micOn}
-            camOn={media.camOn}
-            audioOutputId={audioOutputId}
-            onToggleMute={toggleMic}
-            onToggleCamera={toggleCam}
-            onOpenDevices={() => setDevicesOpen(true)}
-            onLeave={handleLeave}
-            globalShortcuts={globalShortcuts}
-            onHideToTray={desktop.hideToTray ?? undefined}
-            transmitting={transmitting}
-            micAvailable={media.micAvailable}
-            ptt={pttControls}
-          />
-          <DeviceSelector
-            open={devicesOpen}
-            onOpenChange={setDevicesOpen}
-            currentDevices={currentDevices}
-            onDeviceChange={handleDeviceChange}
-            previewStream={localStream}
-            extraSettings={
-              <PushToTalkSettings
-                mode={ptt.mode}
-                onModeChange={ptt.setMode}
-                code={ptt.code}
-                onCodeChange={ptt.setCode}
-                isDesktop={desktop.isDesktop}
+      <div className="flex h-dvh min-h-0 bg-velt-bg-primary text-velt-text-primary">
+        <ServerSidebar
+          servers={servers ?? []}
+          selectedServerId={selectedServer?.id ?? null}
+          callServerId={session?.serverId ?? null}
+          isLoading={serversQuery.isPending}
+          onSelect={handleSelectServer}
+          onCreate={() => setCreateOpen(true)}
+        />
+        <ChannelSidebar
+          server={selectedServer}
+          channels={channels ?? []}
+          isLoading={selectedServer !== null && channelsQuery.isPending}
+          error={channelsQuery.isError ? channelsQuery.error.message : null}
+          selectedChannelId={selectedChannel?.id ?? null}
+          callChannelId={session?.channelId ?? null}
+          user={user}
+          onSelect={handleSelectChannel}
+          onLogout={handleLogout}
+          callSlot={
+            callActive ? (
+              <CallStatusBar
+                label={`${session.serverName} / ${session.channelName}`}
+                migratingTo={transition?.channelName ?? null}
+                viewingCall={viewingCall}
+                onReturn={handleReturnToCall}
+                onLeave={handleLeave}
               />
-            }
-          />
-          {/* Falha ao ligar câmera/microfone ou dispositivo desconectado durante a chamada. */}
-          <MediaIssueNotice issue={media.lastIssue} onDismiss={media.clearLastIssue} />
-        </>
-      ) : (
-        <PreCallLobby
-          room={room}
-          nickname={nickname}
-          password={password}
-          onRoomChange={setRoom}
-          onNicknameChange={setNickname}
-          onPasswordChange={setPassword}
-          onSubmit={handleJoin}
-          isJoining={joinQueued}
-          error={error}
-          stream={localStream}
-          micOn={media.micOn}
-          camOn={media.camOn}
-          pending={media.pending}
-          issues={media.issues}
-          onToggleMic={handleLobbyToggleMic}
-          onToggleCam={handleLobbyToggleCam}
-          devices={{
-            audioinput: media.selectedDevices.audioinput,
-            videoinput: media.selectedDevices.videoinput,
-            audiooutput: audioOutputId,
-          }}
-          onDeviceChange={handleLobbyDeviceChange}
-          onOpenAudioTest={() => setAudioTestOpen(true)}
+            ) : undefined
+          }
+          onInvite={canInvite ? () => setInviteOpen(true) : undefined}
+          membersSlot={
+            <MemberList
+              members={membersQuery.data ?? []}
+              isLoading={membersQuery.isPending}
+              error={membersQuery.isError ? membersQuery.error.message : null}
+              currentUserId={user.id}
+              stale={!presenceConnected}
+            />
+          }
+        />
+        <div className="flex min-w-0 flex-1 flex-col">
+          {serversQuery.isError && (
+            <div
+              role="alert"
+              className="m-4 flex items-center gap-3 rounded-md border border-velt-error/30 bg-velt-error/10 px-4 py-3 text-sm text-velt-error"
+            >
+              <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="flex-1">{serversQuery.error.message}</span>
+              <Button size="sm" onClick={() => void serversQuery.refetch()}>
+                Tentar de novo
+              </Button>
+            </div>
+          )}
+          <div className="relative min-h-0 flex-1">
+            <MainContentArea
+              server={selectedServer}
+              channel={selectedChannel}
+              hasServers={(servers?.length ?? 0) > 0}
+              onCreateServer={() => setCreateOpen(true)}
+              voice={viewingCall ? null : lobbyContent}
+            />
+            {/*
+              A sala é irmã (não filha) do conteúdo do canal, então não desmonta ao navegar:
+              o WebSocket, as conexões P2P e o áudio seguem. Escondida (display: none), os
+              <video> continuam tocando.
+            */}
+            {callActive && (
+              <div className={viewingCall ? 'absolute inset-0 z-10 bg-velt-bg-primary' : 'hidden'}>{callContent}</div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <CreateServerDialog open={createOpen} onOpenChange={setCreateOpen} onCreate={handleCreateServer} />
+      {selectedServer && canInvite && (
+        <InviteModal
+          open={inviteOpen}
+          onOpenChange={setInviteOpen}
+          serverId={selectedServer.id}
+          serverName={selectedServer.name}
         />
       )}
+
       {/* Só no lobby: fechar o modal (ou entrar na sala) libera o microfone do teste. */}
       <AudioTestDialog
         open={audioTestOpen && !session}

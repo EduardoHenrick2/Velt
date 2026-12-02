@@ -12,6 +12,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"velt/server/internal/auth"
 	"velt/server/internal/hub"
 	"velt/server/internal/limit"
 	"velt/server/internal/models"
@@ -22,6 +23,7 @@ type WebSocket struct {
 	hub      *hub.Hub
 	upgrader websocket.Upgrader
 	limits   Limits
+	tokens   *auth.Tokens // nil = anonymous mode (no accounts)
 }
 
 // Limits are the abuse limits applied by the handler (protocol.md, "Limites
@@ -50,6 +52,14 @@ type Option func(*WebSocket)
 // WithLimits applies abuse limits.
 func WithLimits(l Limits) Option {
 	return func(s *WebSocket) { s.limits = l }
+}
+
+// WithTokens turns on account authentication: every connection must carry a
+// valid JWT (query parameter "token" or "Authorization: Bearer"), and the room
+// identity comes from the token, not from the URL. Without it the handler keeps
+// the anonymous behavior (protocol.md, "Autenticação").
+func WithTokens(t *auth.Tokens) Option {
+	return func(s *WebSocket) { s.tokens = t }
 }
 
 // NewWebSocket creates the handler. allowedOrigins is a list of exact Origin
@@ -97,32 +107,77 @@ func (s *WebSocket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return // Upgrade already replied with an HTTP error.
 	}
 
-	room, userID, nickname, password, ok := parseQuery(r)
+	// Token first: without a valid one nothing else about the request is trusted.
+	var account *auth.Claims
+	if s.tokens != nil {
+		claims, err := s.authenticate(r)
+		if err != nil {
+			closeWith(conn, models.CloseUnauthorized, "unauthorized")
+			return
+		}
+		account = &claims
+	}
+
+	room, userID, nickname, password, ok := parseQuery(r, account)
 	if !ok {
 		closeWith(conn, models.CloseInvalidProtocol, "invalid connection parameters")
 		return
 	}
 
-	// Brute-force limit. Every attempt with a password takes a token up front,
-	// so concurrent guesses from one IP cannot all slip through; the token is
-	// refunded unless the password turns out wrong. With no token left the join
-	// is refused before any check, so the answer says nothing about the
-	// password. 1013 is not fatal: a legitimate client retries with backoff and
-	// gets in once a token is back.
+	client := hub.NewClient(room, userID, nickname)
+	// The id is the account id: a newer connection of the same account takes
+	// the seat instead of failing with 4002 (reconnects, second device).
+	client.Replace = account != nil
+	// admit applies the password brute-force limit (1013 is not fatal: a
+	// legitimate client retries with backoff and gets in once a token is back).
+	err = s.admit(ip, room, userID, password, func(ctx context.Context) error {
+		return s.hub.JoinWithPassword(ctx, client, password)
+	})
+	if err != nil {
+		code, reason := entryCloseCode(err)
+		closeWith(conn, code, reason)
+		return
+	}
+	log.Printf("join room=%q user=%q protected=%t account=%t", room, userID, password != "", account != nil)
+
+	writerDone := make(chan struct{})
+	go func() {
+		defer close(writerDone)
+		s.writePump(conn, client)
+	}()
+
+	s.readPump(conn, client, ip)
+
+	// Leave closes client.Send, which ends writePump; wait so nothing leaks.
+	s.hub.Leave(client)
+	<-writerDone
+	// client.Room is the last room: the read loop that rewrites it has returned.
+	log.Printf("leave room=%q user=%q dropped=%d", client.Room, userID, client.Dropped())
+}
+
+// errPasswordBudget: the client IP used up its wrong-password budget. Joins that
+// carry a password are refused before any check, so the answer says nothing
+// about the password.
+var errPasswordBudget = errors.New("password attempts blocked")
+
+// admit runs one room entry (a join at connection time or a channel_switch)
+// under the brute-force limit. Every attempt with a password takes a token up
+// front, so concurrent guesses from one IP cannot all slip through; the token
+// is refunded unless the password turns out wrong. With no token left the
+// entry is refused with errPasswordBudget before any check. The password is
+// never logged, only that it did not match.
+func (s *WebSocket) admit(ip, room, userID, password string, enter func(ctx context.Context) error) error {
 	reserved := false
 	if password != "" {
 		if !s.limits.PasswordFailures.Allow(ip, time.Now()) {
 			log.Printf("password attempts blocked room=%q user=%q", room, userID)
-			closeWith(conn, websocket.CloseTryAgainLater, "server busy")
-			return
+			return errPasswordBudget
 		}
 		reserved = true
 	}
-
-	client := hub.NewClient(room, userID, nickname)
 	// Own context: after the upgrade (hijack) r.Context() no longer follows the connection.
 	ctx, cancel := context.WithTimeout(context.Background(), passwordCheckTimeout)
-	err = s.hub.JoinWithPassword(ctx, client, password)
+	err := enter(ctx)
 	cancel()
 	wrongPassword := errors.Is(err, hub.ErrWrongPassword)
 	switch {
@@ -131,51 +186,58 @@ func (s *WebSocket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case !reserved && wrongPassword:
 		s.limits.PasswordFailures.Allow(ip, time.Now()) // missing password on a protected room
 	}
-	if err != nil {
-		switch {
-		case wrongPassword:
-			// Never log the password, only that it did not match.
-			log.Printf("wrong room password room=%q user=%q", room, userID)
-			closeWith(conn, models.CloseWrongPassword, "wrong password")
-		case errors.Is(err, hub.ErrRoomFull):
-			closeWith(conn, models.CloseRoomFull, "room full")
-		case errors.Is(err, hub.ErrDuplicateUser):
-			closeWith(conn, models.CloseDuplicateUser, "duplicate user")
-		case errors.Is(err, hub.ErrTooManyRooms), errors.Is(err, hub.ErrBusy):
-			// Standard "try again later": the client is not told to give up.
-			closeWith(conn, websocket.CloseTryAgainLater, "server busy")
-		default:
-			closeWith(conn, websocket.CloseInternalServerErr, "internal error")
-		}
-		return
+	if wrongPassword {
+		log.Printf("wrong room password room=%q user=%q", room, userID)
 	}
-	log.Printf("join room=%q user=%q protected=%t", room, userID, password != "")
+	return err
+}
 
-	writerDone := make(chan struct{})
-	go func() {
-		defer close(writerDone)
-		s.writePump(conn, client)
-	}()
-
-	s.readPump(conn, client)
-
-	// Leave closes client.Send, which ends writePump; wait so nothing leaks.
-	s.hub.Leave(client)
-	<-writerDone
-	log.Printf("leave room=%q user=%q dropped=%d", room, userID, client.Dropped())
+// entryCloseCode maps a refused room entry to the WebSocket close code of
+// protocol.md ("Error Codes"). 1013 is the standard "try again later": the
+// client is not told to give up.
+func entryCloseCode(err error) (int, string) {
+	switch {
+	case errors.Is(err, hub.ErrWrongPassword):
+		return models.CloseWrongPassword, "wrong password"
+	case errors.Is(err, hub.ErrRoomFull):
+		return models.CloseRoomFull, "room full"
+	case errors.Is(err, hub.ErrDuplicateUser):
+		return models.CloseDuplicateUser, "duplicate user"
+	case errors.Is(err, hub.ErrTooManyRooms), errors.Is(err, hub.ErrBusy), errors.Is(err, errPasswordBudget):
+		return websocket.CloseTryAgainLater, "server busy"
+	default:
+		return websocket.CloseInternalServerErr, "internal error"
+	}
 }
 
 // passwordCheckTimeout bounds the wait for a password-hashing slot. Past it the
 // join gets 1013 and the client retries with backoff.
 const passwordCheckTimeout = 5 * time.Second
 
+// authenticate verifies the account token from the query string or, for clients
+// that can set headers, from "Authorization: Bearer".
+func (s *WebSocket) authenticate(r *http.Request) (auth.Claims, error) {
+	raw := r.URL.Query().Get("token")
+	if raw == "" {
+		raw, _ = auth.FromRequestHeader(r.Header.Get("Authorization"))
+	}
+	return s.tokens.Parse(raw)
+}
+
 // parseQuery reads the connection parameters. The password is optional ("" =
 // open room) and is used as is, without trimming: it must match exactly.
-func parseQuery(r *http.Request) (room, userID, nickname, password string, ok bool) {
+//
+// With an account, userId and nickname come from the verified token and the
+// URL values are ignored, so nobody can speak as someone else.
+func parseQuery(r *http.Request, account *auth.Claims) (room, userID, nickname, password string, ok bool) {
 	q := r.URL.Query()
 	room = strings.TrimSpace(q.Get("room"))
-	userID = strings.TrimSpace(q.Get("userId"))
-	nickname = strings.TrimSpace(q.Get("nickname"))
+	if account != nil {
+		userID, nickname = account.UserID, account.Username
+	} else {
+		userID = strings.TrimSpace(q.Get("userId"))
+		nickname = strings.TrimSpace(q.Get("nickname"))
+	}
 	for _, v := range []string{room, userID, nickname} {
 		if v == "" || len(v) > models.MaxIDLength {
 			return "", "", "", "", false
@@ -199,7 +261,7 @@ func closeWith(conn *websocket.Conn, code int, reason string) {
 
 // readPump reads JSON frames and hands them to the hub. It returns when the
 // connection fails or the client violates the protocol.
-func (s *WebSocket) readPump(conn *websocket.Conn, c *hub.Client) {
+func (s *WebSocket) readPump(conn *websocket.Conn, c *hub.Client, ip string) {
 	conn.SetReadLimit(models.MaxMessageSize)
 	_ = conn.SetReadDeadline(time.Now().Add(models.PongWait))
 	conn.SetPongHandler(func(string) error {
@@ -210,6 +272,7 @@ func (s *WebSocket) readPump(conn *websocket.Conn, c *hub.Client) {
 	// answered: the limits are far above what a real call needs.
 	messages := limit.NewBucket(s.limits.MessageRate, s.limits.MessageBurst)
 	chats := limit.NewBucket(s.limits.ChatRate, s.limits.ChatBurst)
+	switches := limit.NewBucket(models.SwitchRate, models.SwitchBurst)
 	var rateDropped uint64
 	dropForRate := func(kind string) {
 		rateDropped++
@@ -252,6 +315,22 @@ func (s *WebSocket) readPump(conn *websocket.Conn, c *hub.Client) {
 			return
 		}
 
+		if msg.Type == models.TypeChannelSwitch {
+			if !switches.Allow(now) {
+				log.Printf("switch rate limit room=%q user=%q", c.Room, c.ID)
+				s.closeFrom(conn, websocket.CloseTryAgainLater, "too many room switches")
+				return
+			}
+			if err := s.switchRoom(c, ip, msg); err != nil {
+				code, reason := entryCloseCode(err)
+				if code == websocket.CloseInternalServerErr {
+					log.Printf("switch error room=%q user=%q: %v", c.Room, c.ID, err)
+				}
+				s.closeFrom(conn, code, reason)
+				return
+			}
+			continue
+		}
 		if msg.Type == models.TypeChat && !chats.Allow(now) {
 			dropForRate("chat")
 			continue
@@ -267,6 +346,34 @@ func (s *WebSocket) readPump(conn *websocket.Conn, c *hub.Client) {
 	}
 }
 
+// switchRoom handles a channel_switch request: it moves the connection to the
+// requested room (protocol.md, "Troca de canal") under the same password
+// brute-force limit as a join. A refusal leaves the client where it was; the
+// caller then closes the connection with the code for that refusal.
+func (s *WebSocket) switchRoom(c *hub.Client, ip string, msg *models.Message) error {
+	var req models.ChannelSwitchRequest
+	if err := json.Unmarshal(msg.Payload, &req); err != nil {
+		return err // cannot happen: Validate normalized the payload
+	}
+	from := c.Room
+	err := s.admit(ip, req.To, c.ID, req.Password, func(ctx context.Context) error {
+		return s.hub.SwitchRoom(ctx, c, req.To, req.Password)
+	})
+	if err != nil {
+		return err
+	}
+	log.Printf("switch user=%q from=%q to=%q protected=%t", c.ID, from, c.Room, req.Password != "")
+	return nil
+}
+
+// closeFrom asks the peer to close from the read loop. Only a control frame is
+// written (safe next to writePump); the ServeHTTP epilogue then removes the
+// client, which ends writePump and closes the socket.
+func (s *WebSocket) closeFrom(conn *websocket.Conn, code int, reason string) {
+	_ = conn.WriteControl(websocket.CloseMessage,
+		websocket.FormatCloseMessage(code, reason), time.Now().Add(models.WriteWait))
+}
+
 // writePump drains client.Send into the socket and sends periodic pings.
 func (s *WebSocket) writePump(conn *websocket.Conn, c *hub.Client) {
 	ticker := time.NewTicker(models.PingPeriod)
@@ -280,8 +387,13 @@ func (s *WebSocket) writePump(conn *websocket.Conn, c *hub.Client) {
 		case data, open := <-c.Send:
 			_ = conn.SetWriteDeadline(time.Now().Add(models.WriteWait))
 			if !open {
+				// A replaced session says so (4006); everyone else closes normally.
+				code, reason := websocket.CloseNormalClosure, ""
+				if replaced := c.CloseCode(); replaced != 0 {
+					code, reason = replaced, "session replaced"
+				}
 				_ = conn.WriteMessage(websocket.CloseMessage,
-					websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
+					websocket.FormatCloseMessage(code, reason))
 				return
 			}
 			if err := conn.WriteMessage(websocket.TextMessage, data); err != nil {

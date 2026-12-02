@@ -1,0 +1,146 @@
+// server/internal/api/auth_handlers.go
+package api
+
+import (
+	"errors"
+	"net/http"
+	"net/mail"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+
+	"gorm.io/gorm"
+
+	"velt/server/internal/auth"
+	"velt/server/internal/models"
+)
+
+const (
+	minUsernameLength = 3
+	maxUsernameLength = 32
+	maxEmailLength    = 254
+)
+
+var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+
+type registerRequest struct {
+	Username string `json:"username"`
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+type loginRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+type authResponse struct {
+	Token string      `json:"token"`
+	User  models.User `json:"user"`
+}
+
+// validateRegistration returns the normalized username and e-mail, or the
+// message to show the user.
+func validateRegistration(req registerRequest) (username, email, problem string) {
+	username = strings.TrimSpace(req.Username)
+	if n := utf8.RuneCountInString(username); n < minUsernameLength || n > maxUsernameLength || !usernamePattern.MatchString(username) {
+		return "", "", "usuário: 3 a 32 caracteres (letras, números, _ . -)"
+	}
+	email = strings.ToLower(strings.TrimSpace(req.Email))
+	addr, err := mail.ParseAddress(email)
+	// ParseAddress also accepts "Name <a@b.c>"; only the bare address is valid here.
+	if err != nil || addr.Address != email || len(email) > maxEmailLength {
+		return "", "", "e-mail inválido"
+	}
+	if len(req.Password) < auth.MinPasswordLength || len(req.Password) > auth.MaxPasswordBytes {
+		return "", "", "senha: 8 a 72 bytes"
+	}
+	return username, email, ""
+}
+
+// register creates an account and signs the caller in.
+func (a *API) register(w http.ResponseWriter, r *http.Request) {
+	var req registerRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	username, email, problem := validateRegistration(req)
+	if problem != "" {
+		writeError(w, http.StatusBadRequest, problem)
+		return
+	}
+	hash, err := auth.HashPassword(req.Password)
+	if err != nil {
+		serverError(w, "hash password", err)
+		return
+	}
+	user := models.User{Username: username, Email: email, PasswordHash: hash}
+	if err := a.db.WithContext(r.Context()).Create(&user).Error; err != nil {
+		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			writeError(w, http.StatusConflict, "usuário ou e-mail já cadastrado")
+			return
+		}
+		serverError(w, "create user", err)
+		return
+	}
+	a.respondWithToken(w, http.StatusCreated, user)
+}
+
+// login checks the credentials. Unknown e-mail and wrong password answer the
+// same and cost the same time, so the endpoint does not reveal which e-mails
+// have an account.
+func (a *API) login(w http.ResponseWriter, r *http.Request) {
+	var req loginRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+	// Hard-stop oversized input before spending bcrypt time on it.
+	if email == "" || len(email) > maxEmailLength || len(req.Password) > auth.MaxPasswordBytes {
+		auth.BurnPasswordCheck(req.Password)
+		writeError(w, http.StatusUnauthorized, "credenciais inválidas")
+		return
+	}
+	var user models.User
+	err := a.db.WithContext(r.Context()).Where("email = ?", email).Take(&user).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		auth.BurnPasswordCheck(req.Password)
+		writeError(w, http.StatusUnauthorized, "credenciais inválidas")
+		return
+	case err != nil:
+		serverError(w, "find user", err)
+		return
+	}
+	if !auth.CheckPassword(user.PasswordHash, req.Password) {
+		writeError(w, http.StatusUnauthorized, "credenciais inválidas")
+		return
+	}
+	a.respondWithToken(w, http.StatusOK, user)
+}
+
+func (a *API) respondWithToken(w http.ResponseWriter, status int, user models.User) {
+	token, err := a.tokens.Issue(user.ID, user.Username)
+	if err != nil {
+		serverError(w, "issue token", err)
+		return
+	}
+	writeJSON(w, status, authResponse{Token: token, User: user})
+}
+
+// me returns the signed-in account. The client calls it at startup to learn
+// whether the stored token is still good (the account may have been deleted).
+func (a *API) me(w http.ResponseWriter, r *http.Request) {
+	claims, _ := auth.FromContext(r.Context())
+	var user models.User
+	err := a.db.WithContext(r.Context()).Where("id = ?", claims.UserID).Take(&user).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		writeError(w, http.StatusUnauthorized, "não autenticado")
+		return
+	case err != nil:
+		serverError(w, "find me", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]models.User{"user": user})
+}

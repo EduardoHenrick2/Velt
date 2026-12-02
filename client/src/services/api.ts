@@ -1,0 +1,206 @@
+// client/src/services/api.ts
+//
+// Cliente da API REST (/api/*) do servidor Velt. Contrato:
+// .kiro/specs/protocol.md ("HTTP: API REST"). O endereço é o mesmo do servidor de
+// sinalização, com ws→http e wss→https.
+
+import type {
+  AcceptInviteResponse,
+  AuthResponse,
+  AuthUser,
+  Channel,
+  CreateInviteOptions,
+  Invite,
+  InvitePreview,
+  Member,
+  ServerSummary,
+} from '../types/api';
+import type { ChannelMessage, MessagesPage } from '../types/channelChat';
+import { parseMessagesPage, parseSentMessage } from './channelChat';
+import { signalingHttpUrl } from './webrtcConfig';
+
+/** Erro de uma chamada à API. `status` 0 = sem resposta (rede, CORS, servidor fora do ar). */
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+let unauthorizedHandler: (() => void) | null = null;
+
+/**
+ * Registra o que fazer quando o servidor recusa o token de uma chamada
+ * autenticada (vencido, conta apagada, segredo trocado): em geral, sair.
+ */
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
+const NETWORK_ERROR = 'Não foi possível falar com o servidor. Confira a conexão e tente de novo.';
+const REQUEST_TIMEOUT_MS = 15_000;
+
+interface RequestOptions {
+  token?: string;
+  body?: unknown;
+  signal?: AbortSignal;
+}
+
+function errorMessage(body: unknown, status: number): string {
+  if (typeof body === 'object' && body !== null) {
+    const message = (body as Record<string, unknown>)['error'];
+    if (typeof message === 'string' && message !== '') return message;
+  }
+  return status === 429 ? 'Muitas tentativas. Aguarde um pouco.' : `Erro ${status} no servidor.`;
+}
+
+async function request<T>(method: 'GET' | 'POST' | 'DELETE', path: string, options: RequestOptions = {}): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (options.token) headers['Authorization'] = `Bearer ${options.token}`;
+  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+
+  let response: Response;
+  try {
+    response = await fetch(signalingHttpUrl(path), {
+      method,
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      signal,
+    });
+  } catch (error) {
+    if (options.signal?.aborted) throw error; // cancelamento pedido por quem chamou
+    throw new ApiError(0, NETWORK_ERROR);
+  }
+
+  let payload: unknown = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  if (!response.ok) {
+    // Só chamadas autenticadas: um 401 no login é "senha errada", não "sessão vencida".
+    if (response.status === 401 && options.token) unauthorizedHandler?.();
+    throw new ApiError(response.status, errorMessage(payload, response.status));
+  }
+  return payload as T;
+}
+
+function isAuthResponse(value: unknown): value is AuthResponse {
+  if (typeof value !== 'object' || value === null) return false;
+  const v = value as Record<string, unknown>;
+  const user = v['user'];
+  return (
+    typeof v['token'] === 'string' &&
+    typeof user === 'object' &&
+    user !== null &&
+    typeof (user as Record<string, unknown>)['id'] === 'string' &&
+    typeof (user as Record<string, unknown>)['username'] === 'string'
+  );
+}
+
+async function authenticate(path: string, body: Record<string, string>): Promise<AuthResponse> {
+  const result = await request<unknown>('POST', path, { body });
+  if (!isAuthResponse(result)) throw new ApiError(502, 'Resposta inesperada do servidor.');
+  return result;
+}
+
+export const api = {
+  register: (username: string, email: string, password: string): Promise<AuthResponse> =>
+    authenticate('/api/auth/register', { username, email, password }),
+
+  login: (email: string, password: string): Promise<AuthResponse> =>
+    authenticate('/api/auth/login', { email, password }),
+
+  me: async (token: string, signal?: AbortSignal): Promise<AuthUser> =>
+    (await request<{ user: AuthUser }>('GET', '/api/me', { token, signal })).user,
+
+  listServers: async (token: string, signal?: AbortSignal): Promise<ServerSummary[]> =>
+    (await request<{ servers: ServerSummary[] }>('GET', '/api/servers', { token, signal })).servers,
+
+  createServer: async (token: string, name: string): Promise<ServerSummary> =>
+    (await request<{ server: ServerSummary }>('POST', '/api/servers', { token, body: { name } })).server,
+
+  listMembers: async (token: string, serverId: string, signal?: AbortSignal): Promise<Member[]> =>
+    (
+      await request<{ members: Member[] }>('GET', `/api/servers/${encodeURIComponent(serverId)}/members`, {
+        token,
+        signal,
+      })
+    ).members,
+
+  createInvite: async (token: string, serverId: string, options: CreateInviteOptions): Promise<Invite> =>
+    (
+      await request<{ invite: Invite }>('POST', `/api/servers/${encodeURIComponent(serverId)}/invite`, {
+        token,
+        body: options,
+      })
+    ).invite,
+
+  listInvites: async (token: string, serverId: string, signal?: AbortSignal): Promise<Invite[]> =>
+    (
+      await request<{ invites: Invite[] }>('GET', `/api/servers/${encodeURIComponent(serverId)}/invites`, {
+        token,
+        signal,
+      })
+    ).invites,
+
+  revokeInvite: async (token: string, code: string): Promise<void> => {
+    await request<null>('DELETE', `/api/invites/${encodeURIComponent(code)}`, { token });
+  },
+
+  /** Pública: serve para mostrar o servidor antes do login. Não usa o convite. */
+  previewInvite: async (code: string, signal?: AbortSignal): Promise<InvitePreview> =>
+    (await request<{ server: InvitePreview }>('GET', `/api/invites/${encodeURIComponent(code)}`, { signal })).server,
+
+  acceptInvite: (token: string, code: string): Promise<AcceptInviteResponse> =>
+    request<AcceptInviteResponse>('POST', `/api/invites/${encodeURIComponent(code)}/accept`, { token }),
+
+  listChannels: async (token: string, serverId: string, signal?: AbortSignal): Promise<Channel[]> =>
+    (
+      await request<{ channels: Channel[] }>('GET', `/api/servers/${encodeURIComponent(serverId)}/channels`, {
+        token,
+        signal,
+      })
+    ).channels,
+  /**
+   * Uma página do histórico de um canal de texto, da mais antiga para a mais
+   * recente. Sem `before`, a página mais recente; com ele, a que vem antes do cursor.
+   */
+  listMessages: async (
+    token: string,
+    channelId: string,
+    options: { before?: string | null; limit?: number; signal?: AbortSignal } = {},
+  ): Promise<MessagesPage> => {
+    const query = new URLSearchParams();
+    if (options.limit !== undefined) query.set('limit', String(options.limit));
+    if (options.before) query.set('before', options.before);
+    const suffix = query.size > 0 ? `?${query.toString()}` : '';
+    const page = parseMessagesPage(
+      await request<unknown>('GET', `/api/channels/${encodeURIComponent(channelId)}/messages${suffix}`, {
+        token,
+        signal: options.signal,
+      }),
+    );
+    if (!page) throw new ApiError(502, 'Resposta inesperada do servidor.');
+    return page;
+  },
+  /** Envia uma mensagem. O mesmo texto também chega a todos pelo WebSocket (inclusive a quem enviou). */
+  sendMessage: async (token: string, channelId: string, content: string): Promise<ChannelMessage> => {
+    const message = parseSentMessage(
+      await request<unknown>('POST', `/api/channels/${encodeURIComponent(channelId)}/messages`, {
+        token,
+        body: { content },
+      }),
+    );
+    if (!message) throw new ApiError(502, 'Resposta inesperada do servidor.');
+    return message;
+  },
+};

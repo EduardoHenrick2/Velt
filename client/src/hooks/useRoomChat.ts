@@ -24,7 +24,7 @@ export interface RoomChatApi extends ChatSnapshot {
  * excesso em silêncio).
  */
 export function useRoomChat(signaling: SignalingApi): RoomChatApi {
-  const { sendSignal, subscribe, subscribeOpen, connectionStatus } = signaling;
+  const { sendSignal, subscribe, subscribeOpen, subscribeSwitch, connectionStatus } = signaling;
 
   const sendRef = useRef(sendSignal);
   sendRef.current = sendSignal;
@@ -40,6 +40,9 @@ export function useRoomChat(signaling: SignalingApi): RoomChatApi {
 
   // Síncrono no `open`, antes de qualquer mensagem da conexão nova.
   useEffect(() => subscribeOpen(() => session.handleOpen()), [subscribeOpen, session]);
+
+  // Troca de canal na mesma conexão: o chat é da sala, então recomeça.
+  useEffect(() => subscribeSwitch(() => session.handleRoomSwitch()), [subscribeSwitch, session]);
 
   useEffect(
     () =>

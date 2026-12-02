@@ -83,8 +83,8 @@ export default defineConfig(({ command, mode }) => {
           cleanupOutdatedCaches: true,
           runtimeCaching: [
             {
-              // Nunca cacheia sinalização em tempo real nem credenciais TURN temporárias.
-              urlPattern: /\/(ws|ice-servers|health)(\?.*)?$/i,
+              // Nunca cacheia sinalização em tempo real, credenciais TURN temporárias nem a API (token e dados da conta).
+              urlPattern: /\/(ws|ice-servers|health|api\/.*)(\?.*)?$/i,
               handler: 'NetworkOnly',
             },
             {

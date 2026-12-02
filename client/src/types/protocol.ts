@@ -16,6 +16,8 @@ export enum MessageType {
   UserJoined = 'user-joined',
   UserLeft = 'user-left',
   Chat = 'chat',
+  /** Troca de sala na mesma conexão (protocol.md, "Troca de canal"). */
+  ChannelSwitch = 'channel_switch',
 }
 
 // ---------------------------------------------------------------------------
@@ -54,6 +56,17 @@ export interface ChatPayload {
   timestamp: number;
 }
 
+/**
+ * Aviso do servidor. Para quem trocou de sala (conclusão): `to` é a sala nova e
+ * a mensagem chega com `room` = sala nova. Para quem ficou na sala antiga, `to`
+ * não vem (o destino não é revelado) e `room` = sala antiga.
+ */
+export interface ChannelSwitchPayload {
+  userId: string;
+  nickname: string;
+  to?: string;
+}
+
 // ---------------------------------------------------------------------------
 // Mensagens (união discriminada por `type`)
 // ---------------------------------------------------------------------------
@@ -77,6 +90,7 @@ export type CandidateMessage = DirectedMessage<MessageType.Candidate, CandidateP
 export type UserJoinedMessage = BaseMessage<MessageType.UserJoined, UserJoinedPayload>;
 export type UserLeftMessage = BaseMessage<MessageType.UserLeft, UserLeftPayload>;
 export type ChatMessage = BaseMessage<MessageType.Chat, ChatPayload>;
+export type ChannelSwitchMessage = BaseMessage<MessageType.ChannelSwitch, ChannelSwitchPayload>;
 
 /** Qualquer mensagem recebida do servidor. */
 export type SignalMessage =
@@ -85,7 +99,8 @@ export type SignalMessage =
   | CandidateMessage
   | UserJoinedMessage
   | UserLeftMessage
-  | ChatMessage;
+  | ChatMessage
+  | ChannelSwitchMessage;
 
 /**
  * Mensagem que o cliente envia. `room` e `sender` são preenchidos pelo
@@ -108,6 +123,10 @@ export const CloseCode = {
   InvalidProtocol: 4003,
   /** Senha errada, ausente numa sala protegida ou informada numa sala aberta. */
   WrongPassword: 4004,
+  /** Token de login ausente, inválido ou vencido. */
+  Unauthorized: 4005,
+  /** Outra conexão da mesma conta entrou na sala e tomou o lugar desta. */
+  SessionReplaced: 4006,
 } as const;
 
 /** Fechamentos que NÃO devem causar reconexão automática com os mesmos parâmetros. */
@@ -116,7 +135,9 @@ export function isFatalCloseCode(code: number): boolean {
     code === CloseCode.RoomFull ||
     code === CloseCode.DuplicateUser ||
     code === CloseCode.InvalidProtocol ||
-    code === CloseCode.WrongPassword
+    code === CloseCode.WrongPassword ||
+    code === CloseCode.Unauthorized ||
+    code === CloseCode.SessionReplaced
   );
 }
 
@@ -146,6 +167,10 @@ export function isUserLeftMessage(msg: SignalMessage): msg is UserLeftMessage {
 
 export function isChatMessage(msg: SignalMessage): msg is ChatMessage {
   return msg.type === MessageType.Chat;
+}
+
+export function isChannelSwitchMessage(msg: SignalMessage): msg is ChannelSwitchMessage {
+  return msg.type === MessageType.ChannelSwitch;
 }
 
 // ---------------------------------------------------------------------------
@@ -191,6 +216,10 @@ function isChatPayload(p: unknown): p is ChatPayload {
   return isRecord(p) && isString(p['message']) && typeof p['timestamp'] === 'number';
 }
 
+function isChannelSwitchPayload(p: unknown): p is ChannelSwitchPayload {
+  return isRecord(p) && isString(p['userId']) && isString(p['nickname']) && (p['to'] === undefined || isString(p['to']));
+}
+
 /**
  * Valida um valor já decodificado do JSON e o converte em SignalMessage.
  * Retorna null se o formato não bate com o contrato.
@@ -231,6 +260,19 @@ export function toSignalMessage(value: unknown): SignalMessage | null {
     case MessageType.Chat:
       if (!isChatPayload(payload)) return null;
       return { type, room, sender, target, payload: { message: payload.message, timestamp: payload.timestamp } };
+    case MessageType.ChannelSwitch:
+      if (!isChannelSwitchPayload(payload)) return null;
+      return {
+        type,
+        room,
+        sender,
+        target,
+        payload: {
+          userId: payload.userId,
+          nickname: payload.nickname,
+          ...(payload.to !== undefined && { to: payload.to }),
+        },
+      };
   }
 }
 

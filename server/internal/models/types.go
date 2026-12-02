@@ -24,11 +24,14 @@ const (
 	MaxMessageSize = MaxPayloadSize + 1024
 )
 
-// WebSocket timing used by the handler.
+// WebSocket timing used by the handler. A dead connection (network drop with no
+// FIN) holds its seat in the room until PongWait runs out, so it is kept short:
+// two pings can be lost before the seat is freed. Browsers answer pings in the
+// network stack, so a busy or throttled page does not delay the pong.
 const (
 	WriteWait  = 10 * time.Second
-	PongWait   = 60 * time.Second
-	PingPeriod = (PongWait * 9) / 10
+	PongWait   = 25 * time.Second
+	PingPeriod = 10 * time.Second
 )
 
 // WebSocket close codes (application range 4000-4999).
@@ -37,6 +40,11 @@ const (
 	CloseDuplicateUser   = 4002
 	CloseInvalidProtocol = 4003
 	CloseWrongPassword   = 4004
+	// CloseUnauthorized: missing, invalid or expired account token.
+	CloseUnauthorized = 4005
+	// CloseSessionReplaced: another connection of the same account took this
+	// connection's place in the room.
+	CloseSessionReplaced = 4006
 )
 
 // Brute-force limit for room passwords: each client IP may get the password
@@ -53,6 +61,14 @@ type UserJoinedPayload struct {
 	UserID   string `json:"userId"`
 	Nickname string `json:"nickname"`
 }
+
+// Per-connection limit on room switches (channel_switch requests): a burst of
+// SwitchBurst, then SwitchRate per second. Over the limit the connection is
+// closed with 1013, since a dropped request would leave the client waiting.
+const (
+	SwitchRate  = 2.0
+	SwitchBurst = 4
+)
 
 // UserLeftPayload is the payload of user-left.
 type UserLeftPayload struct {
@@ -75,4 +91,20 @@ type CandidatePayload struct {
 type ChatPayload struct {
 	Message   string `json:"message"`
 	Timestamp int64  `json:"timestamp"`
+}
+
+// ChannelSwitchRequest is the payload a client sends in channel_switch to move
+// its connection to another room. Password is empty for an open room.
+type ChannelSwitchRequest struct {
+	To       string `json:"to"`
+	Password string `json:"password,omitempty"`
+}
+
+// ChannelSwitchPayload is the payload of the channel_switch the server sends.
+// To the client that moved (completion notice) it carries To; to the room it
+// left it does not, so the destination id is never revealed to third parties.
+type ChannelSwitchPayload struct {
+	UserID   string `json:"userId"`
+	Nickname string `json:"nickname"`
+	To       string `json:"to,omitempty"`
 }

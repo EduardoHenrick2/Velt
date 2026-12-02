@@ -104,3 +104,10 @@ cypress/screenshots/
 *.bak
 *.backup
 *.orig
+
+.vercel
+.env*
+!.env.example
+
+# Arquivos de exemplo sempre versionados (.env.example, .env.production.example)
+!.env*.example

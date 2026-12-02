@@ -1,0 +1,55 @@
+# docker-compose.yml
+#
+# Ambiente de DESENVOLVIMENTO: PostgreSQL local (e pgAdmin opcional).
+# Não é o deploy de produção (esse está em deploy/docker-compose.yml).
+#
+#   docker compose up -d                      # sobe o banco
+#   docker compose --profile tools up -d      # sobe também o pgAdmin
+#   docker compose down                       # para (os dados ficam no volume)
+#   docker compose down -v                    # para e APAGA os dados
+#
+# As credenciais abaixo são só para a máquina local. Para trocar, crie um .env
+# na raiz (ignorado pelo git) com POSTGRES_PASSWORD etc. e ajuste DATABASE_URL.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: velt-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-velt}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-velt_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-velt}
+    ports:
+      # Só na máquina local: o banco não fica exposto na rede.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - velt-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Gestão visual do banco. Só sobe com: docker compose --profile tools up -d
+  pgadmin:
+    image: dpage/pgadmin4:8
+    container_name: velt-pgadmin
+    profiles: ["tools"]
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:-admin@velt.local}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:-velt_dev_password}
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+    ports:
+      - "127.0.0.1:5050:80"
+    volumes:
+      - velt-pgadmin:/var/lib/pgadmin
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  velt-pgdata:
+  velt-pgadmin:

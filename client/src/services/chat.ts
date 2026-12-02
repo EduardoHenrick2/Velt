@@ -328,6 +328,23 @@ export class ChatSession {
     this.emit();
   }
 
+  /**
+   * A conexão passou para outra sala (channel_switch). O chat é de uma sala só:
+   * recomeça como numa entrada nova. O histórico e a fila de envio eram da sala
+   * antiga e não vão para a nova.
+   */
+  handleRoomSwitch(): void {
+    if (this.closed) return;
+    this.entries = [];
+    this.unread = 0;
+    this.outbox = [];
+    this.nicknames.clear();
+    this.clearTimers();
+    this.connected = false;
+    this.everConnected = false; // sem "Conexão restabelecida": é uma entrada, não uma reconexão
+    this.handleOpen();
+  }
+
   /** Não haverá reconexão (entrada recusada). Pendentes viram falha. */
   handleClosed(): void {
     if (this.closed) return;

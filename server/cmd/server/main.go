@@ -14,11 +14,18 @@ import (
 	"syscall"
 	"time"
 
+	"gorm.io/gorm"
+
+	"velt/server/internal/api"
+	"velt/server/internal/auth"
+	"velt/server/internal/chat"
 	"velt/server/internal/config"
+	"velt/server/internal/database"
 	"velt/server/internal/handler"
 	"velt/server/internal/hub"
 	"velt/server/internal/limit"
 	"velt/server/internal/models"
+	"velt/server/internal/presence"
 	"velt/server/internal/turn"
 )
 
@@ -46,6 +53,27 @@ func main() {
 		log.Printf("warning: %s", warning)
 	}
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// Accounts, servers and channels need PostgreSQL. Without DATABASE_URL the
+	// process only does signaling, exactly as before.
+	var (
+		tokens *auth.Tokens
+		gdb    *gorm.DB
+	)
+	if cfg.AccountsEnabled() {
+		tokens = auth.NewTokens(cfg.JWTSecret, cfg.JWTTTL)
+		gdb, err = database.Open(ctx, cfg.DatabaseURL)
+		if err != nil {
+			log.Fatalf("database: %v", err)
+		}
+		if err := database.Migrate(ctx, gdb); err != nil {
+			log.Fatalf("database migration: %v", err)
+		}
+		log.Print("database ready (schema applied)")
+	}
+
 	h := hub.New(hub.WithMaxRooms(cfg.MaxRooms))
 	// One per-IP budget for new connections and ICE requests: a join costs one
 	// of each, and the burst covers a group arriving from the same network.
@@ -62,7 +90,46 @@ func main() {
 	}
 
 	mux := http.NewServeMux()
-	mux.Handle("/ws", handler.NewWebSocket(h, cfg.AllowedOrigins, handler.WithLimits(handler.Limits{
+	if tokens != nil {
+		presenceHub := presence.New()
+		chatHub := chat.New()
+		mux.Handle("/api/", api.New(api.Options{
+			DB:             gdb,
+			Tokens:         tokens,
+			AllowedOrigins: cfg.AllowedOrigins,
+			AuthRate:       limit.NewIPRate(cfg.AuthRate, cfg.AuthBurst),
+			InviteRate:     limit.NewIPRate(cfg.InviteRate, cfg.InviteBurst),
+			Presence:       presenceHub,
+			Chat:           chatHub,
+			MessageRate:    limit.NewIPRate(cfg.ChannelMessageRate, cfg.ChannelMessageBurst),
+			AppURL:         cfg.AppURL,
+			TrustProxy:     cfg.TrustProxy,
+		}))
+		mux.Handle("/ws/presence", handler.NewPresence(handler.PresenceOptions{
+			Hub:            presenceHub,
+			Store:          presence.GormStore{DB: gdb},
+			Tokens:         tokens,
+			AllowedOrigins: cfg.AllowedOrigins,
+			Rate:           joinRate,
+			Conns:          limit.NewConns(cfg.MaxConnections, cfg.MaxConnectionsPerIP),
+			TrustProxy:     cfg.TrustProxy,
+		}))
+		// Own connection and rate budgets: chat sockets must not eat the calls' share.
+		mux.Handle("/ws/chat", chat.NewWebSocket(chat.WSOptions{
+			Hub:            chatHub,
+			Store:          chat.NewStore(gdb),
+			Tokens:         tokens,
+			AllowedOrigins: cfg.AllowedOrigins,
+			Conns:          limit.NewConns(cfg.MaxConnections, cfg.MaxConnectionsPerIP),
+			ConnRate:       limit.NewIPRate(cfg.JoinRate, cfg.JoinBurst),
+			TrustProxy:     cfg.TrustProxy,
+			FrameRate:      20,
+			FrameBurst:     40,
+			TypingRate:     2,
+			TypingBurst:    4,
+		}))
+	}
+	mux.Handle("/ws", handler.NewWebSocket(h, cfg.AllowedOrigins, handler.WithTokens(tokens), handler.WithLimits(handler.Limits{
 		Conns:      limit.NewConns(cfg.MaxConnections, cfg.MaxConnectionsPerIP),
 		JoinRate:   joinRate,
 		TrustProxy: cfg.TrustProxy,
@@ -83,12 +150,9 @@ func main() {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
 	go func() {
-		log.Printf("velt-server %s listening on :%s (production=%t, turn=%t, allowed origins=%d)",
-			version, cfg.Port, cfg.Production, turnCfg.Enabled(), len(cfg.AllowedOrigins))
+		log.Printf("velt-server %s listening on :%s (production=%t, turn=%t, accounts=%t, allowed origins=%d)",
+			version, cfg.Port, cfg.Production, turnCfg.Enabled(), cfg.AccountsEnabled(), len(cfg.AllowedOrigins))
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("server: %v", err)
 		}

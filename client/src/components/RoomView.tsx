@@ -1,7 +1,8 @@
 // client/src/components/RoomView.tsx
-import { useEffect, useRef, useState } from 'react';
-import { MonitorOff, TriangleAlert, Users, X } from 'lucide-react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { LoaderCircle, MonitorOff, TriangleAlert, Users, X } from 'lucide-react';
 
+import { debugLog } from '../lib/debugLog';
 import { useRoomChat } from '../hooks/useRoomChat';
 import { useScreenShare } from '../hooks/useScreenShare';
 import { useSignaling } from '../hooks/useSignaling';
@@ -9,20 +10,35 @@ import { useWebRTC } from '../hooks/useWebRTC';
 import type { MediaStatus } from '../services/mediaRecovery';
 import { audioHint } from '../services/screenShare';
 import { loadIceServers } from '../services/webrtcConfig';
+import { useVeltCallStore } from '../store/useVeltCallStore';
 import { CloseCode } from '../types/protocol';
-import { ChatPanel } from './chat/ChatPanel';
 import { ChatToggleButton } from './chat/ChatToggleButton';
 import { ControlsBar } from './ControlsBar';
 import type { PttControls } from './ControlsBar';
 import { Button } from './ui/Button';
-import { VideoGrid } from './VideoGrid';
 import type { GridParticipant } from './VideoGrid';
+
+const VideoGrid = lazy(() =>
+  import('./VideoGrid').then((mod) => ({ default: mod.VideoGrid })),
+);
+const ChatPanel = lazy(() =>
+  import('./chat/ChatPanel').then((mod) => ({ default: mod.ChatPanel })),
+);
 
 export interface RoomViewProps {
   room: string;
   nickname: string;
   /** Senha da sala ('' = sala aberta). Vai para o servidor em cada (re)conexão. */
   password?: string;
+  /**
+   * JWT da conta. Com ele, o servidor identifica quem entra e usa o apelido da
+   * conta (o `nickname` abaixo só vale no modo anônimo).
+   */
+  token?: string;
+  /** Nome exibido no cabeçalho no lugar do nome da sala (ex.: o nome do canal de voz). */
+  roomLabel?: string;
+  /** O servidor recusou o token (4005): a sessão de login acabou. */
+  onUnauthorized?: () => void;
   localStream: MediaStream;
   micOn: boolean;
   camOn: boolean;
@@ -65,6 +81,22 @@ interface RemotePeer {
 /** Quanto tempo o aviso "compartilhamento encerrado pelo sistema" fica na tela. */
 const ENDED_NOTICE_MS = 6000;
 
+/** Quanto tempo o aviso "fulano foi para outro canal" fica na tela. */
+const MOVED_NOTICE_MS = 4000;
+
+/**
+ * Troca de canal sem ninguém na sala nova: nada de mídia para esperar, então o
+ * aviso "Migrando..." some pouco depois da confirmação do servidor (um piscar
+ * mais curto que isso pareceria falha).
+ */
+const EMPTY_ROOM_SETTLE_MS = 400;
+
+/** Teto do aviso "Migrando...": se a mídia de um peer demora mais, a troca já valeu. */
+const TRANSITION_PEER_WAIT_MS = 3000;
+
+/** Teto absoluto, para o aviso nunca ficar preso (ex.: sinalização fora do ar durante a troca). */
+const TRANSITION_HARD_CAP_MS = 8000;
+
 const INITIAL_MEDIA: RemotePeer['media'] = { status: 'connecting', attempt: 0, maxAttempts: 0 };
 
 /**
@@ -85,6 +117,10 @@ function rejectionMessage(code: number | null): string {
       return 'O servidor recusou os dados de entrada (sala, apelido ou senha inválidos).';
     case CloseCode.WrongPassword:
       return WRONG_PASSWORD_MESSAGE;
+    case CloseCode.Unauthorized:
+      return 'Sua sessão expirou. Entre de novo para continuar.';
+    case CloseCode.SessionReplaced:
+      return 'Você entrou nesta sala em outro lugar (outra aba ou dispositivo). Esta conexão foi encerrada.';
     default:
       return 'O servidor recusou a conexão.';
   }
@@ -120,6 +156,9 @@ export function RoomView({
   globalShortcuts,
   onHideToTray,
   password = '',
+  token = '',
+  roomLabel,
+  onUnauthorized,
   onWrongPassword,
   transmitting = micOn,
   micAvailable = true,
@@ -152,13 +191,19 @@ export function RoomView({
   }, []);
 
   // O userId é gerado pelo useSignaling e muda a cada (re)conexão.
-  const signaling = useSignaling({ room, nickname, password, enabled: iceReady });
+  const signaling = useSignaling({ room, nickname, password, token, enabled: iceReady });
   const { userId } = signaling;
 
   // Chat da sala (components/chat): painel lateral no desktop, tela cheia no celular.
+  // Carregado sob demanda na primeira abertura e mantido montado depois (guarda rascunho/scroll).
   const chat = useRoomChat(signaling);
   const [chatOpen, setChatOpen] = useState(false);
+  const [chatMounted, setChatMounted] = useState(false);
   const chatToggleRef = useRef<HTMLButtonElement>(null);
+  const openChat = (): void => {
+    setChatMounted(true);
+    setChatOpen(true);
+  };
   const closeChat = (): void => {
     setChatOpen(false);
     chatToggleRef.current?.focus();
@@ -173,6 +218,15 @@ export function RoomView({
     if (wrongPassword) onWrongPasswordRef.current?.();
   }, [wrongPassword]);
 
+  // Token recusado: a sessão de login acabou, quem chamou decide (em geral, sair da conta).
+  const unauthorized =
+    signaling.connectionStatus === 'rejected' && signaling.closeCode === CloseCode.Unauthorized;
+  const onUnauthorizedRef = useRef(onUnauthorized);
+  onUnauthorizedRef.current = onUnauthorized;
+  useEffect(() => {
+    if (unauthorized) onUnauthorizedRef.current?.();
+  }, [unauthorized]);
+
   // Compartilhamento de tela. Vive na sala: sair (desmontar) encerra a captura,
   // inclusive com o seletor nativo ainda aberto.
   const share = useScreenShare();
@@ -185,6 +239,24 @@ export function RoomView({
   useEffect(() => {
     if (rejected) stopShare();
   }, [rejected, stopShare]);
+
+  // A tela compartilhada não acompanha a troca de canal: quem mostrava a tela
+  // para um canal não a mostra, sem querer, para outro (talvez de outro
+  // servidor). Câmera e microfone seguem como estavam.
+  const previousRoomRef = useRef(room);
+  useEffect(() => {
+    if (previousRoomRef.current === room) return;
+    previousRoomRef.current = room;
+    stopShare();
+  }, [room, stopShare]);
+
+  // Aviso curto quando alguém sai da sala indo para outro canal (channel_switch).
+  const [movedNotice, setMovedNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (movedNotice === null) return;
+    const timer = window.setTimeout(() => setMovedNotice(null), MOVED_NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [movedNotice]);
 
   // Aviso de fim pelo sistema/navegador some sozinho.
   const { dismiss: dismissShareNotice } = share;
@@ -217,6 +289,9 @@ export function RoomView({
         }),
       );
     },
+    onPeerSwitched: (_peerId, peerNickname) => {
+      setMovedNotice(`${peerNickname} foi para outro canal.`);
+    },
     onPeerMediaStatusChange: (peerId, status, attempt, maxAttempts) => {
       setPeers((prev) => (prev.has(peerId) ? updatePeer(prev, peerId, { media: { status, attempt, maxAttempts } }) : prev));
     },
@@ -232,6 +307,46 @@ export function RoomView({
       setPeers((prev) => updatePeer(prev, peerId, { connectionState: state }));
     },
   });
+
+  // --- Troca de canal: quando o aviso "Migrando..." termina -----------------
+  // A troca começa no clique (App) e termina quando a mídia do canal novo flui:
+  // o primeiro peer conectado, ou, se a sala está vazia, logo depois de o
+  // servidor confirmar. Só vale depois de a troca ter sido vista em andamento
+  // no sinalizador: antes disso `peers` ainda é da sala antiga.
+  const transition = useVeltCallStore((state) => state.transition);
+  const endTransition = useVeltCallStore((state) => state.endTransition);
+  const switching = signaling.isSwitching;
+  const signalingUp = signaling.connectionStatus === 'connected';
+  const anyPeerConnected = [...peers.values()].some((peer) => peer.connectionState === 'connected');
+  const peerCount = peers.size;
+  const transitionStartedAt = transition?.startedAt ?? null;
+  // Início da troca para a qual o sinalizador já esteve "trocando" (identifica a troca).
+  const switchSeenRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (switching && transitionStartedAt !== null) switchSeenRef.current = transitionStartedAt;
+  }, [switching, transitionStartedAt]);
+
+  useEffect(() => {
+    if (transitionStartedAt === null || switching || !signalingUp) return;
+    if (switchSeenRef.current !== transitionStartedAt) return;
+    const finish = (): void => {
+      const elapsed = endTransition();
+      if (elapsed !== null) debugLog(`[Velt] Call: channel switch took ${Math.round(elapsed)}ms`);
+    };
+    if (anyPeerConnected) {
+      finish();
+      return;
+    }
+    const timer = window.setTimeout(finish, peerCount === 0 ? EMPTY_ROOM_SETTLE_MS : TRANSITION_PEER_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [transitionStartedAt, switching, signalingUp, anyPeerConnected, peerCount, endTransition]);
+
+  useEffect(() => {
+    if (transitionStartedAt === null) return;
+    const timer = window.setTimeout(() => endTransition(), TRANSITION_HARD_CAP_MS);
+    return () => window.clearTimeout(timer);
+  }, [transitionStartedAt, endTransition]);
 
   const participants: GridParticipant[] = [
     {
@@ -260,14 +375,14 @@ export function RoomView({
   ];
 
   return (
-    <div className="flex h-dvh flex-col bg-velt-bg-primary">
+    <div className="relative flex h-full min-h-0 flex-col bg-velt-bg-primary">
       <header className="flex h-14 shrink-0 items-center justify-between border-b border-velt-border px-4">
         <div className="flex min-w-0 items-center gap-3">
           <span className="text-lg font-semibold tracking-tight">
             Velt<span className="text-velt-accent">.</span>
           </span>
-          <span className="truncate font-mono text-sm text-velt-text-secondary" title={room}>
-            {room}
+          <span className="truncate font-mono text-sm text-velt-text-secondary" title={roomLabel ?? room}>
+            {roomLabel ?? room}
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-3">
@@ -282,11 +397,26 @@ export function RoomView({
             ref={chatToggleRef}
             open={chatOpen}
             unread={chat.unread}
-            onToggle={() => (chatOpen ? closeChat() : setChatOpen(true))}
+            onToggle={() => (chatOpen ? closeChat() : openChat())}
             panelId="velt-chat-panel"
           />
         </div>
       </header>
+
+      {/* Região "polite" sempre montada: leitores de tela anunciam o texto quando ele aparece. */}
+      <div role="status" aria-live="polite" className="empty:hidden">
+        {transition && (
+          <div className="mx-4 mt-4 flex animate-fade-in items-center gap-3 rounded-md border border-velt-border bg-velt-bg-secondary px-4 py-2 text-sm text-velt-text-secondary motion-reduce:animate-none">
+            <LoaderCircle className="h-4 w-4 shrink-0 animate-spin text-velt-accent motion-reduce:animate-none" aria-hidden="true" />
+            <span className="min-w-0 truncate">Migrando para o canal {transition.channelName}...</span>
+          </div>
+        )}
+        {!transition && movedNotice && (
+          <div className="mx-4 mt-4 flex animate-fade-in items-center gap-3 rounded-md border border-velt-border bg-velt-bg-secondary px-4 py-2 text-sm text-velt-text-secondary motion-reduce:animate-none">
+            <span className="min-w-0 truncate">{movedNotice}</span>
+          </div>
+        )}
+      </div>
 
       {signaling.connectionStatus === 'rejected' && (
         <div
@@ -330,9 +460,22 @@ export function RoomView({
       {/* pb reserva o espaço da ControlsBar fixa. */}
       <div className="flex min-h-0 flex-1 pb-16 sm:pb-20">
         <main className="min-h-0 min-w-0 flex-1">
-          <VideoGrid participants={participants} localUserId={userId} audioOutputId={audioOutputId} />
+          <Suspense
+            fallback={
+              <div className="flex h-full items-center justify-center gap-2 text-sm text-velt-text-muted" role="status">
+                <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+                Carregando grade de vídeo...
+              </div>
+            }
+          >
+            <VideoGrid participants={participants} localUserId={userId} audioOutputId={audioOutputId} />
+          </Suspense>
         </main>
-        <ChatPanel id="velt-chat-panel" chat={chat} open={chatOpen} onClose={closeChat} />
+        {chatMounted && (
+          <Suspense fallback={null}>
+            <ChatPanel id="velt-chat-panel" chat={chat} open={chatOpen} onClose={closeChat} />
+          </Suspense>
+        )}
       </div>
 
       <ControlsBar

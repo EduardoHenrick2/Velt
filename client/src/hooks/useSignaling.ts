@@ -2,6 +2,8 @@
 import { debugLog } from '@/lib/debugLog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { tokenUserId } from '@/services/authSession';
+import { RoomSwitcher } from '@/services/roomSwitch';
 import { buildSignalingUrl, redactSignalingUrl } from '@/services/signalingUrl';
 import { SIGNALING_BASE_URL } from '@/services/webrtcConfig';
 import {
@@ -17,7 +19,7 @@ export type SignalingStatus =
   | 'connected'
   | 'reconnecting' // aguardando backoff ou tentando de novo
   | 'closed' // desmontado ou desabilitado
-  | 'rejected'; // servidor recusou (4001/4002/4003/4004): não reconecta
+  | 'rejected'; // servidor recusou (4001 a 4006): não reconecta
 
 const BACKOFF_BASE_MS = 1_000;
 const BACKOFF_MAX_MS = 30_000;
@@ -27,6 +29,9 @@ export type SignalListener = (message: SignalMessage) => void;
 
 export type OpenListener = () => void;
 
+/** Chamado quando a conexão passa para outra sala (troca em linha), antes de o pedido sair. */
+export type SwitchListener = () => void;
+
 export interface UseSignalingProps {
   room: string;
   nickname: string;
@@ -35,6 +40,12 @@ export interface UseSignalingProps {
    * aberta. Reenviada em cada reconexão; nunca aparece nos logs.
    */
   password?: string;
+  /**
+   * JWT da conta (protocol.md, "Autenticação"). Com ele, o servidor identifica
+   * quem conecta e usa o id da conta como `userId` na sala (o `sub` do token).
+   * Sem ele, a conexão é anônima, com um `userId` aleatório por conexão.
+   */
+  token?: string;
   /** Desliga a conexão sem desmontar o componente. Padrão: true. */
   enabled?: boolean;
   /** Base do servidor (ws://host:porta). Padrão: VITE_SIGNALING_URL (ver webrtcConfig.ts). */
@@ -68,6 +79,15 @@ export interface SignalingApi {
    * de qualquer mensagem dessa conexão. Retorna a função de cancelamento.
    */
   subscribeOpen: (listener: OpenListener) => () => void;
+  /**
+   * Registra um listener chamado quando a conexão ABERTA passa para outra sala
+   * (troca em linha, sem reconectar). Quem guarda estado da sala (conexões P2P,
+   * chat) deve zerá-lo: o que vier depois é da sala nova. Se o servidor não
+   * suportar a troca em linha, o hook reconecta e vale subscribeOpen.
+   */
+  subscribeSwitch: (listener: SwitchListener) => () => void;
+  /** Há uma troca de sala esperando a confirmação do servidor. */
+  isSwitching: boolean;
   /** Último código de fechamento recebido, se houver. */
   closeCode: number | null;
 }
@@ -99,8 +119,14 @@ function isQueueable(signal: OutgoingSignal): boolean {
  * - Reconecta com backoff exponencial (reseta ao conectar).
  * - Enquanto offline, enfileira só chat; sinalização WebRTC antiga é descartada.
  * - Não reconecta quando o servidor recusa a entrada (4001/4002/4003/4004).
- * - Envia a senha da sala (se houver) em toda conexão; os logs mostram `***`.
+ * - Envia a senha da sala (se houver) e o token da conta em toda conexão; os logs mostram `***`.
+ * - Não reconecta com 4005 (token recusado) nem 4006 (outra conexão da conta tomou o lugar).
  * - Fecha o socket e limpa timers ao desmontar.
+ * - Trocar `room` com o socket aberto NÃO reconecta: pede ao servidor para mover a
+ *   mesma conexão (channel_switch, protocol.md) e descarta o que ainda chegar da
+ *   sala antiga. Sem socket aberto, a próxima conexão já entra na sala nova. Se o
+ *   servidor não confirmar a tempo, ou não entender o pedido (4003), abre um
+ *   socket novo na sala nova.
  *
  * Os callbacks são lidos por ref: trocar uma função inline não reconecta.
  */
@@ -108,6 +134,7 @@ export function useSignaling({
   room,
   nickname,
   password = '',
+  token = '',
   enabled = true,
   baseUrl = SIGNALING_BASE_URL,
   onMessage,
@@ -122,6 +149,8 @@ export function useSignaling({
   const queueRef = useRef<string[]>([]);
   const listenersRef = useRef<Set<SignalListener>>(new Set());
   const openListenersRef = useRef<Set<OpenListener>>(new Set());
+  const switchListenersRef = useRef<Set<SwitchListener>>(new Set());
+  const [isSwitching, setIsSwitching] = useState(false);
 
   const callbacksRef = useRef({ onMessage, onOpen, onClose, onError });
   useEffect(() => {
@@ -134,6 +163,42 @@ export function useSignaling({
   const userIdRef = useRef(userId);
   const roomRef = useRef(room);
   roomRef.current = room;
+  const passwordRef = useRef(password);
+  passwordRef.current = password;
+  // Fecha o socket atual e reconecta na hora, sem esperar o backoff. Definido pelo efeito de conexão.
+  const reconnectNowRef = useRef<(() => void) | null>(null);
+
+  // A troca de sala em linha (services/roomSwitch.ts). Criado uma vez; só usa refs.
+  const [switcher] = useState(
+    () =>
+      new RoomSwitcher({
+        timers: {
+          set: (callback, ms) => window.setTimeout(callback, ms),
+          clear: (handle) => window.clearTimeout(handle as number),
+        },
+        now: () => performance.now(),
+        send: (frame) => {
+          const socket = socketRef.current;
+          if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+          socket.send(frame);
+          return true;
+        },
+        onSwitching: setIsSwitching,
+        onRoomChange: () => {
+          for (const listener of [...switchListenersRef.current]) {
+            try {
+              listener();
+            } catch (error) {
+              console.error('[Velt] Signaling: switch listener threw', error);
+            }
+          }
+        },
+        onGiveUp: () => {
+          console.warn('[Velt] Signaling: room switch not confirmed in time, reconnecting');
+          reconnectNowRef.current?.();
+        },
+      }),
+  );
 
   useEffect(() => {
     if (!enabled) {
@@ -144,22 +209,28 @@ export function useSignaling({
     let disposed = false;
     let attempt = 0;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    // O próximo fechamento deve reconectar já, sem backoff (troca de sala sem resposta).
+    let reconnectAtOnce = false;
 
     const connect = (): void => {
       if (disposed) return;
       setConnectionStatus(attempt === 0 ? 'connecting' : 'reconnecting');
 
-      // Sessão nova: id novo, antes de qualquer mensagem desta conexão.
-      const sessionId = newSessionUserId();
+      // Anônimo: sessão nova, id novo, antes de qualquer mensagem desta conexão.
+      // Com conta: o id é o da conta, o mesmo que o servidor usa como `sender`.
+      // Reconectar com ele é seguro: o servidor troca a conexão antiga pela nova.
+      const sessionId = (token !== '' ? tokenUserId(token) : null) ?? newSessionUserId();
       userIdRef.current = sessionId;
       setUserId(sessionId);
 
-      const url = buildSignalingUrl(baseUrl, room, sessionId, nickname, password);
+      // A sala é a mais recente: pode ter mudado desde a última tentativa.
+      const url = buildSignalingUrl(baseUrl, roomRef.current, sessionId, nickname, password, token);
       if (import.meta.env.DEV) {
         debugLog(`[Velt] Signaling: connecting (attempt ${attempt + 1}) ${redactSignalingUrl(url)}`);
       }
       const socket = new WebSocket(url);
       socketRef.current = socket;
+      switcher.attach(roomRef.current);
 
       socket.onopen = () => {
         if (disposed || socketRef.current !== socket) return;
@@ -184,6 +255,11 @@ export function useSignaling({
           }
         }
         callbacksRef.current.onOpen?.();
+
+        // A sala mudou enquanto o socket abria (a URL já tinha a antiga): move agora.
+        if (switcher.request(roomRef.current, passwordRef.current, true, userIdRef.current) === 'reconnect') {
+          reconnectNowRef.current?.();
+        }
       };
 
       socket.onmessage = (event: MessageEvent<unknown>) => {
@@ -196,6 +272,17 @@ export function useSignaling({
         if (!message) {
           // Só o tamanho: o frame pode trazer texto de chat de outra pessoa.
           console.warn(`[Velt] Signaling: dropped invalid message (${event.data.length} chars)`);
+          return;
+        }
+        // Aviso de que o servidor concluiu a nossa troca de sala: consumido aqui.
+        const switchMs = switcher.handleAck(message, userIdRef.current);
+        if (switchMs !== null) {
+          debugLog(`[Velt] Signaling: room switch confirmed in ${Math.round(switchMs)}ms`);
+          return;
+        }
+        // Sobra da sala antiga que já estava na fila quando pedimos a troca.
+        if (!switcher.accepts(message)) {
+          debugLog(`[Velt] Signaling: dropped ${message.type} from a previous room`);
           return;
         }
         callbacksRef.current.onMessage?.(message);
@@ -219,16 +306,24 @@ export function useSignaling({
         if (socketRef.current !== socket) return; // socket antigo ou já descartado
         socketRef.current = null;
         debugLog(`[Velt] Signaling: closed code=${event.code} reason="${event.reason}"`);
-        setCloseCode(event.code);
-        callbacksRef.current.onClose?.(event.code, event.reason);
+        // 4003 logo após um pedido de troca = servidor antigo, sem channel_switch.
+        const unsupported = switcher.handleClose(event.code) === 'unsupported';
         if (disposed) return;
+        if (unsupported) {
+          console.warn('[Velt] Signaling: server has no channel_switch, reconnecting to switch rooms');
+          reconnectAtOnce = true;
+        } else {
+          setCloseCode(event.code);
+          callbacksRef.current.onClose?.(event.code, event.reason);
+        }
 
-        if (isFatalCloseCode(event.code)) {
+        if (!reconnectAtOnce && isFatalCloseCode(event.code)) {
           setConnectionStatus('rejected');
           return;
         }
 
-        const delay = backoffDelay(attempt);
+        const delay = reconnectAtOnce ? 0 : backoffDelay(attempt);
+        reconnectAtOnce = false;
         attempt += 1;
         setConnectionStatus('reconnecting');
         debugLog(`[Velt] Signaling: reconnecting in ${delay}ms`);
@@ -236,10 +331,20 @@ export function useSignaling({
       };
     };
 
+    // Troca de sala sem resposta, ou servidor sem suporte: socket novo, sem backoff.
+    reconnectNowRef.current = () => {
+      const socket = socketRef.current;
+      if (disposed || !socket) return;
+      reconnectAtOnce = true;
+      socket.close(4000, 'room switch');
+    };
+
     connect();
 
     return () => {
       disposed = true;
+      reconnectNowRef.current = null;
+      switcher.detach();
       if (retryTimer !== null) clearTimeout(retryTimer);
       const socket = socketRef.current;
       socketRef.current = null;
@@ -253,7 +358,18 @@ export function useSignaling({
       queueRef.current = [];
       setConnectionStatus('closed');
     };
-  }, [enabled, baseUrl, room, nickname, password]);
+  }, [enabled, baseUrl, nickname, password, token, switcher]);
+
+  // Sala nova com a conexão aberta: move a mesma conexão (sem reconectar). Sem
+  // conexão aberta, a tentativa em curso (ou a próxima) já usa a sala mais recente.
+  useEffect(() => {
+    if (!enabled) return;
+    const socket = socketRef.current;
+    const open = socket !== null && socket.readyState === WebSocket.OPEN;
+    if (switcher.request(room, passwordRef.current, open, userIdRef.current) === 'reconnect') {
+      reconnectNowRef.current?.();
+    }
+  }, [room, enabled, switcher]);
 
   const getUserId = useCallback((): string => userIdRef.current, []);
 
@@ -310,6 +426,13 @@ export function useSignaling({
     };
   }, []);
 
+  const subscribeSwitch = useCallback((listener: SwitchListener): (() => void) => {
+    switchListenersRef.current.add(listener);
+    return () => {
+      switchListenersRef.current.delete(listener);
+    };
+  }, []);
+
   return useMemo(
     () => ({
       userId,
@@ -317,10 +440,22 @@ export function useSignaling({
       sendSignal,
       subscribe,
       subscribeOpen,
+      subscribeSwitch,
+      isSwitching,
       isConnected: connectionStatus === 'connected',
       connectionStatus,
       closeCode,
     }),
-    [userId, getUserId, sendSignal, subscribe, subscribeOpen, connectionStatus, closeCode],
+    [
+      userId,
+      getUserId,
+      sendSignal,
+      subscribe,
+      subscribeOpen,
+      subscribeSwitch,
+      isSwitching,
+      connectionStatus,
+      closeCode,
+    ],
   );
 }
