@@ -1,4 +1,5 @@
 // client/src/hooks/useScreenShare.ts
+import { debugLog } from '@/lib/debugLog';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
@@ -61,7 +62,7 @@ export function useScreenShare(): UseScreenShareResult {
     if (!controller || !supported) return 'failed';
     const result = await controller.start(audio !== 'none');
     const current = controller.getState();
-    console.log(
+    debugLog(
       `[Velt] Screen: ${result}${current.stream ? ` (${current.surface ?? 'unknown'}, ${current.hasAudio ? 'with' : 'no'} audio)` : ''}`,
     );
     return result;

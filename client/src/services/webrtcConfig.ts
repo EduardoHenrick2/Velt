@@ -3,6 +3,9 @@
 // Configuração WebRTC do Velt: endereço do servidor, ICE servers (buscados no
 // servidor), qualidade forçada (1080p60, 8 Mbps) e fábrica de RTCPeerConnection.
 
+import { debugLog } from '@/lib/debugLog';
+import { MAX_VIDEO_BITRATE, videoBitrateForPeers } from '@/services/bandwidthBudget';
+
 /** Só para `npm run dev`. Builds de produção sem VITE_SIGNALING_URL falham no vite.config.ts. */
 const DEV_SIGNALING_URL = 'ws://localhost:8080';
 
@@ -37,7 +40,7 @@ export function signalingHttpUrl(path: string, base: string = SIGNALING_BASE_URL
 
 /** Limites de qualidade exigidos pela arquitetura (architecture.md, regra 5). */
 export const QUALITY = {
-  maxBitrate: 8_000_000,
+  maxBitrate: MAX_VIDEO_BITRATE,
   maxFramerate: 60,
   scaleResolutionDownBy: 1.0,
   degradationPreference: 'maintain-framerate',
@@ -108,7 +111,7 @@ export async function loadIceServers(outer?: AbortSignal): Promise<number> {
 
     currentIceServers = servers;
     const hasTurn = servers.some((s) => s.credential !== undefined);
-    console.log(`[Velt] ICE: ${servers.length} servidor(es) do servidor de sinalização${hasTurn ? ', com TURN' : ', sem TURN'}`);
+    debugLog(`[Velt] ICE: ${servers.length} servidor(es) do servidor de sinalização${hasTurn ? ', com TURN' : ', sem TURN'}`);
     return typeof ttl === 'number' && Number.isFinite(ttl) && ttl > 0 ? ttl : 0;
   } catch (error: unknown) {
     if (outer?.aborted) return 0;
@@ -131,7 +134,15 @@ function rtcConfig(): RTCConfiguration {
 }
 
 /**
- * Força 1080p60 a 8 Mbps priorizando fluidez em um sender de vídeo.
+ * Aplica os parâmetros de envio de qualidade a um sender.
+ *
+ * Vídeo: 1080p60 com teto de bitrate dinâmico (videoBitrateForPeers).
+ * `remotePeerCount` é o número de peers remotos na sala; o padrão (1) mantém
+ * os 8 Mbps de quem não informa. Deve ser reaplicado quando alguém entra ou sai.
+ *
+ * Áudio: prioridade máxima de rede e de encoding. Se o uplink apertar, o
+ * navegador sacrifica o vídeo (que já tem teto menor) antes de cortar a voz.
+ * O bitrate do áudio (poucas dezenas de kbps) não é alterado.
  *
  * Deve ser chamada depois de `setLocalDescription`: antes disso o navegador
  * ainda não preencheu `encodings`.
@@ -149,10 +160,29 @@ function rtcConfig(): RTCConfiguration {
 export async function enforceHighQualityStream(
   sender: RTCRtpSender,
   profile: 'camera' | 'screen' = 'camera',
+  remotePeerCount = 1,
 ): Promise<boolean> {
   const track = sender.track;
-  if (track && track.kind !== 'video') return false;
 
+  if (track?.kind === 'audio') {
+    try {
+      const params = sender.getParameters();
+      if (!params.encodings || params.encodings.length === 0) {
+        params.encodings = [{}];
+      }
+      for (const encoding of params.encodings) {
+        encoding.networkPriority = 'high';
+        encoding.priority = 'high';
+      }
+      await sender.setParameters(params);
+      return true;
+    } catch (error) {
+      console.warn('[Velt] audio priority failed:', error);
+      return false;
+    }
+  }
+
+  if (track && track.kind !== 'video') return false;
   if (track && track.contentHint === '') {
     track.contentHint = 'motion';
   }
@@ -164,8 +194,9 @@ export async function enforceHighQualityStream(
     if (!params.encodings || params.encodings.length === 0) {
       params.encodings = [{}];
     }
+    const maxBitrate = videoBitrateForPeers(remotePeerCount);
     for (const encoding of params.encodings) {
-      encoding.maxBitrate = QUALITY.maxBitrate;
+      encoding.maxBitrate = maxBitrate;
       encoding.maxFramerate = QUALITY.maxFramerate;
       encoding.scaleResolutionDownBy = QUALITY.scaleResolutionDownBy;
     }
@@ -177,7 +208,6 @@ export async function enforceHighQualityStream(
     return false;
   }
 }
-
 /**
  * Cria um RTCPeerConnection com a configuração do Velt e os ICE servers atuais
  * (ver loadIceServers). `onTrack` é ligado a `ontrack`; o chamador é dono do

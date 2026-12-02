@@ -1,4 +1,5 @@
 // client/src/hooks/useWebRTC.ts
+import { debugLog } from '@/lib/debugLog';
 import { useCallback, useEffect, useRef } from 'react';
 
 import {
@@ -127,11 +128,11 @@ function slotTransceivers(pc: RTCPeerConnection, slot: Slot): RTCRtpTransceiver[
   return pc.getTransceivers().filter((t) => !isStopped(t) && t.sender.track !== null && slotOf(t.sender) === slot);
 }
 
-/** Troca a track de um sender sem renegociar e reaplica a qualidade no vídeo. */
-async function replaceSenderTrack(sender: RTCRtpSender, track: MediaStreamTrack): Promise<void> {
+/** Troca a track de um sender sem renegociar e reaplica a qualidade (vídeo) ou a prioridade (áudio). */
+async function replaceSenderTrack(sender: RTCRtpSender, track: MediaStreamTrack, remotePeers: number): Promise<void> {
   try {
     await sender.replaceTrack(track);
-    if (track.kind === 'video') await enforceHighQualityStream(sender, slotOf(sender) === 'screen' ? 'screen' : 'camera');
+    await enforceHighQualityStream(sender, slotOf(sender) === 'screen' ? 'screen' : 'camera', remotePeers);
   } catch (error) {
     console.warn(`[Velt] WebRTC: replaceTrack (${track.kind}) failed`, error);
   }
@@ -151,7 +152,13 @@ async function replaceSenderTrack(sender: RTCRtpSender, track: MediaStreamTrack)
  *   m-lines se acumulariam a cada compartilhamento e o SDP cresceria até o
  *   limite de payload do servidor.
  */
-function syncSlot(pc: RTCPeerConnection, slot: Slot, wanted: MediaStreamTrack[], msid: MediaStream | null): void {
+function syncSlot(
+  pc: RTCPeerConnection,
+  slot: Slot,
+  wanted: MediaStreamTrack[],
+  msid: MediaStream | null,
+  remotePeers: number,
+): void {
   const live = slotTransceivers(pc, slot);
   const sending = new Set(live.map((t) => t.sender.track));
   const stale = live.filter((t) => t.sender.track && !wanted.includes(t.sender.track));
@@ -161,7 +168,7 @@ function syncSlot(pc: RTCPeerConnection, slot: Slot, wanted: MediaStreamTrack[],
     const reuse = stale.findIndex((t) => t.sender.track?.kind === track.kind);
     if (reuse >= 0) {
       const [transceiver] = stale.splice(reuse, 1);
-      void replaceSenderTrack(transceiver.sender, track);
+      void replaceSenderTrack(transceiver.sender, track, remotePeers);
       continue;
     }
     if (!msid) continue;
@@ -182,9 +189,9 @@ function syncSlot(pc: RTCPeerConnection, slot: Slot, wanted: MediaStreamTrack[],
   }
 }
 
-function syncLocalTracks(pc: RTCPeerConnection, out: Outbound): void {
-  syncSlot(pc, 'main', out.main ? out.main.getTracks() : [], out.mainMsid);
-  syncSlot(pc, 'screen', out.screen ? out.screen.getTracks() : [], out.screenMsid);
+function syncLocalTracks(pc: RTCPeerConnection, out: Outbound, remotePeers: number): void {
+  syncSlot(pc, 'main', out.main ? out.main.getTracks() : [], out.mainMsid, remotePeers);
+  syncSlot(pc, 'screen', out.screen ? out.screen.getTracks() : [], out.screenMsid, remotePeers);
 }
 
 /** Campo `screen` para a próxima offer/answer desta conexão (protocol.md). */
@@ -201,13 +208,17 @@ function ensureReceiveTransceivers(pc: RTCPeerConnection): void {
   }
 }
 
-/** Aplica 1080p60/8Mbps a todo sender de vídeo (perfil de tela nos senders da tela). */
-async function applyQuality(pc: RTCPeerConnection, peerId: string): Promise<void> {
+/**
+ * Aplica a qualidade a todos os senders de `pc`: vídeo com o orçamento de banda
+ * do tamanho atual da sala (1080p60, 8 a 2,5 Mbps por peer) e áudio com
+ * prioridade máxima. `remotePeers` é o número de peers remotos na sala.
+ */
+async function applyQuality(pc: RTCPeerConnection, peerId: string, remotePeers: number): Promise<void> {
   for (const sender of pc.getSenders()) {
-    if (sender.track?.kind !== 'video') continue;
+    if (!sender.track) continue;
     const slot = slotOf(sender);
-    const ok = await enforceHighQualityStream(sender, slot === 'screen' ? 'screen' : 'camera');
-    console.log(`[Velt] WebRTC: ${slot} quality ${ok ? 'enforced' : 'NOT enforced'} for ${peerId}`);
+    const ok = await enforceHighQualityStream(sender, slot === 'screen' ? 'screen' : 'camera', remotePeers);
+    debugLog(`[Velt] WebRTC: ${slot} ${sender.track.kind} quality ${ok ? 'enforced' : 'NOT enforced'} for ${peerId} (${remotePeers} peer(s))`);
   }
 }
 
@@ -284,7 +295,7 @@ export function useWebRTC({
     if (!screenStream) out.screenMsid = null;
     out.screen = screenStream;
     for (const entry of peersRef.current.values()) {
-      syncLocalTracks(entry.pc, out);
+      syncLocalTracks(entry.pc, out, peersRef.current.size);
     }
   }, [localStream, screenStream]);
 
@@ -304,7 +315,7 @@ export function useWebRTC({
       const screen = entry.remoteScreenId ? (entry.remoteStreams.get(entry.remoteScreenId) ?? null) : null;
       if (screen === entry.remoteScreen) return;
       entry.remoteScreen = screen;
-      console.log(`[Velt] WebRTC: ${entry.id} ${screen ? 'is sharing the screen' : 'stopped sharing the screen'}`);
+      debugLog(`[Velt] WebRTC: ${entry.id} ${screen ? 'is sharing the screen' : 'stopped sharing the screen'}`);
       callbacksRef.current.onRemoteScreen?.(entry.id, screen);
     };
 
@@ -320,6 +331,18 @@ export function useWebRTC({
       publishScreen(entry);
     };
 
+    /**
+     * A sala mudou de tamanho: reaplica o orçamento de banda aos peers que já
+     * negociaram. Peers ainda sem negociação são tratados ao fim da própria
+     * negociação (applyQuality), já com a contagem atual.
+     */
+    const rebalanceQuality = (): void => {
+      for (const entry of peers.values()) {
+        if (entry.pc.signalingState !== 'stable') continue;
+        void applyQuality(entry.pc, entry.id, peers.size);
+      }
+    };
+
     const closePeer = (id: string): void => {
       const entry = peers.get(id);
       if (!entry) return;
@@ -331,7 +354,7 @@ export function useWebRTC({
       pc.onnegotiationneeded = null;
       pc.onconnectionstatechange = null;
       pc.close(); // libera transports e remove senders; as tracks locais seguem vivas
-      console.log(`[Velt] WebRTC: closed connection with ${id}`);
+      debugLog(`[Velt] WebRTC: closed connection with ${id}`);
     };
 
     const closeAllPeers = (notify: boolean): void => {
@@ -351,9 +374,9 @@ export function useWebRTC({
         if (!description || description.type !== 'offer') return;
 
         const screen = screenInfoFor(pc, out);
-        console.log(`[Velt] WebRTC: Sending offer to ${id}${screen ? ' (with screen)' : ''}`);
+        debugLog(`[Velt] WebRTC: Sending offer to ${id}${screen ? ' (with screen)' : ''}`);
         sendSignal({ type: MessageType.Offer, target: id, payload: { sdp: description.sdp, ...(screen && { screen }) } });
-        await applyQuality(pc, id);
+        await applyQuality(pc, id, peers.size);
       } catch (error) {
         console.error(`[Velt] WebRTC: negotiation with ${id} failed`, error);
       } finally {
@@ -376,11 +399,11 @@ export function useWebRTC({
         }
         entry.remoteStreams.set(stream.id, stream);
         if (stream.id === entry.remoteScreenId) {
-          console.log(`[Velt] WebRTC: Received screen ${event.track.kind} track from ${id}`);
+          debugLog(`[Velt] WebRTC: Received screen ${event.track.kind} track from ${id}`);
           publishScreen(entry);
           return;
         }
-        console.log(`[Velt] WebRTC: Received ${event.track.kind} track from ${id}`);
+        debugLog(`[Velt] WebRTC: Received ${event.track.kind} track from ${id}`);
         if (entry.remoteStream !== stream) {
           entry.remoteStream = stream;
           callbacksRef.current.onRemoteStream?.(id, stream);
@@ -434,7 +457,7 @@ export function useWebRTC({
             },
             onStatus: (status, attempt, maxAttempts) => {
               if (!isCurrent(entry)) return;
-              console.log(`[Velt] WebRTC: media with ${id} is ${status}${attempt ? ` (attempt ${attempt}/${maxAttempts})` : ''}`);
+              debugLog(`[Velt] WebRTC: media with ${id} is ${status}${attempt ? ` (attempt ${attempt}/${maxAttempts})` : ''}`);
               callbacksRef.current.onPeerMediaStatusChange?.(id, status, attempt, maxAttempts);
             },
           },
@@ -451,7 +474,7 @@ export function useWebRTC({
           sdpMid: candidate.sdpMid ?? '',
           sdpMLineIndex: candidate.sdpMLineIndex ?? 0,
         };
-        console.log(`[Velt] WebRTC: Sending candidate to ${id}`);
+        debugLog(`[Velt] WebRTC: Sending candidate to ${id}`);
         sendSignal({ type: MessageType.Candidate, target: id, payload });
       };
 
@@ -462,14 +485,14 @@ export function useWebRTC({
       pc.onconnectionstatechange = () => {
         if (!isCurrent(entry)) return;
         const state = pc.connectionState;
-        console.log(`[Velt] WebRTC: connection with ${id} is ${state}`);
+        debugLog(`[Velt] WebRTC: connection with ${id} is ${state}`);
         callbacksRef.current.onPeerConnectionStateChange?.(id, state);
         entry.recovery.onConnectionState(state);
       };
 
       if (initiator) {
         // O addTrack/addTransceiver abaixo dispara onnegotiationneeded, que envia a offer.
-        syncLocalTracks(pc, out);
+        syncLocalTracks(pc, out, peers.size);
         ensureReceiveTransceivers(pc);
       }
       return entry;
@@ -490,23 +513,26 @@ export function useWebRTC({
 
     const handleUserJoined = (id: string, nickname: string): void => {
       if (id === getUserId()) return;
-      console.log(`[Velt] WebRTC: ${id} (${nickname}) joined, starting negotiation`);
+      debugLog(`[Velt] WebRTC: ${id} (${nickname}) joined, starting negotiation`);
       callbacksRef.current.onPeerJoin?.(id, nickname);
       closePeer(id); // entrada obsoleta de uma sessão anterior do mesmo usuário
       createPeer(id, true);
+      rebalanceQuality();
     };
 
     const handleUserLeft = (id: string): void => {
       if (id === getUserId()) return;
-      console.log(`[Velt] WebRTC: ${id} left`);
+      debugLog(`[Velt] WebRTC: ${id} left`);
       closePeer(id);
       callbacksRef.current.onPeerLeave?.(id);
+      rebalanceQuality();
     };
 
     const handleOffer = async (from: string, sdp: string, screen: ScreenInfo | undefined): Promise<void> => {
-      console.log(`[Velt] WebRTC: Received offer from ${from}`);
+      debugLog(`[Velt] WebRTC: Received offer from ${from}`);
       const existing = peers.get(from);
       const entry = existing ?? createPeer(from, false);
+      if (!existing) rebalanceQuality();
       const { pc } = entry;
 
       const readyForOffer = !entry.makingOffer && (pc.signalingState === 'stable' || entry.settingRemoteAnswer);
@@ -528,7 +554,7 @@ export function useWebRTC({
 
       // Depois do SRD as m-lines do remoto existem e addTrack as reaproveita.
       // Também reenvia o que a offer tenha parado (transceiver parado pelo outro lado).
-      syncLocalTracks(pc, out);
+      syncLocalTracks(pc, out, peers.size);
       await flushCandidates(entry);
 
       await pc.setLocalDescription(); // gera a answer implicitamente
@@ -537,17 +563,17 @@ export function useWebRTC({
       if (!description || description.type !== 'answer') return;
 
       const ownScreen = screenInfoFor(pc, out);
-      console.log(`[Velt] WebRTC: Sending answer to ${from}${ownScreen ? ' (with screen)' : ''}`);
+      debugLog(`[Velt] WebRTC: Sending answer to ${from}${ownScreen ? ' (with screen)' : ''}`);
       sendSignal({
         type: MessageType.Answer,
         target: from,
         payload: { sdp: description.sdp, ...(ownScreen && { screen: ownScreen }) },
       });
-      await applyQuality(pc, from);
+      await applyQuality(pc, from, peers.size);
     };
 
     const handleAnswer = async (from: string, sdp: string, screen: ScreenInfo | undefined): Promise<void> => {
-      console.log(`[Velt] WebRTC: Received answer from ${from}`);
+      debugLog(`[Velt] WebRTC: Received answer from ${from}`);
       const entry = peers.get(from);
       if (!entry) {
         console.warn(`[Velt] WebRTC: answer from unknown peer ${from}`);
@@ -567,11 +593,11 @@ export function useWebRTC({
       }
       if (!isCurrent(entry)) return;
       await flushCandidates(entry);
-      await applyQuality(entry.pc, from);
+      await applyQuality(entry.pc, from, peers.size);
     };
 
     const handleCandidate = async (from: string, payload: CandidatePayload): Promise<void> => {
-      console.log(`[Velt] WebRTC: Received candidate from ${from}`);
+      debugLog(`[Velt] WebRTC: Received candidate from ${from}`);
       const entry = peers.get(from);
       if (!entry) {
         console.warn(`[Velt] WebRTC: candidate from unknown peer ${from}`);
@@ -587,7 +613,7 @@ export function useWebRTC({
       // da geração nova que chega antes do SRD dela terminar vai para a fila.
       const ufrag = candidateUfrag(payload.candidate);
       if (ufrag && entry.remoteUfrag && ufrag !== entry.remoteUfrag) {
-        console.log(`[Velt] WebRTC: dropped stale candidate from ${from} (old ICE generation)`);
+        debugLog(`[Velt] WebRTC: dropped stale candidate from ${from} (old ICE generation)`);
         return;
       }
       const appliedUfrag = iceUfragOf(entry.pc.remoteDescription?.sdp);

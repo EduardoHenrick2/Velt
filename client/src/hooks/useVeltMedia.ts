@@ -1,4 +1,5 @@
 // client/src/hooks/useVeltMedia.ts
+import { debugLog } from '@/lib/debugLog';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { acquireTrack, classifyMediaError, mediaIssue, MediaAccessError } from '../services/mediaAccess';
@@ -494,7 +495,7 @@ export function useVeltMedia(): UseVeltMediaResult {
       replaceStream(next);
       old?.stop();
       report(kind, null);
-      console.log(`[Velt] Media: ${kind} switched to ${deviceId}`);
+      debugLog(`[Velt] Media: ${kind} switched to ${deviceId}`);
     },
     [replaceStream, audio, preferDevice, report, setCam],
   );

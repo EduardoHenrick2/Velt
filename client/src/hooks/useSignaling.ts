@@ -1,4 +1,5 @@
 // client/src/hooks/useSignaling.ts
+import { debugLog } from '@/lib/debugLog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { buildSignalingUrl, redactSignalingUrl } from '@/services/signalingUrl';
@@ -155,7 +156,7 @@ export function useSignaling({
 
       const url = buildSignalingUrl(baseUrl, room, sessionId, nickname, password);
       if (import.meta.env.DEV) {
-        console.log(`[Velt] Signaling: connecting (attempt ${attempt + 1}) ${redactSignalingUrl(url)}`);
+        debugLog(`[Velt] Signaling: connecting (attempt ${attempt + 1}) ${redactSignalingUrl(url)}`);
       }
       const socket = new WebSocket(url);
       socketRef.current = socket;
@@ -165,13 +166,13 @@ export function useSignaling({
         attempt = 0;
         setCloseCode(null);
         setConnectionStatus('connected');
-        console.log('[Velt] Signaling: connected');
+        debugLog('[Velt] Signaling: connected');
 
         // Drena a fila acumulada enquanto estava offline.
         const pending = queueRef.current;
         queueRef.current = [];
         if (pending.length > 0) {
-          console.log(`[Velt] Signaling: flushing ${pending.length} queued message(s)`);
+          debugLog(`[Velt] Signaling: flushing ${pending.length} queued message(s)`);
         }
         for (const frame of pending) socket.send(frame);
 
@@ -217,7 +218,7 @@ export function useSignaling({
       socket.onclose = (event) => {
         if (socketRef.current !== socket) return; // socket antigo ou já descartado
         socketRef.current = null;
-        console.log(`[Velt] Signaling: closed code=${event.code} reason="${event.reason}"`);
+        debugLog(`[Velt] Signaling: closed code=${event.code} reason="${event.reason}"`);
         setCloseCode(event.code);
         callbacksRef.current.onClose?.(event.code, event.reason);
         if (disposed) return;
@@ -230,7 +231,7 @@ export function useSignaling({
         const delay = backoffDelay(attempt);
         attempt += 1;
         setConnectionStatus('reconnecting');
-        console.log(`[Velt] Signaling: reconnecting in ${delay}ms`);
+        debugLog(`[Velt] Signaling: reconnecting in ${delay}ms`);
         retryTimer = setTimeout(connect, delay);
       };
     };
