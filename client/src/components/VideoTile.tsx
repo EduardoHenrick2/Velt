@@ -341,7 +341,9 @@ export const VideoTile = memo(function VideoTile({
         {!isLocal && (
           <div className="flex shrink-0 items-center gap-1.5">
             <ParticipantVolume nickname={nickname} />
-            {peerConnection && status === 'live' && <TileQuality peerConnection={peerConnection} stream={stream} />}
+            {peerConnection && status === 'live' && (hasVideo || isSharingScreen) && (
+              <TileQuality peerConnection={peerConnection} stream={hasVideo ? stream : null} />
+            )}
           </div>
         )}
       </div>

@@ -10,6 +10,7 @@ import {
   type MediaStatus,
   type RecoveryController,
 } from '@/services/mediaRecovery';
+import { boostVideoStartBitrate } from '@/services/sdpBitrate';
 import { createPeerConnection, enforceHighQualityStream } from '@/services/webrtcConfig';
 import {
   isAnswerMessage,
@@ -549,7 +550,7 @@ export function useWebRTC({
       existing?.recovery.onRemoteRestart();
 
       // Se somos o lado educado e há colisão, o setRemoteDescription desfaz nossa offer.
-      await pc.setRemoteDescription({ type: 'offer', sdp });
+      await pc.setRemoteDescription({ type: 'offer', sdp: boostVideoStartBitrate(sdp) });
       if (!isCurrent(entry)) return;
 
       // Depois do SRD as m-lines do remoto existem e addTrack as reaproveita.
@@ -587,7 +588,7 @@ export function useWebRTC({
       applyRemoteScreen(entry, screen);
       entry.settingRemoteAnswer = true;
       try {
-        await entry.pc.setRemoteDescription({ type: 'answer', sdp });
+        await entry.pc.setRemoteDescription({ type: 'answer', sdp: boostVideoStartBitrate(sdp) });
       } finally {
         entry.settingRemoteAnswer = false;
       }

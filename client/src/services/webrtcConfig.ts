@@ -186,8 +186,10 @@ export async function enforceHighQualityStream(
   if (track && track.contentHint === '') {
     track.contentHint = 'motion';
   }
+  // Para compartilhamento de tela, prioriza nitidez (maintain-resolution) para
+  // evitar que o navegador derrube a tela para 360p tentando segurar 60 fps.
   const degradationPreference: RTCDegradationPreference =
-    profile === 'screen' && track?.contentHint === 'detail' ? 'maintain-resolution' : QUALITY.degradationPreference;
+    profile === 'screen' ? 'maintain-resolution' : QUALITY.degradationPreference;
 
   try {
     const params = sender.getParameters();
