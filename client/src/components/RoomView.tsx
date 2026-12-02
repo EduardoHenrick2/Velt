@@ -16,6 +16,7 @@ import { ChatToggleButton } from './chat/ChatToggleButton';
 import { ControlsBar } from './ControlsBar';
 import type { PttControls } from './ControlsBar';
 import { Button } from './ui/Button';
+import { MAX_ROOM_USERS } from '../services/roomLimits';
 import type { GridParticipant } from './VideoGrid';
 
 const VideoGrid = lazy(() =>
@@ -109,7 +110,7 @@ export const WRONG_PASSWORD_MESSAGE =
 function rejectionMessage(code: number | null): string {
   switch (code) {
     case CloseCode.RoomFull:
-      return 'A sala está cheia (máximo de 6 participantes).';
+      return `A sala está cheia (máximo de ${MAX_ROOM_USERS} participantes).`;
     case CloseCode.DuplicateUser:
       // Improvável: cada conexão usa um id aleatório novo.
       return 'Conflito de sessão com o servidor. Saia e entre novamente.';
@@ -388,10 +389,10 @@ export function RoomView({
         <div className="flex shrink-0 items-center gap-3">
           <span
             className="flex items-center gap-1.5 text-sm text-velt-text-secondary"
-            aria-label={`${participants.length} de 6 participantes`}
+            aria-label={`${participants.length} de ${MAX_ROOM_USERS} participantes`}
           >
             <Users className="h-4 w-4" aria-hidden="true" />
-            <span className="font-mono tabular-nums">{participants.length}/6</span>
+            <span className="font-mono tabular-nums">{participants.length}/{MAX_ROOM_USERS}</span>
           </span>
           <ChatToggleButton
             ref={chatToggleRef}
