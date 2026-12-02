@@ -11,15 +11,15 @@ Use este checklist para validar o deploy da versão Web (PWA) do Velt na Vercel 
 - [x] `client/.env.example` atualizado com `VITE_SIGNALING_URL=wss://velt-5488.onrender.com`.
 
 ## 2. Deploy na Vercel & Variáveis de Ambiente
-- [ ] Variável de ambiente `VITE_SIGNALING_URL=wss://velt-5488.onrender.com` configurada na Vercel (Production / Preview).
-- [ ] Projeto conectado na Vercel e primeiro deploy em produção realizado com sucesso.
-- [ ] Origem da Vercel (`https://<sua-url>.vercel.app`, sem barra no final) adicionada à variável `ALLOWED_ORIGINS` do servidor Go no Render.
+- [x] Variável de ambiente `VITE_SIGNALING_URL=wss://velt-5488.onrender.com` configurada na Vercel (Production / Preview).
+- [x] Projeto conectado na Vercel e primeiro deploy em produção realizado com sucesso (`https://velt-omega.vercel.app`).
+- [ ] Origem da Vercel (`https://velt-omega.vercel.app`, sem barra no final) adicionada à variável `ALLOWED_ORIGINS` do servidor Go no Render.
 
 ## 3. Validação PWA e Funcionalidade em Produção
-- [ ] Acessar a URL da Vercel e confirmar que `https://<sua-url>/manifest.webmanifest` retorna JSON válido (`200 OK`, `Content-Type: application/manifest+json`).
-- [ ] Verificar no DevTools → **Application → Service Workers** que `sw.js` está registrado e ativo (`activated and is running`).
-- [ ] Verificar no DevTools → **Application → Manifest** que nome, ícones (`192x192`, `512x512`), `display: standalone` e `theme_color: #00ffff` aparecem sem avisos críticos.
+- [x] `https://velt-omega.vercel.app/manifest.webmanifest` retorna JSON válido (`200 OK`, `Content-Type: application/manifest+json`).
+- [x] `https://velt-omega.vercel.app/sw.js` e todos os ícones PWA retornam `200 OK` com `Cache-Control: public, max-age=0, must-revalidate`.
+- [ ] Verificar no DevTools → **Application → Service Workers** que `sw.js` está ativo no navegador (`activated and is running`).
 - [ ] Testar instalação PWA no **Chrome / Edge (Desktop)** clicando no ícone de instalar na barra de endereço.
 - [ ] Testar instalação PWA no **Chrome (Android)** e/ou **Safari (iOS)** via "Adicionar à Tela Inicial".
 - [ ] Entrar em uma sala de teste pela versão Web (PWA) e confirmar conexão WebSocket com `wss://velt-5488.onrender.com` sem erro `403` de origem.
-- [ ] Links de produção atualizados no `README.md`.
+- [x] Links de produção atualizados no `README.md`.

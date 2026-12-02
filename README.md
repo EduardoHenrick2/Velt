@@ -20,7 +20,7 @@ Você pode usar o Velt como **App Desktop nativo (Windows)** ou diretamente pela
 
 ### Opção 2: Versão Web / PWA (Todos os Dispositivos)
 
-- **Acesso direto:** **[https://velt.vercel.app](https://velt.vercel.app)** *(atualize se usar domínio próprio)*.
+- **Acesso direto:** **[https://velt-omega.vercel.app](https://velt-omega.vercel.app)** *(atualize se usar domínio próprio)*.
 - **Benefícios:**
   - Zero instalação necessária — abra o link e entre na chamada imediatamente.
   - Compatível com **Windows, macOS, Linux, Android e iOS**.
@@ -112,7 +112,7 @@ O repositório já contém `vercel.json` e `.vercelignore` na raiz apontando par
 |---|---|
 | `PORT` | `8080` (o Render roteia para a porta definida aqui) |
 | `VELT_ENV` | `production` (exige `ALLOWED_ORIGINS`) |
-| `ALLOWED_ORIGINS` | `http://tauri.localhost,https://tauri.localhost,tauri://localhost,https://SEU-APP.vercel.app` |
+| `ALLOWED_ORIGINS` | `http://tauri.localhost,https://tauri.localhost,tauri://localhost,https://velt-omega.vercel.app` |
 | `TRUST_PROXY` | `true` (o Render fica na frente e envia `X-Forwarded-For`) |
 
 4. Confira: `curl https://SEU-SERVICO.onrender.com/health` deve responder `200`.
