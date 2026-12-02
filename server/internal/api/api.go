@@ -37,6 +37,7 @@ type API struct {
 	messageRate *limit.IPRate // keyed by account id, not by IP
 	appURL      string
 	trustProxy  bool
+	google      *auth.GoogleVerifier
 }
 
 // Options configures New.
@@ -60,6 +61,8 @@ type Options struct {
 	// AppURL is the public web address used in invite links, without trailing slash.
 	AppURL     string
 	TrustProxy bool
+	// Google verifica os ID tokens do login com Google. nil = login com Google desligado.
+	Google *auth.GoogleVerifier
 }
 
 // New returns the handler for everything under /api/.
@@ -76,6 +79,7 @@ func New(o Options) http.Handler {
 		messageRate: o.MessageRate,
 		appURL:      strings.TrimRight(o.AppURL, "/"),
 		trustProxy:  o.TrustProxy,
+		google:      o.Google,
 	}
 	if a.presence == nil {
 		a.presence = presence.New() // nobody online; keeps handlers free of nil checks
@@ -86,6 +90,9 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /api/terms", a.terms)
 	mux.HandleFunc("POST /api/auth/register", a.limited(a.register))
 	mux.HandleFunc("POST /api/auth/login", a.limited(a.login))
+	if a.google != nil {
+		mux.HandleFunc("POST /api/auth/google", a.limited(a.googleLogin))
+	}
 	mux.Handle("GET /api/me", protected(http.HandlerFunc(a.me)))
 	mux.Handle("GET /api/servers", protected(http.HandlerFunc(a.listServers)))
 	mux.Handle("POST /api/servers", protected(http.HandlerFunc(a.createServer)))

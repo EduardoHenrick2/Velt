@@ -93,6 +93,14 @@ func main() {
 	if tokens != nil {
 		presenceHub := presence.New()
 		chatHub := chat.New()
+		var google *auth.GoogleVerifier
+		if len(cfg.GoogleClientIDs) > 0 {
+			v, err := auth.NewGoogleVerifier(cfg.GoogleClientIDs, &auth.JWKSGoogleKeys{})
+			if err != nil {
+				log.Fatalf("login com Google: %v", err)
+			}
+			google = v
+		}
 		mux.Handle("/api/", api.New(api.Options{
 			DB:             gdb,
 			Tokens:         tokens,
@@ -104,6 +112,7 @@ func main() {
 			MessageRate:    limit.NewIPRate(cfg.ChannelMessageRate, cfg.ChannelMessageBurst),
 			AppURL:         cfg.AppURL,
 			TrustProxy:     cfg.TrustProxy,
+			Google:         google,
 		}))
 		mux.Handle("/ws/presence", handler.NewPresence(handler.PresenceOptions{
 			Hub:            presenceHub,

@@ -25,6 +25,9 @@ type Config struct {
 	// AllowedOrigins are exact Origin values accepted on /ws and /ice-servers.
 	// Empty accepts any origin (development only).
 	AllowedOrigins []string
+	// GoogleClientIDs são os client IDs OAuth aceitos no login com Google (audiência do
+	// ID token). Vazio desliga o login com Google.
+	GoogleClientIDs []string
 	// TrustProxy reads the client IP from X-Forwarded-For (set by our proxy).
 	TrustProxy bool
 
@@ -107,6 +110,7 @@ func Load(getenv func(string) string) (Config, error) {
 		Port:                p.str("PORT", defaultPort),
 		Production:          strings.EqualFold(p.str("VELT_ENV", "development"), "production"),
 		AllowedOrigins:      p.list("ALLOWED_ORIGINS"),
+		GoogleClientIDs:     p.list("GOOGLE_CLIENT_ID"),
 		TrustProxy:          p.boolean("TRUST_PROXY", false),
 		MaxConnections:      p.integer("MAX_CONNECTIONS", defaultMaxConnections),
 		MaxConnectionsPerIP: p.integer("MAX_CONNECTIONS_PER_IP", defaultMaxConnectionsPerIP),

@@ -20,6 +20,9 @@ type User struct {
 	// Ambos nil nas contas criadas antes do aceite existir.
 	TermsVersion    *string    `gorm:"column:terms_version" json:"termsVersion"`
 	TermsAcceptedAt *time.Time `gorm:"column:terms_accepted_at" json:"termsAcceptedAt"`
+
+	// GoogleSub é o id estável da conta Google ("sub"). Nil nas contas por senha.
+	GoogleSub *string `gorm:"column:google_sub" json:"-"`
 }
 
 // TableName maps User to the users table.
