@@ -41,11 +41,15 @@ function checkSignalingUrl(mode: string, root: string): void {
 
 export default defineConfig(({ command, mode }) => {
   if (command === 'build') checkSignalingUrl(mode, process.cwd());
+  // O app desktop (Tauri) já empacota todos os arquivos localmente no executável;
+  // registrar Service Worker no WebView2 prende o cache de versões antigas após reinstalar.
+  const isTauri = Boolean(process.env.TAURI_ENV_PLATFORM || process.env.TAURI_BUILD);
 
   return {
     plugins: [
       react(),
-      VitePWA({
+      !isTauri &&
+        VitePWA({
         registerType: 'autoUpdate',
         includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
         manifest: {
@@ -104,7 +108,7 @@ export default defineConfig(({ command, mode }) => {
           ],
         },
       }),
-    ],
+    ].filter(Boolean),
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url)),

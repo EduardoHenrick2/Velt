@@ -1,6 +1,6 @@
 // client/src/components/RoomView.tsx
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { LoaderCircle, MonitorOff, TriangleAlert, Users, X } from 'lucide-react';
+import { ChevronLeft, LoaderCircle, MonitorOff, TriangleAlert, Users, X } from 'lucide-react';
 
 import { debugLog } from '../lib/debugLog';
 import { useRoomChat } from '../hooks/useRoomChat';
@@ -70,6 +70,8 @@ export interface RoomViewProps {
   ptt?: PttControls;
   /** Modo foco (Acessibilidade v4): HUD mínimo na sala (só AO VIVO e essenciais). */
   focusMode?: boolean;
+  /** Voltar à tela do servidor mantendo a chamada ativa em segundo plano. */
+  onBack?: () => void;
 }
 
 interface RemotePeer {
@@ -175,6 +177,7 @@ export function RoomView({
   micAvailable = true,
   ptt,
   focusMode = false,
+  onBack,
 }: RoomViewProps) {
   const [peers, setPeers] = useState<Map<string, RemotePeer>>(new Map());
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -402,14 +405,28 @@ export function RoomView({
       {/* HUD flutuante em pílulas de vidro (Tela 3 · v4) */}
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 pb-1 pt-3 sm:px-4">
         <div className="flex min-w-0 items-center gap-2">
-          {!focusMode && (
-            <div className="velt-glass flex min-h-control-sm max-w-[300px] items-center gap-2 rounded-full px-3.5">
-              <VeltLogo variant="glyph" size={18} decorative />
-              <span className="truncate font-display text-sm font-bold text-velt-text-primary" title={roomLabel ?? room}>
-                {roomLabel ?? room}
-              </span>
-            </div>
-          )}
+          {!focusMode &&
+            (onBack ? (
+              <button
+                type="button"
+                onClick={onBack}
+                aria-label="Voltar ao servidor mantendo a chamada"
+                className="velt-glass flex min-h-control-sm max-w-[300px] items-center gap-1.5 rounded-full px-3.5 text-left transition-colors hover:border-velt-accent"
+              >
+                <ChevronLeft className="h-4 w-4 shrink-0 text-velt-text-secondary" aria-hidden="true" />
+                <VeltLogo variant="glyph" size={18} decorative />
+                <span className="truncate font-display text-sm font-bold text-velt-text-primary" title={roomLabel ?? room}>
+                  {roomLabel ?? room}
+                </span>
+              </button>
+            ) : (
+              <div className="velt-glass flex min-h-control-sm max-w-[300px] items-center gap-2 rounded-full px-3.5">
+                <VeltLogo variant="glyph" size={18} decorative />
+                <span className="truncate font-display text-sm font-bold text-velt-text-primary" title={roomLabel ?? room}>
+                  {roomLabel ?? room}
+                </span>
+              </div>
+            ))}
         </div>
 
         <div
