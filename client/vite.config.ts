@@ -85,6 +85,8 @@ export default defineConfig(({ command, mode }) => {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
           navigateFallback: '/index.html',
           cleanupOutdatedCaches: true,
+          skipWaiting: true,
+          clientsClaim: true,
           runtimeCaching: [
             {
               // Nunca cacheia sinalização em tempo real, credenciais TURN temporárias nem a API (token e dados da conta).

@@ -8,11 +8,43 @@ import { Button } from '../ui/Button';
 import { Chip } from '../ui/Chip';
 import { TextField } from '../ui/TextField';
 import { VeltLogo } from '../ui/VeltLogo';
+import { LegalModal } from './LegalModal';
+import type { LegalDoc } from './LegalModal';
 
 const BRAND_BAR_HEIGHTS = [30, 52, 40, 78, 96, 64, 110, 84, 50, 92, 70, 44, 60, 34, 22];
 
+function LegalFooterLinks({
+  onOpenDoc,
+  className,
+}: {
+  onOpenDoc: (doc: Exclude<LegalDoc, null>) => void;
+  className?: string;
+}) {
+  return (
+    <div className={cn('flex items-center gap-1.5 font-mono text-xs text-velt-text-secondary', className)}>
+      <button
+        type="button"
+        onClick={() => onOpenDoc('terms')}
+        className="cursor-pointer underline-offset-2 transition-colors hover:text-velt-accent hover:underline"
+      >
+        Termos
+      </button>
+      <span aria-hidden="true">·</span>
+      <button
+        type="button"
+        onClick={() => onOpenDoc('privacy')}
+        className="cursor-pointer underline-offset-2 transition-colors hover:text-velt-accent hover:underline"
+      >
+        Privacidade
+      </button>
+      <span aria-hidden="true">·</span>
+      <span>Velt</span>
+    </div>
+  );
+}
+
 /** Painel de marca lateral da Tela 1 (v4): logo, medidor animado e assinatura. */
-function BrandPanel() {
+function BrandPanel({ onOpenDoc }: { onOpenDoc: (doc: Exclude<LegalDoc, null>) => void }) {
   return (
     <aside
       aria-label="Identidade Velt"
@@ -44,7 +76,7 @@ function BrandPanel() {
         </p>
       </div>
 
-      <p className="font-mono text-xs text-velt-text-secondary">Termos · Privacidade · Velt</p>
+      <LegalFooterLinks onOpenDoc={onOpenDoc} />
     </aside>
   );
 }
@@ -57,6 +89,7 @@ export function AuthShell({
   footer,
   compact = false,
   headerBadge,
+  termsVersion = null,
 }: {
   title: string;
   subtitle: string;
@@ -66,7 +99,11 @@ export function AuthShell({
   compact?: boolean;
   /** Etiqueta mono opcional exibida no topo compacto (ex.: link do convite). */
   headerBadge?: ReactNode;
+  /** Versão vigente dos termos (quando já carregada pela página). */
+  termsVersion?: string | null;
 }) {
+  const [openLegalDoc, setOpenLegalDoc] = useState<LegalDoc>(null);
+
   if (compact) {
     return (
       <div className="velt-ambient flex min-h-dvh flex-col">
@@ -90,8 +127,10 @@ export function AuthShell({
             </header>
             {children}
             {footer && <footer className="text-center text-velt-support text-velt-text-secondary">{footer}</footer>}
+            <LegalFooterLinks onOpenDoc={setOpenLegalDoc} className="justify-center" />
           </motion.div>
         </main>
+        <LegalModal doc={openLegalDoc} version={termsVersion} onClose={() => setOpenLegalDoc(null)} />
       </div>
     );
   }
@@ -104,7 +143,7 @@ export function AuthShell({
         transition={{ duration: 0.25, ease: 'easeOut' }}
         className="velt-glass velt-cut velt-cut-lg velt-cut-outline grid w-full max-w-[440px] overflow-hidden shadow-2xl [--velt-cut-edge:var(--velt-border)] lg:min-h-[580px] lg:max-w-[960px] lg:grid-cols-[44%_1fr]"
       >
-        <BrandPanel />
+        <BrandPanel onOpenDoc={setOpenLegalDoc} />
         <main className="flex items-center justify-center p-6 sm:p-8 lg:p-10">
           <div className="flex w-full max-w-[360px] flex-col gap-5">
             <div className="flex items-center gap-2.5 lg:hidden">
@@ -117,9 +156,11 @@ export function AuthShell({
             </header>
             {children}
             {footer && <footer className="text-center text-velt-support text-velt-text-secondary">{footer}</footer>}
+            <LegalFooterLinks onOpenDoc={setOpenLegalDoc} className="justify-center lg:hidden" />
           </div>
         </main>
       </motion.div>
+      <LegalModal doc={openLegalDoc} version={termsVersion} onClose={() => setOpenLegalDoc(null)} />
     </div>
   );
 }

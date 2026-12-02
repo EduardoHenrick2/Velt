@@ -3,8 +3,8 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AuthShell, Field, FormError, GooglePlaceholderButton, SubmitButton } from '../components/auth/AuthShell';
-import { Button } from '../components/ui/Button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../components/ui/Dialog';
+import { LegalModal } from '../components/auth/LegalModal';
+import type { LegalDoc } from '../components/auth/LegalModal';
 import { useAuth } from '../hooks/useAuth';
 import { cn } from '../lib/utils';
 import { api, ApiError } from '../services/api';
@@ -39,64 +39,7 @@ function passwordStrength(password: string): { bars: number; label: string; colo
   return { bars: 4, label: 'forte', color: 'bg-velt-success' };
 }
 
-type LegalDoc = 'terms' | 'privacy' | null;
-
-function LegalModal({ doc, version, onClose }: { doc: LegalDoc; version: string | null; onClose: () => void }) {
-  const isTerms = doc === 'terms';
-  return (
-    <Dialog open={doc !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[82dvh] max-w-lg overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{isTerms ? 'Termos de Uso do Velt' : 'Política de Privacidade (LGPD)'}</DialogTitle>
-          <DialogDescription>
-            Versão {version ?? '2026-12-rascunho'} · Texto provisório em fase de testes.
-          </DialogDescription>
-        </DialogHeader>
-
-        {isTerms ? (
-          <div className="flex flex-col gap-3 text-sm text-velt-text-secondary">
-            <p>
-              Ao criar uma conta no <strong className="text-velt-text-primary">Velt</strong>, você concorda em usar os
-              canais de voz, vídeo e texto de forma respeitosa e legal, sem violar direitos de terceiros ou tentar
-              comprometer a segurança da plataforma.
-            </p>
-            <p>
-              Você é responsável pelas credenciais da sua conta e pelo conteúdo enviado nos servidores em que participa.
-              Convites podem ser revogados pelos administradores do servidor a qualquer momento.
-            </p>
-            <p>
-              O Velt está em evolução contínua e pode atualizar funcionalidades ou limites técnicos (como capacidade por
-              sala) para manter a estabilidade das chamadas.
-            </p>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-3 text-sm text-velt-text-secondary">
-            <p>
-              <strong className="text-velt-text-primary">Dados coletados:</strong> nome de usuário, e-mail, hash seguro
-              da senha (bcrypt), servidores/canais criados e mensagens enviadas nos canais de texto.
-            </p>
-            <p>
-              <strong className="text-velt-text-primary">Áudio e vídeo:</strong> trafegam ponto a ponto (WebRTC P2P)
-              entre os participantes da sala e <strong className="text-velt-text-primary">não são gravados</strong> pelo
-              servidor de sinalização.
-            </p>
-            <p>
-              <strong className="text-velt-text-primary">Finalidade e direitos (LGPD):</strong> os dados são usados
-              exclusivamente para autenticação, presença online e funcionamento dos servidores e chats. Não vendemos nem
-              compartilhamos dados pessoais com terceiros para publicidade.
-            </p>
-          </div>
-        )}
-
-        <div className="mt-5 flex justify-end">
-          <Button variant="primary" size="control-sm" shape="cut" onClick={onClose}>
-            Entendi
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
+export { LegalModal } from '../components/auth/LegalModal';
 
 export function RegisterPage() {
   const { token, register } = useAuth();
@@ -167,6 +110,7 @@ export function RegisterPage() {
     <AuthShell
       title="Criar conta"
       subtitle="Leva um minuto. Depois você cria seu servidor e chama os amigos."
+      termsVersion={termsVersion}
       footer={
         <>
           Já tem conta?{' '}
@@ -242,31 +186,31 @@ export function RegisterPage() {
               onChange={(e) => setAccepted(e.target.checked)}
               className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer accent-velt-accent"
             />
-            <label htmlFor="register-accept-terms" className="cursor-pointer leading-snug">
-              Li e aceito os{' '}
+            <div className="leading-snug">
+              <label htmlFor="register-accept-terms" className="cursor-pointer">
+                Li e aceito os{' '}
+              </label>
               <button
                 type="button"
-                onClick={(e) => {
-                  e.preventDefault();
-                  setOpenDoc('terms');
-                }}
-                className="font-semibold text-velt-accent underline underline-offset-2 hover:text-velt-accent-hover"
+                onClick={() => setOpenDoc('terms')}
+                className="inline cursor-pointer font-semibold text-velt-accent underline underline-offset-2 hover:text-velt-accent-hover"
               >
                 Termos de Uso
-              </button>{' '}
-              e a{' '}
+              </button>
+              <label htmlFor="register-accept-terms" className="cursor-pointer">
+                {' '}e a{' '}
+              </label>
               <button
                 type="button"
-                onClick={(e) => {
-                  e.preventDefault();
-                  setOpenDoc('privacy');
-                }}
-                className="font-semibold text-velt-accent underline underline-offset-2 hover:text-velt-accent-hover"
+                onClick={() => setOpenDoc('privacy')}
+                className="inline cursor-pointer font-semibold text-velt-accent underline underline-offset-2 hover:text-velt-accent-hover"
               >
                 Política de Privacidade
-              </button>{' '}
-              (LGPD){termsVersion !== null ? ` · versão ${termsVersion}` : ''}.
-            </label>
+              </button>
+              <label htmlFor="register-accept-terms" className="cursor-pointer">
+                {' '}(LGPD){termsVersion !== null ? ` · versão ${termsVersion}` : ''}.
+              </label>
+            </div>
           </div>
 
           <FormError message={error} />
