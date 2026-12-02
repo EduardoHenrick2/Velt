@@ -3,7 +3,7 @@
 // Package presence tracks which accounts are online in which servers and tells
 // the other members when that changes. State lives in this process (one
 // instance); with several instances it would move to Redis pub/sub.
-// Contract: .kiro/specs/protocol.md ("WebSocket: GET /ws/presence").
+// Contract: docs/protocol.md ("WebSocket: GET /ws/presence").
 package presence
 
 import (

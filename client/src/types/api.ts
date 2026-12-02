@@ -1,6 +1,6 @@
 // client/src/types/api.ts
 //
-// Contrato REST do Velt. Espelha .kiro/specs/protocol.md ("HTTP: API REST") e
+// Contrato REST do Velt. Espelha docs/protocol.md ("HTTP: API REST") e
 // server/internal/models. Qualquer mudança aqui exige mudar o protocol.md primeiro.
 
 export interface AuthUser {

@@ -5,7 +5,7 @@
 // Sem React nem DOM: o WebSocket e as regras de parse e espera entram por
 // parâmetro, então o node --test usa um WebSocket falso.
 //
-// Contrato: .kiro/specs/protocol.md ("WebSocket: /ws/chat").
+// Contrato: docs/protocol.md ("WebSocket: /ws/chat").
 import type { ChatServerEvent } from '../types/channelChat';
 
 export type ChatSocketStatus =

@@ -1,7 +1,7 @@
 // client/src/services/api.ts
 //
 // Cliente da API REST (/api/*) do servidor Velt. Contrato:
-// .kiro/specs/protocol.md ("HTTP: API REST"). O endereço é o mesmo do servidor de
+// docs/protocol.md ("HTTP: API REST"). O endereço é o mesmo do servidor de
 // sinalização, com ws→http e wss→https.
 
 import type {

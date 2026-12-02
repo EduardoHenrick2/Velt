@@ -16,12 +16,12 @@ Arquitetura Híbrida Descentralizada: Sinalização centralizada leve (Go) + Mí
 ## Regras Não-Negociáveis
 
 1. **Limite de sala:** Máximo 5-6 usuários (a topologia mesh N*(N-1) não escala além disso com qualidade).
-2. **Contrato central:** Todos os módulos DEVEM seguir o `.kiro/specs/protocol.md` à risca.
+2. **Contrato central:** Todos os módulos DEVEM seguir o `docs/protocol.md` à risca.
 3. **Concorrência Go:** Sempre usar canais bufferizados e `sync.RWMutex`. Nunca bloquear o loop principal.
 4. **TypeScript:** Proibido usar `any`. Tipagem estrita em todos os hooks e componentes.
 5. **WebRTC:** Forçar 1080p60, 8Mbps, `degradationPreference: "maintain-framerate"`.
 6. **Tauri:** Atalhos globais para Push-to-Talk, System Tray, consumo de RAM < 50MB.
-7. **Design:** Seguir rigorosamente o `.kiro/steering/design-system.md` (Cyber Ciano).
+7. **Design:** Seguir rigorosamente o `docs/design-system.md` (Cyber Ciano).
 
 ## Padrões de Nomenclatura (Velt)
 
@@ -32,7 +32,7 @@ Arquitetura Híbrida Descentralizada: Sinalização centralizada leve (Go) + Mí
 
 ## Fluxo de Desenvolvimento (Contract-First)
 
-1. Definir o contrato `.kiro/specs/protocol.md`).
+1. Definir o contrato `docs/protocol.md`).
 2. Backend Go (Hub de sinalização e roteamento).
 3. Frontend WebRTC (Hooks de negociação e captura de mídia).
 4. UI React (Componentes Velt seguindo o design system Cyber Ciano).

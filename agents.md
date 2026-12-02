@@ -94,6 +94,6 @@ O Velt utiliza uma abordagem "Contract-First + Sessões Temáticas" onde diferen
 ## Regras de Transição
 
 - Antes de passar para o próximo agente, valide o trabalho atual.
-- Sempre consulte o `.kiro/specs/protocol.md` para garantir coerência.
+- Sempre consulte o `docs/protocol.md` para garantir coerência.
 - Se houver inconsistência, volte ao agente anterior e corrija.
 - Nunca modifique o contrato sem atualizar o protocol.md primeiro.

@@ -1,6 +1,6 @@
 // server/internal/api/message_handlers.go
 //
-// Text-channel chat over REST. Contract: .kiro/specs/protocol.md ("HTTP:
+// Text-channel chat over REST. Contract: docs/protocol.md ("HTTP:
 // mensagens dos canais de texto"). Live delivery is internal/chat's hub.
 package api
 

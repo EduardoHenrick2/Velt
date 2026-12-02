@@ -15,7 +15,7 @@
 // seletor aberto" (atraso antes da captura real).
 //
 // O servidor de sinalização daqui é um substituto de TESTE do servidor Go
-// (que não roda nesta máquina): segue o .kiro/specs/protocol.md e repassa o
+// (que não roda nesta máquina): segue o docs/protocol.md e repassa o
 // payload de offer/answer sem tocar nele, como o Go.
 //
 // Uso (na pasta client/):

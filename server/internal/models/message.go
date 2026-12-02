@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// MessageType identifies the kind of message, as defined in .kiro/specs/protocol.md.
+// MessageType identifies the kind of message, as defined in docs/protocol.md.
 type MessageType string
 
 const (

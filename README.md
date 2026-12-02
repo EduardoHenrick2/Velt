@@ -148,7 +148,7 @@ npm run test:e2e
 - [CHANGELOG.md](./CHANGELOG.md) — Histórico de versões e novidades da v1.0
 - [SECURITY.md](./SECURITY.md) — Arquitetura de segurança, criptografia, rate limiting e sanitização
 - [CONTRIBUTING.md](./CONTRIBUTING.md) — Guia para desenvolvedores, testes e fluxo Contract-First
-- [Protocolo e Contrato](./.kiro/specs/protocol.md) — Especificação completa de REST e WebSockets
+- [Protocolo e Contrato](./docs/protocol.md) — Especificação completa de REST e WebSockets
 - [Guia de Deploy Avançado](./docs/DEPLOY.md) e [Checklist de Deploy](./CHECKLIST_DEPLOY.md)
 
 ---

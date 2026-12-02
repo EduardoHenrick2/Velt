@@ -5,7 +5,7 @@ import "time"
 
 // Persistent models (PostgreSQL, see server/db/schema.sql). The tables are
 // created by the SQL schema, not by GORM AutoMigrate, so these tags only map
-// columns. JSON tags follow the REST contract in .kiro/specs/protocol.md.
+// columns. JSON tags follow the REST contract in docs/protocol.md.
 
 // User is an account.
 type User struct {
