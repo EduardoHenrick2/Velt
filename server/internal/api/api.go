@@ -83,6 +83,7 @@ func New(o Options) http.Handler {
 	protected := a.tokens.Middleware
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/terms", a.terms)
 	mux.HandleFunc("POST /api/auth/register", a.limited(a.register))
 	mux.HandleFunc("POST /api/auth/login", a.limited(a.login))
 	mux.Handle("GET /api/me", protected(http.HandlerFunc(a.me)))

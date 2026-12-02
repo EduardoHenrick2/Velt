@@ -15,6 +15,11 @@ type User struct {
 	PasswordHash string    `gorm:"column:password_hash" json:"-"` // never serialized
 	AvatarURL    *string   `gorm:"column:avatar_url" json:"avatarUrl"`
 	CreatedAt    time.Time `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
+
+	// Aceite dos termos (LGPD): versão aceita e quando, no relógio do servidor.
+	// Ambos nil nas contas criadas antes do aceite existir.
+	TermsVersion    *string    `gorm:"column:terms_version" json:"termsVersion"`
+	TermsAcceptedAt *time.Time `gorm:"column:terms_accepted_at" json:"termsAcceptedAt"`
 }
 
 // TableName maps User to the users table.
