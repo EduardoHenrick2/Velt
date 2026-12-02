@@ -2,7 +2,7 @@
 //
 // Package chat is the text-channel chat: persistence (store.go), the
 // subscription hub that fans events out to connected clients (this file) and
-// the /ws/chat WebSocket handler (ws.go). Contract: .kiro/specs/protocol.md
+// the /ws/chat WebSocket handler (ws.go). Contract: docs/protocol.md
 // ("HTTP: mensagens dos canais de texto" and "WebSocket: /ws/chat").
 //
 // It is separate from internal/hub on purpose: that one models a call (at most

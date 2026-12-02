@@ -17,7 +17,7 @@ Situação do Velt frente às metas de lançamento, para decidir o que falta ant
 
 ## 2. As metas
 
-### Produto (`.kiro/steering/architecture.md`)
+### Produto (`docs/architecture.md`)
 
 | Meta | Situação |
 |---|---|

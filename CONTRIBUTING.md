@@ -86,9 +86,9 @@ O Velt segue uma abordagem **Contract-First** com separação clara por camadas 
 - `client/src/hooks/` e `client/src/services/` — Lógica de WebRTC, sinalização, chat e presença.
 - `client/src/components/` e `client/src/store/` — Interface React + Tailwind + Framer Motion + Zustand.
 - `client/src-tauri/` — Integração nativa desktop (Rust / Tauri v2).
-- `.kiro/specs/protocol.md` — **Fonte de verdade do contrato** de API REST e eventos WebSocket.
+- `docs/protocol.md` — **Fonte de verdade do contrato** de API REST e eventos WebSocket.
 
-**Regra fundamental:** nunca altere formatos de mensagens WebSocket, códigos de fechamento ou rotas da API sem atualizar primeiro `.kiro/specs/protocol.md` e manter cliente e servidor sincronizados.
+**Regra fundamental:** nunca altere formatos de mensagens WebSocket, códigos de fechamento ou rotas da API sem atualizar primeiro `docs/protocol.md` e manter cliente e servidor sincronizados.
 
 ---
 
@@ -98,7 +98,7 @@ O Velt segue uma abordagem **Contract-First** com separação clara por camadas 
 - **TypeScript / React:** tipagem estrita (`tsc --noEmit` sem erros), componentes acessíveis (atributos ARIA e navegação por teclado), sem `any` desnecessário e sem segredos em variáveis `VITE_*`.
 - **Segurança:** qualquer novo endpoint deve aplicar validação de entrada, verificação de permissão/membro e rate limiting quando aplicável.
 - **Checklist do PR:**
-  1. Atualize `.kiro/specs/protocol.md` se o contrato mudou.
+  1. Atualize `docs/protocol.md` se o contrato mudou.
   2. Adicione ou atualize testes cobrindo a alteração (Go, unitários do cliente ou E2E).
   3. Confirme que `go test ./...`, `npm run test:race`, `npm --prefix client run test:unit`, `npm --prefix client run typecheck` e `npm run build` passam sem erros.
   4. Descreva claramente o contexto, o que mudou e como testar no corpo do PR.

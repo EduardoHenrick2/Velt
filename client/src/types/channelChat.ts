@@ -1,6 +1,6 @@
 // client/src/types/channelChat.ts
 //
-// Contrato do chat dos canais de texto. Espelha .kiro/specs/protocol.md
+// Contrato do chat dos canais de texto. Espelha docs/protocol.md
 // ("HTTP: mensagens dos canais de texto" e "WebSocket: /ws/chat") e
 // server/internal/chat. Mudar algo aqui exige mudar o protocol.md primeiro.
 //

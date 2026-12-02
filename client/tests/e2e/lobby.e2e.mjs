@@ -5,7 +5,7 @@
 // os dispositivos falsos do Chrome. Não roda no `npm run test:unit`.
 //
 // O servidor de sinalização daqui é um substituto de TESTE do servidor Go (que
-// não roda nesta máquina): segue o .kiro/specs/protocol.md (sync de
+// não roda nesta máquina): segue o docs/protocol.md (sync de
 // user-joined, roteamento por target, user-left, senha com 4004) e expõe
 // /ice-servers vazio (só candidatos host).
 //

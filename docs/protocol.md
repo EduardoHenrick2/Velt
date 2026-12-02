@@ -404,3 +404,21 @@ Reservado para a fase 2 (ainda não enviado): `message_edited` e `message_delete
 Antes de implementar qualquer módulo, verifique se ele segue este contrato.
 
 Se houver dúvida, consulte este arquivo.
+
+## Modo de sala com SFU (proposta, ainda não implementada)
+
+**Status:** proposta pendente de aprovação final. Nenhum código implementa esta seção. Até a implementação, o limite continua em 6 (`MaxRoomUsers`) e o comportamento acima não muda.
+
+Regras propostas:
+
+- Salas de até 6 pessoas continuam em malha P2P. As mensagens `offer`, `answer` e `candidate` com `target` seguem exatamente como descritas acima.
+- Salas acima de 6 pessoas usam um SFU (Cloudflare Realtime). Cada cliente mantém uma conexão com o SFU, em vez de N-1 conexões P2P.
+- O servidor Velt coordena a sala: cria a sessão no SFU, devolve as credenciais e mapeia os participantes. O servidor não processa nem grava mídia.
+- O modo (`mesh` ou `sfu`) é decidido pelo servidor na criação da sala e não muda depois.
+- Clientes antigos não entram em sala no modo `sfu`. A forma exata da recusa (código de fechamento) será definida na implementação.
+
+Pontos em aberto antes da implementação:
+
+- Formato das mensagens de sinalização do SFU.
+- Tamanho máximo final da sala (10 ou 12 pessoas).
+- Como a sala passa de mesh para SFU quando o sexto participante entra, sem derrubar quem já está na chamada.

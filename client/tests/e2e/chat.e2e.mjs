@@ -5,7 +5,7 @@
 // cliente WebSocket "malicioso" cru. Não roda no `npm run test:unit`.
 //
 // O servidor de sinalização daqui é um substituto de TESTE do servidor Go (que
-// não roda nesta máquina). Segue o .kiro/specs/protocol.md e copia as regras de
+// não roda nesta máquina). Segue o docs/protocol.md e copia as regras de
 // chat do Go (server/internal/models/message.go e handler/websocket.go):
 // payload precisa de `message` string e `timestamp` number (senão 4003), campos
 // extras são removidos, broadcast para todos menos quem enviou, e acima de

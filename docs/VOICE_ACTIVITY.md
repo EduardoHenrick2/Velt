@@ -41,7 +41,7 @@ Implementação 100% no cliente. Não altera o protocolo, o servidor, a entrada 
 
 ## Proposta separada (não implementada): estado de mídia remoto
 
-Exige alterar `.kiro/specs/protocol.md` antes de qualquer código (regra do AGENTS.md). Por isso fica fora desta tarefa.
+Exige alterar `docs/protocol.md` antes de qualquer código (regra do AGENTS.md). Por isso fica fora desta tarefa.
 
 - Nova mensagem broadcast `media-state` com payload `{ "audio": boolean, "video": boolean }`. O cliente envia ao mutar/desmutar e ao entrar na sala.
 - O servidor apenas repassa a mensagem (roteamento broadcast já existente). Ele valida o tamanho e o tipo, como faz com as outras mensagens.

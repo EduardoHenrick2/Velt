@@ -4,7 +4,7 @@
 // ordenação e fusão de mensagens, ressincronização depois de uma queda, envio
 // pendente, "digitando", tempo relativo e validação do que chega do servidor.
 //
-// Contrato: .kiro/specs/protocol.md ("HTTP: mensagens dos canais de texto").
+// Contrato: docs/protocol.md ("HTTP: mensagens dos canais de texto").
 // Não confundir com services/chat.ts, o chat efêmero de dentro de uma chamada.
 import type {
   ChannelMessage,

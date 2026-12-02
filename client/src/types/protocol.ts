@@ -1,6 +1,6 @@
 // client/src/types/protocol.ts
 //
-// Contrato de mensagens Velt. Espelha .kiro/specs/protocol.md e
+// Contrato de mensagens Velt. Espelha docs/protocol.md e
 // server/internal/models/message.go. Qualquer mudança aqui exige mudar o
 // protocol.md primeiro.
 

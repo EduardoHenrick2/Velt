@@ -1,6 +1,6 @@
 // client/src/types/screenInfo.ts
 //
-// Campo opcional `screen` de offer/answer (.kiro/specs/protocol.md, "Campo
+// Campo opcional `screen` de offer/answer (docs/protocol.md, "Campo
 // `screen`"). Separado de protocol.ts para ser testável no `node --test`
 // (protocol.ts usa enum, que o Node não executa em modo strip-only).
 

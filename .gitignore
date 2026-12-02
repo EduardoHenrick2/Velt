@@ -111,3 +111,6 @@ cypress/screenshots/
 
 # Arquivos de exemplo sempre versionados (.env.example, .env.production.example)
 !.env*.example
+
+# IDE (Kiro): configuração pessoal, não versionar
+.kiro/

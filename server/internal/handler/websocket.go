@@ -18,7 +18,7 @@ import (
 	"velt/server/internal/models"
 )
 
-// WebSocket serves /ws. Contract: .kiro/specs/protocol.md ("Connection Handshake").
+// WebSocket serves /ws. Contract: docs/protocol.md ("Connection Handshake").
 type WebSocket struct {
 	hub      *hub.Hub
 	upgrader websocket.Upgrader

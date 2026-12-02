@@ -1,7 +1,7 @@
 // server/internal/api/api.go
 //
 // Package api serves the REST endpoints under /api (accounts, servers,
-// channels). Contract: .kiro/specs/protocol.md ("HTTP: API REST").
+// channels). Contract: docs/protocol.md ("HTTP: API REST").
 package api
 
 import (

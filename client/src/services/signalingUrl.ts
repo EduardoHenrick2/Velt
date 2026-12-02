@@ -1,7 +1,7 @@
 // client/src/services/signalingUrl.ts
 //
 // URL de conexão com o servidor de sinalização e regras da senha da sala
-// (.kiro/specs/protocol.md, "Connection Handshake" e "Senha da sala").
+// (docs/protocol.md, "Connection Handshake" e "Senha da sala").
 // Sem dependências: os testes (node --test) importam este arquivo direto.
 
 /** Limite do servidor para `password`, em bytes UTF-8. */
