@@ -21,7 +21,7 @@ export interface AuthContextValue {
   token: string | null;
   /** Lança ApiError (mensagem pronta para a tela) se as credenciais forem recusadas. */
   login: (email: string, password: string) => Promise<void>;
-  register: (username: string, email: string, password: string) => Promise<void>;
+  register: (username: string, email: string, password: string, termsVersion?: string) => Promise<void>;
   logout: () => void;
 }
 
@@ -60,8 +60,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const register = useCallback(
-    async (username: string, email: string, password: string): Promise<void> => {
-      accept(await api.register(username, email, password));
+    async (username: string, email: string, password: string, termsVersion?: string): Promise<void> => {
+      accept(await api.register(username, email, password, termsVersion));
     },
     [accept],
   );

@@ -96,11 +96,11 @@ export function FormError({ message }: { message: string | null }) {
   );
 }
 
-export function SubmitButton({ busy, children }: { busy: boolean; children: ReactNode }) {
+export function SubmitButton({ busy, disabled = false, children }: { busy: boolean; disabled?: boolean; children: ReactNode }) {
   return (
     <button
       type="submit"
-      disabled={busy}
+      disabled={busy || disabled}
       className={cn('velt-btn-primary flex min-h-11 items-center justify-center gap-2', 'disabled:cursor-wait disabled:opacity-70')}
     >
       {busy && <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />}
