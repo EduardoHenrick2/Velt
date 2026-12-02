@@ -17,6 +17,12 @@
     --velt-error: #FF3860;
     --velt-success: #10B981;
     --velt-warning: #F59E0B;
+    /* v4 — espelho de src/styles/tokens.ts */
+    --velt-live: #FF8A3D;
+    --velt-live-soft: rgba(255, 138, 61, 0.12);
+    --velt-glass: rgba(19, 24, 34, 0.80);
+    --velt-control-h: 44px;
+    --velt-control-sm-h: 36px;
   }
 
   * { @apply border-velt-border; }
@@ -81,6 +87,11 @@
   .velt-badge-success { @apply inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-velt-success/10 text-velt-success border border-velt-success/20; }
 
   .velt-tech-text { @apply font-mono text-sm text-velt-accent tabular-nums; }
+
+  /* v4 · rótulo (Mono 600 · 12 · caixa alta), ex.: "SALA 01 · VOZ" */
+  .velt-label { @apply font-mono text-velt-label uppercase text-velt-text-secondary; }
+  /* v4 · dado (Mono 500 · 13), ex.: "32 ms · 00:42:10" */
+  .velt-data { @apply font-mono text-velt-data tabular-nums; }
 
   .velt-tooltip {
     @apply absolute bg-velt-bg-secondary border border-velt-border rounded-md px-2 py-1 text-xs text-velt-text-primary shadow-lg z-50 pointer-events-none;
