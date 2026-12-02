@@ -51,10 +51,14 @@ func main() {
 	// of each, and the burst covers a group arriving from the same network.
 	joinRate := limit.NewIPRate(cfg.JoinRate, cfg.JoinBurst)
 	turnCfg := turn.Config{
-		STUNURLs: cfg.STUNURLs,
-		TURNURLs: cfg.TURNURLs,
-		Secret:   cfg.TURNSecret,
-		TTL:      cfg.TURNTTL,
+		STUNURLs:           cfg.STUNURLs,
+		TURNURLs:           cfg.TURNURLs,
+		Secret:             cfg.TURNSecret,
+		Username:           cfg.TURNUsername,
+		Credential:         cfg.TURNCredential,
+		TTL:                cfg.TURNTTL,
+		CloudflareKeyID:    cfg.CloudflareTURNKeyID,
+		CloudflareAPIToken: cfg.CloudflareTURNAPIToken,
 	}
 
 	mux := http.NewServeMux()

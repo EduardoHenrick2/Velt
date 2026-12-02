@@ -39,10 +39,14 @@ type Config struct {
 	JoinRate     float64 // new connections + /ice-servers requests per second per IP (0 = unlimited)
 	JoinBurst    int
 
-	STUNURLs   []string
-	TURNURLs   []string
-	TURNSecret string
-	TURNTTL    time.Duration
+	STUNURLs               []string
+	TURNURLs               []string
+	TURNSecret             string
+	TURNUsername           string
+	TURNCredential         string
+	TURNTTL                time.Duration
+	CloudflareTURNKeyID    string
+	CloudflareTURNAPIToken string
 }
 
 // Defaults sized for a mesh of at most 6 people per room. One join produces
@@ -80,10 +84,14 @@ func Load(getenv func(string) string) (Config, error) {
 		ChatBurst:           p.integer("CHAT_BURST", defaultChatBurst),
 		JoinRate:            p.number("JOIN_RATE", defaultJoinRate),
 		JoinBurst:           p.integer("JOIN_BURST", defaultJoinBurst),
-		STUNURLs:            p.listDefault("STUN_URLS", []string{defaultSTUN}),
-		TURNURLs:            p.list("TURN_URLS"),
-		TURNSecret:          strings.TrimSpace(getenv("TURN_SECRET")),
-		TURNTTL:             p.duration("TURN_TTL", defaultTURNTTL),
+		STUNURLs:               p.listDefault("STUN_URLS", []string{defaultSTUN}),
+		TURNURLs:               p.list("TURN_URLS"),
+		TURNSecret:             strings.TrimSpace(getenv("TURN_SECRET")),
+		TURNUsername:           strings.TrimSpace(getenv("TURN_USERNAME")),
+		TURNCredential:         strings.TrimSpace(getenv("TURN_CREDENTIAL")),
+		TURNTTL:                p.duration("TURN_TTL", defaultTURNTTL),
+		CloudflareTURNKeyID:    strings.TrimSpace(getenv("CLOUDFLARE_TURN_KEY_ID")),
+		CloudflareTURNAPIToken: strings.TrimSpace(getenv("CLOUDFLARE_TURN_API_TOKEN")),
 	}
 
 	for _, origin := range cfg.AllowedOrigins {
@@ -96,11 +104,18 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	checkSchemes(&p, "STUN_URLS", cfg.STUNURLs, "stun:", "stuns:")
 	checkSchemes(&p, "TURN_URLS", cfg.TURNURLs, "turn:", "turns:")
-	if len(cfg.TURNURLs) > 0 && cfg.TURNSecret == "" {
-		p.fail("TURN_URLS is set but TURN_SECRET is empty: TURN would be unusable")
+	hasStaticTURN := cfg.TURNUsername != "" && cfg.TURNCredential != ""
+	if (cfg.TURNUsername == "") != (cfg.TURNCredential == "") {
+		p.fail("TURN_USERNAME and TURN_CREDENTIAL must both be set")
+	}
+	if len(cfg.TURNURLs) > 0 && cfg.TURNSecret == "" && !hasStaticTURN {
+		p.fail("TURN_URLS is set but TURN_SECRET is empty (or set TURN_USERNAME and TURN_CREDENTIAL): TURN would be unusable")
 	}
 	if cfg.TURNSecret != "" && len(cfg.TURNSecret) < 16 {
 		p.fail("TURN_SECRET must have at least 16 characters")
+	}
+	if (cfg.CloudflareTURNKeyID == "") != (cfg.CloudflareTURNAPIToken == "") {
+		p.fail("CLOUDFLARE_TURN_KEY_ID and CLOUDFLARE_TURN_API_TOKEN must both be set")
 	}
 	return cfg, errors.Join(p.errs...)
 }
@@ -111,8 +126,8 @@ func (c Config) Warnings() []string {
 	if len(c.AllowedOrigins) == 0 {
 		out = append(out, "ALLOWED_ORIGINS is empty: any origin is accepted (development only)")
 	}
-	if len(c.TURNURLs) == 0 {
-		out = append(out, "TURN_URLS is empty: users behind symmetric NAT/CGNAT will not connect")
+	if len(c.TURNURLs) == 0 && c.CloudflareTURNKeyID == "" {
+		out = append(out, "TURN_URLS is empty (and CLOUDFLARE_TURN_KEY_ID is empty): users behind symmetric NAT/CGNAT will not connect")
 	}
 	if c.Production && !c.TrustProxy {
 		out = append(out, "TRUST_PROXY is false: behind a reverse proxy every client shares the proxy IP for per-IP limits")

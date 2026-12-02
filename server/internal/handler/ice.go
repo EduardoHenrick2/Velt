@@ -50,6 +50,6 @@ func ICEServers(cfg turn.Config, origins OriginPolicy, rate *limit.IPRate, trust
 		w.Header().Set("Content-Type", "application/json")
 		// Credentials are per request: never cache them in a proxy or browser.
 		w.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(w).Encode(cfg.Build(time.Now()))
+		_ = json.NewEncoder(w).Encode(cfg.BuildContext(r.Context(), time.Now()))
 	}
 }
