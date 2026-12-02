@@ -14,3 +14,20 @@ export const AUDIO_CONSTRAINTS: MediaTrackConstraints = {
   noiseSuppression: true,
   autoGainControl: true,
 };
+
+/**
+ * Captura para música (par do OPUS_MUSIC em opusParams.ts): sem o processamento
+ * de voz, que corta notas sustentadas e deixa a captura mono, e com dois canais
+ * quando o dispositivo tiver. Sem cancelamento de eco, então exige fone de ouvido.
+ */
+export const MUSIC_AUDIO_CONSTRAINTS: MediaTrackConstraints = {
+  echoCancellation: false,
+  noiseSuppression: false,
+  autoGainControl: false,
+  channelCount: { ideal: 2 },
+};
+
+/** Constraints de áudio do perfil; 'voice' é o AUDIO_CONSTRAINTS de sempre. */
+export function audioConstraintsFor(profile: 'voice' | 'music'): MediaTrackConstraints {
+  return profile === 'music' ? MUSIC_AUDIO_CONSTRAINTS : AUDIO_CONSTRAINTS;
+}
