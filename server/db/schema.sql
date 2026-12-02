@@ -82,3 +82,23 @@ CREATE INDEX IF NOT EXISTS invites_server_id_idx ON invites (server_id);
 -- Paginação por cursor do chat (created_at, id): o desempate por id mantém a ordem total
 -- quando duas mensagens têm o mesmo created_at. Cobre o ORDER BY e a comparação de linha.
 CREATE INDEX IF NOT EXISTS messages_channel_created_id_idx ON messages (channel_id, created_at DESC, id DESC);
+-- Aceite dos termos de uso e da política de privacidade (LGPD). terms_version é a
+-- versão aceita no cadastro e terms_accepted_at o momento do aceite, no relógio do
+-- servidor. Os dois ficam NULL nas contas criadas antes do aceite existir.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_version     VARCHAR(32);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMPTZ;
+
+-- Os dois andam juntos: versão sem data (ou o contrário) é um aceite que não vale.
+-- ADD CONSTRAINT não tem IF NOT EXISTS, por isso o bloco confere antes.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'users_terms_acceptance_check') THEN
+        ALTER TABLE users ADD CONSTRAINT users_terms_acceptance_check
+            CHECK ((terms_version IS NULL) = (terms_accepted_at IS NULL));
+    END IF;
+END
+$$;
+
+-- Login com Google: id estável da conta Google (sub). Nulo nas contas por senha.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub VARCHAR(255);
+CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub_key ON users (google_sub) WHERE google_sub IS NOT NULL;

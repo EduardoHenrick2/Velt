@@ -7,6 +7,7 @@ import (
 	"net/mail"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"gorm.io/gorm"
@@ -27,6 +28,10 @@ type registerRequest struct {
 	Username string `json:"username"`
 	Email    string `json:"email"`
 	Password string `json:"password"`
+
+	// TermsVersion é a versão dos termos que a pessoa aceitou (GET /api/terms).
+	// Opcional enquanto a tela de aceite não existe (ver protocol.md).
+	TermsVersion *string `json:"termsVersion"`
 }
 
 type loginRequest struct {
@@ -69,12 +74,23 @@ func (a *API) register(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, problem)
 		return
 	}
+	termsVersion, termsAcceptedAt, problem := termsAcceptance(req.TermsVersion, time.Now())
+	if problem != "" {
+		writeError(w, http.StatusBadRequest, problem)
+		return
+	}
 	hash, err := auth.HashPassword(req.Password)
 	if err != nil {
 		serverError(w, "hash password", err)
 		return
 	}
-	user := models.User{Username: username, Email: email, PasswordHash: hash}
+	user := models.User{
+		Username:        username,
+		Email:           email,
+		PasswordHash:    hash,
+		TermsVersion:    termsVersion,
+		TermsAcceptedAt: termsAcceptedAt,
+	}
 	if err := a.db.WithContext(r.Context()).Create(&user).Error; err != nil {
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
 			writeError(w, http.StatusConflict, "usuário ou e-mail já cadastrado")

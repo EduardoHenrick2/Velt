@@ -1,9 +1,10 @@
 // client/src/pages/RegisterPage.tsx
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AuthShell, Field, FormError, SubmitButton } from '../components/auth/AuthShell';
 import { useAuth } from '../hooks/useAuth';
+import { api } from '../services/api';
 import {
   PASSWORD_MIN,
   USERNAME_MAX,
@@ -32,6 +33,25 @@ export function RegisterPage() {
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>(NO_ERRORS);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // LGPD: a versão vigente vem do servidor. A versão só é enviada se a pessoa marcou o aceite.
+  const [termsVersion, setTermsVersion] = useState<string | null>(null);
+  const [termsError, setTermsError] = useState<string | null>(null);
+  const [accepted, setAccepted] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .terms()
+      .then((version) => {
+        if (alive) setTermsVersion(version);
+      })
+      .catch(() => {
+        if (alive) setTermsError('Não foi possível carregar os termos. Tente de novo em instantes.');
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const target = redirectTarget(location.state);
   if (token) return <Navigate to={target} replace />;
@@ -47,9 +67,13 @@ export function RegisterPage() {
     setFieldErrors(errors);
     setError(null);
     if (errors.username || errors.email || errors.password) return;
+    if (!accepted || termsVersion === null) {
+      setError('Leia e aceite os termos para criar a conta.');
+      return;
+    }
     setBusy(true);
     try {
-      await register(username.trim(), email.trim(), password);
+      await register(username.trim(), email.trim(), password, termsVersion);
       navigate(target, { replace: true });
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Não foi possível criar a conta.');
@@ -102,8 +126,23 @@ export function RegisterPage() {
           required
           onChange={(e) => setPassword(e.target.value)}
         />
-        <FormError message={error} />
-        <SubmitButton busy={busy}>{busy ? 'Criando...' : 'Criar conta'}</SubmitButton>
+        <label className="flex items-start gap-3 text-sm text-velt-text-secondary">
+          <input
+            type="checkbox"
+            checked={accepted}
+            disabled={termsVersion === null}
+            onChange={(e) => setAccepted(e.target.checked)}
+            className="mt-1 h-4 w-4 accent-velt-accent"
+          />
+          <span>
+            Li e aceito os Termos de Uso e a Política de Privacidade
+            {termsVersion !== null ? ` (versão ${termsVersion})` : ''}.
+          </span>
+        </label>
+        <FormError message={error ?? termsError} />
+        <SubmitButton busy={busy} disabled={!accepted || termsVersion === null}>
+          {busy ? 'Criando...' : 'Criar conta'}
+        </SubmitButton>
       </form>
     </AuthShell>
   );

@@ -3,6 +3,7 @@ import { Suspense, lazy } from 'react';
 import type { ReactNode } from 'react';
 import { Hash, LoaderCircle, Plus } from 'lucide-react';
 import type { Channel, ServerSummary } from '../../types/api';
+import { Link } from 'react-router-dom';
 import { Button } from '../ui/Button';
 
 const ChatWindow = lazy(() =>
@@ -55,6 +56,9 @@ export function MainContentArea({ server, channel, hasServers, onCreateServer, v
           <Plus className="h-4 w-4" aria-hidden="true" />
           Criar servidor
         </Button>
+        <Link to="/entrar" className="mt-3 block text-sm text-velt-text-secondary hover:text-velt-accent">
+          Tenho um convite
+        </Link>
       </EmptyState>
     );
   }

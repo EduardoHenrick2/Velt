@@ -9,6 +9,10 @@ export interface AuthUser {
   email: string;
   avatarUrl: string | null;
   createdAt: string;
+  /** Versão dos termos aceita no cadastro (LGPD); null em contas anteriores ao aceite. */
+  termsVersion?: string | null;
+  /** Quando o aceite foi registrado (RFC3339, relógio do servidor). */
+  termsAcceptedAt?: string | null;
 }
 
 export interface AuthResponse {

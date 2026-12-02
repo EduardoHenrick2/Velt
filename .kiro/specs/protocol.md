@@ -249,8 +249,10 @@ Erros: `{"error": "mensagem"}` com o status HTTP adequado (400 dados inválidos,
 
 | Método e caminho | Auth | Corpo | Resposta |
 | --- | --- | --- | --- |
-| `POST /api/auth/register` | não | `{"username","email","password"}` | 201 `{"token","user"}` |
+| `GET /api/terms` | não | | 200 `{"version"}`: versão vigente dos termos de uso e da política de privacidade |
+| `POST /api/auth/register` | não | `{"username","email","password","termsVersion"?}` | 201 `{"token","user"}` |
 | `POST /api/auth/login` | não | `{"email","password"}` | 200 `{"token","user"}` |
+| `POST /api/auth/google` | não | `{"idToken","termsVersion"?}` | 200 `{"token","user"}` (conta existente) ou 201 (conta nova). Só existe com `GOOGLE_CLIENT_ID` configurado; sem ele, 404 |
 | `GET /api/me` | sim | | 200 `{"user"}` |
 | `GET /api/servers` | sim | | 200 `{"servers":[Server]}` (só os de que a conta é membro) |
 | `POST /api/servers` | sim | `{"name"}` | 201 `{"server":Server}` com os canais padrão `geral` (texto) e `Sala de voz` (voz); quem cria vira `owner` |
@@ -288,10 +290,27 @@ Regras dos campos:
 - `token`: JWT HS256 com `sub` = id da conta (UUID), `username`, `iss` = `velt`, `iat` e `exp` (`JWT_TTL`, padrão 168h).
 - Login com e-mail inexistente e com senha errada respondem igual (401 `credenciais inválidas`).
 
+Aceite dos termos (LGPD):
+
+- `termsVersion` no cadastro registra que a pessoa aceitou os termos de uso e a política de privacidade daquela versão. O cliente pega a versão vigente em `GET /api/terms` e a envia só quando a pessoa marcou o aceite.
+- Versão diferente da vigente: 400 `termos desatualizados, recarregue a página e aceite a versão atual`. Versão vazia conta como ausente.
+- O servidor guarda `terms_version` e `terms_accepted_at`; a data e hora são do relógio do servidor, nunca do cliente.
+- Transição: enquanto a tela de aceite não existe, `termsVersion` é opcional e o cadastro sem ele grava os dois campos como `null`. Quando a tela existir, o campo passa a ser obrigatório (400 sem ele); essa mudança será registrada aqui antes.
+- Contas criadas antes do aceite têm `termsVersion: null`. Como pedir o aceite a elas ainda não está definido.
+- A versão vigente atual (`2026-12-rascunho`) é provisória: o texto dos termos é RASCUNHO, requer revisão jurídica.
+
+Login com Google (`POST /api/auth/google`):
+
+- `idToken` é o ID token devolvido pelo Google Sign-In no cliente. O servidor confere assinatura, emissor, audiência (`GOOGLE_CLIENT_ID`), validade e e-mail verificado. Token inválido: 401 `token do Google inválido`.
+- Conta já vinculada ao `sub` do Google: entra (200).
+- E-mail de uma conta com senha, sem vínculo: 409 `este e-mail já tem conta com senha. Entre com a senha`. O servidor NÃO vincula automaticamente.
+- Conta nova: precisa de `termsVersion` vigente (400 sem ele, mesmas regras do cadastro). Nome de usuário derivado do nome ou do e-mail, com sufixo se já existir. Cria com 201.
+- Contas do Google não têm senha utilizável.
+
 Formatos:
 
 ```json
-User    { "id": "uuid", "username": "string", "email": "string", "avatarUrl": "string|null", "createdAt": "RFC3339" }
+User    { "id": "uuid", "username": "string", "email": "string", "avatarUrl": "string|null", "createdAt": "RFC3339", "termsVersion": "string|null", "termsAcceptedAt": "RFC3339|null" }
 Server  { "id": "uuid", "name": "string", "ownerId": "uuid", "iconUrl": "string|null", "role": "owner|admin|member", "createdAt": "RFC3339", "channels": [Channel] (opcional) }
 Channel { "id": "uuid", "serverId": "uuid", "name": "string", "type": "text|voice", "position": number }
 ```

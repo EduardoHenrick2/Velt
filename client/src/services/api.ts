@@ -113,8 +113,13 @@ async function authenticate(path: string, body: Record<string, string>): Promise
 }
 
 export const api = {
-  register: (username: string, email: string, password: string): Promise<AuthResponse> =>
-    authenticate('/api/auth/register', { username, email, password }),
+  /** Versão vigente dos termos de uso, para enviar em register quando a pessoa aceitar. */
+  terms: async (signal?: AbortSignal): Promise<string> =>
+    (await request<{ version: string }>('GET', '/api/terms', { signal })).version,
+
+  /** termsVersion: versão aceita (api.terms). Opcional enquanto a tela de aceite não existe. */
+  register: (username: string, email: string, password: string, termsVersion?: string): Promise<AuthResponse> =>
+    authenticate('/api/auth/register', termsVersion ? { username, email, password, termsVersion } : { username, email, password }),
 
   login: (email: string, password: string): Promise<AuthResponse> =>
     authenticate('/api/auth/login', { email, password }),
