@@ -160,3 +160,80 @@ npm run tauri:build
 | Página https não conecta, console fala de ws:// | Use `wss://` em `VITE_SIGNALING_URL` |
 | Funciona na mesma rede, falha entre redes | TURN ausente, porta UDP fechada ou `external-ip` faltando |
 | `[Velt] ICE: não foi possível buscar /ice-servers` | Proxy não encaminha `/ice-servers`, ou CORS/origem recusada |
+
+## 8. Produção atual e banco de dados
+
+| Peça | Onde roda |
+|---|---|
+| Cliente web | Vercel |
+| Servidor Go (sinalização `/ws` e API `/api`) | Render, em `wss://velt-imgr.onrender.com` |
+| Banco PostgreSQL | Supabase, **plano gratuito**, via `DATABASE_URL` nas variáveis do serviço no Render |
+
+> **Ressalva: confirmar o host do banco.** Este documento não confirma qual endereço do Supabase está na `DATABASE_URL` do Render. Confira no painel do Render (Environment do serviço) e anote aqui só o tipo de host, nunca a URL com a senha:
+>
+> - conexão direta: `db.<ref>.supabase.co:5432`;
+> - pooler em modo sessão: `<região>.pooler.supabase.com:5432`;
+> - pooler em modo transação: `<região>.pooler.supabase.com:6543`.
+>
+> Isso importa para o backup: o `pg_dump` precisa de conexão direta ou de pooler em modo sessão, porque o modo transação (porta 6543) não serve para dump.
+
+Pontos do plano gratuito do Supabase que afetam o Velt (confira os valores atuais no painel, porque mudam):
+
+- limite de tamanho do banco: as mensagens dos canais de texto são o que mais cresce;
+- o projeto é pausado depois de um período sem uso, e as contas não entram até alguém reativá-lo no painel;
+- não há backup que se possa baixar pelo painel no plano gratuito. Por isso existe o roteiro abaixo.
+
+O servidor aplica `server/db/schema.sql` em todo início (seção 2). Alterações de tabela, como as colunas de aceite dos termos em `users`, entram no primeiro start depois do deploy. **Faça um backup antes de publicar um deploy que mude o `schema.sql`.**
+
+### Backup manual (roteiro, não automatizado)
+
+Nada aqui roda sozinho. Execute numa máquina de confiança e guarde o arquivo fora do repositório.
+
+**Cuidado (LGPD):** o dump contém e-mails, hashes de senha e mensagens. Guarde-o criptografado e com acesso restrito, nunca faça commit dele e apague as cópias antigas.
+
+1. Instale o cliente PostgreSQL com `pg_dump` **da mesma versão major do servidor ou mais nova** (a versão aparece no painel do Supabase, em Database). Um `pg_dump` mais velho que o servidor recusa o dump.
+2. Pegue a URL de conexão direta, ou do pooler em modo sessão, no painel do Supabase (Connect). Acrescente `?sslmode=require` se não vier.
+3. Coloque a URL numa variável sem deixá-la no histórico do terminal:
+
+   ```powershell
+   # PowerShell
+   $env:BACKUP_DATABASE_URL = Read-Host "URL do banco"
+   ```
+
+   ```bash
+   # bash
+   read -rs -p "URL do banco: " BACKUP_DATABASE_URL && export BACKUP_DATABASE_URL
+   ```
+
+4. Gere o dump do schema `public`, onde estão as tabelas do Velt, em formato custom (comprimido, restaurável por tabela):
+
+   ```bash
+   pg_dump "$BACKUP_DATABASE_URL" --schema=public --format=custom --no-owner --no-privileges --file "velt-$(date +%Y-%m-%d).dump"
+   ```
+
+   No PowerShell, troque `"$BACKUP_DATABASE_URL"` por `$env:BACKUP_DATABASE_URL` e o nome por `"velt-$(Get-Date -Format yyyy-MM-dd).dump"`.
+
+5. Confira se o arquivo abre e lista as tabelas `users`, `servers`, `server_members`, `channels`, `messages` e `invites`:
+
+   ```bash
+   pg_restore --list velt-AAAA-MM-DD.dump | grep "TABLE DATA"
+   ```
+
+6. Teste a restauração num Postgres local descartável (o do `docker compose`), nunca no banco de produção:
+
+   ```bash
+   docker compose up -d postgres
+   pg_restore --no-owner --no-privileges --clean --if-exists \
+     -d "postgres://velt:velt_dev_password@localhost:5432/velt" velt-AAAA-MM-DD.dump
+   ```
+
+7. Limpe a variável (`unset BACKUP_DATABASE_URL` ou `Remove-Item Env:BACKUP_DATABASE_URL`).
+
+**Alternativa com a CLI do Supabase:** `supabase db dump` gera SQL em texto. Ele roda o `pg_dump` dentro de um contêiner, então precisa do Docker:
+
+```bash
+supabase db dump --db-url "$BACKUP_DATABASE_URL" -f velt-schema.sql
+supabase db dump --db-url "$BACKUP_DATABASE_URL" --data-only -f velt-dados.sql
+```
+
+Frequência sugerida: antes de todo deploy que altere `server/db/schema.sql` e uma vez por semana enquanto o projeto estiver no plano gratuito.
