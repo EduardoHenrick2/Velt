@@ -320,7 +320,7 @@ async function openUser(name, { mobile = false } = {}) {
     set('Apelido', ${JSON.stringify(name)});
     return true;
   })()`);
-  // Tela de entrada (LoginScreen ou lobby): o botão só habilita com os dispositivos prontos.
+  // Tela de entrada (lobby): o botão só habilita com os dispositivos prontos.
   const joinButton = `[...document.querySelectorAll('button')].find((b) => b.textContent.includes('Entrar na sala') && !b.disabled)`;
   if (!(await waitUntil(page, `!!${joinButton}`, 15_000))) throw new Error(`${name}: join button not enabled`);
   await evaluate(`${joinButton}.click()`);
