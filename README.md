@@ -30,7 +30,7 @@ Você pode usar o Velt como **App Desktop nativo (Windows)** ou diretamente pela
   - **Android (Chrome):** Toque no menu `⋮` → **Instalar app** (ou **Adicionar à tela inicial**).
   - **iOS (Safari):** Toque em **Compartilhar** (`↑`) → **Adicionar à Tela de Início**.
 
-> **Nota técnica:** Ambas as versões (App Desktop Tauri e Versão Web PWA) compartilham exatamente o **mesmo código-base React + WebRTC**, conectam ao mesmo servidor de sinalização (`wss://velt-5488.onrender.com`) e oferecem a mesma qualidade de vídeo/áudio P2P — usuários no `.exe` e no navegador podem conversar juntos na mesma sala normalmente.
+> **Nota técnica:** Ambas as versões (App Desktop Tauri e Versão Web PWA) compartilham exatamente o **mesmo código-base React + WebRTC**, conectam ao mesmo servidor de sinalização (`wss://velt-imgr.onrender.com`) e oferecem a mesma qualidade de vídeo/áudio P2P — usuários no `.exe` e no navegador podem conversar juntos na mesma sala normalmente.
 
 ---
 
@@ -78,7 +78,7 @@ O comando roda `tauri build` com `VITE_SIGNALING_URL` embutida no bundle. A URL 
 
 1. variável de ambiente `VITE_SIGNALING_URL`;
 2. arquivo `client/.env.production` (não versionado; modelo em `client/.env.example`);
-3. padrão do script: `wss://velt-5488.onrender.com`.
+3. padrão do script: `wss://velt-imgr.onrender.com`.
 
 Informe só o endereço base, sem `/ws` (o cliente acrescenta o caminho automaticamente). Para outro servidor:
 
@@ -96,7 +96,7 @@ O repositório já contém `vercel.json` e `.vercelignore` na raiz apontando par
 
 1. Conecte o repositório na **Vercel** (Framework: Other / Vite, Root Directory: raiz `.` — o `vercel.json` cuida de `cd client && npm run build` e `client/dist`).
 2. Em **Project Settings → Environment Variables**, cadastre:
-   - `VITE_SIGNALING_URL` = `wss://velt-5488.onrender.com`
+   - `VITE_SIGNALING_URL` = `wss://velt-imgr.onrender.com`
 3. **Importante (CORS / Origin no Render):** Adicione a URL final da Vercel (ex.: `https://seu-projeto.vercel.app`) à variável `ALLOWED_ORIGINS` do servidor Go no Render, sem barra no final — caso contrário o servidor recusará conexões WebSocket com HTTP `403`.
 4. Siga o [PWA_DEPLOY_CHECKLIST.md](./PWA_DEPLOY_CHECKLIST.md) para validar Service Worker e instalação PWA.
 

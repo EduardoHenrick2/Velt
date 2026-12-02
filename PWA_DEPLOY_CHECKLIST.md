@@ -8,10 +8,10 @@ Use este checklist para validar o deploy da versão Web (PWA) do Velt na Vercel 
 - [x] Meta tags PWA adicionadas em `client/index.html` (`theme-color`, `apple-mobile-web-app-capable`, `apple-touch-icon`).
 - [x] `vercel.json` criado na raiz com `buildCommand`, `outputDirectory`, rewrites SPA e headers de segurança/Service Worker.
 - [x] `.vercelignore` criado na raiz excluindo `src-tauri`, `server`, `docs`, `tests` e `node_modules`.
-- [x] `client/.env.example` atualizado com `VITE_SIGNALING_URL=wss://velt-5488.onrender.com`.
+- [x] `client/.env.example` atualizado com `VITE_SIGNALING_URL=wss://velt-imgr.onrender.com`.
 
 ## 2. Deploy na Vercel & Variáveis de Ambiente
-- [x] Variável de ambiente `VITE_SIGNALING_URL=wss://velt-5488.onrender.com` configurada na Vercel (Production / Preview).
+- [x] Variável de ambiente `VITE_SIGNALING_URL=wss://velt-imgr.onrender.com` configurada na Vercel (Production / Preview).
 - [x] Projeto conectado na Vercel e primeiro deploy em produção realizado com sucesso (`https://velt-omega.vercel.app`).
 - [ ] Origem da Vercel (`https://velt-omega.vercel.app`, sem barra no final) adicionada à variável `ALLOWED_ORIGINS` do servidor Go no Render.
 
@@ -21,5 +21,5 @@ Use este checklist para validar o deploy da versão Web (PWA) do Velt na Vercel 
 - [ ] Verificar no DevTools → **Application → Service Workers** que `sw.js` está ativo no navegador (`activated and is running`).
 - [ ] Testar instalação PWA no **Chrome / Edge (Desktop)** clicando no ícone de instalar na barra de endereço.
 - [ ] Testar instalação PWA no **Chrome (Android)** e/ou **Safari (iOS)** via "Adicionar à Tela Inicial".
-- [ ] Entrar em uma sala de teste pela versão Web (PWA) e confirmar conexão WebSocket com `wss://velt-5488.onrender.com` sem erro `403` de origem.
+- [ ] Entrar em uma sala de teste pela versão Web (PWA) e confirmar conexão WebSocket com `wss://velt-imgr.onrender.com` sem erro `403` de origem.
 - [x] Links de produção atualizados no `README.md`.

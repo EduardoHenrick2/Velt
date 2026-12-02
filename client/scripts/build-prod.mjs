@@ -9,7 +9,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 
-const DEFAULT_URL = 'wss://velt-5488.onrender.com';
+const DEFAULT_URL = 'wss://velt-imgr.onrender.com';
 
 function urlFromEnvFile() {
   if (!existsSync('.env.production')) return undefined;
