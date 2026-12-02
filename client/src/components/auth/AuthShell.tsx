@@ -16,15 +16,15 @@ function BrandPanel() {
   return (
     <aside
       aria-label="Identidade Velt"
-      className="hidden flex-col justify-between border-r border-velt-border bg-gradient-to-br from-[#0B0E14] to-[#0f1520] p-10 lg:flex"
+      className="hidden flex-col justify-between border-r border-velt-border bg-gradient-to-br from-[#0B0E14] to-[#0f1520] p-8 lg:flex"
     >
       <div className="flex items-center gap-3">
         <VeltLogo size={42} decorative />
         <span className="font-display text-2xl font-bold tracking-[0.16em] text-velt-text-primary">VELT</span>
       </div>
 
-      <div className="flex flex-col gap-5">
-        <div className="flex h-[120px] items-end gap-[3px]" aria-hidden="true">
+      <div className="my-8 flex flex-col gap-4">
+        <div className="flex h-[110px] items-end gap-[3px]" aria-hidden="true">
           {BRAND_BAR_HEIGHTS.map((height, idx) => (
             <span
               key={idx}
@@ -97,27 +97,29 @@ export function AuthShell({
   }
 
   return (
-    <div className="velt-ambient grid min-h-dvh lg:grid-cols-[minmax(360px,44%)_1fr]">
-      <BrandPanel />
-      <main className="flex items-center justify-center p-4 sm:p-8">
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.25, ease: 'easeOut' }}
-          className="flex w-full max-w-[380px] flex-col gap-5"
-        >
-          <div className="flex items-center gap-2.5 lg:hidden">
-            <VeltLogo size={34} decorative />
-            <span className="font-display text-xl font-bold tracking-[0.14em] text-velt-text-primary">VELT</span>
+    <div className="velt-ambient flex min-h-dvh items-center justify-center p-4 sm:p-6">
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.25, ease: 'easeOut' }}
+        className="velt-glass velt-cut velt-cut-lg velt-cut-outline grid w-full max-w-[440px] overflow-hidden shadow-2xl [--velt-cut-edge:var(--velt-border)] lg:min-h-[580px] lg:max-w-[960px] lg:grid-cols-[44%_1fr]"
+      >
+        <BrandPanel />
+        <main className="flex items-center justify-center p-6 sm:p-8 lg:p-10">
+          <div className="flex w-full max-w-[360px] flex-col gap-5">
+            <div className="flex items-center gap-2.5 lg:hidden">
+              <VeltLogo size={34} decorative />
+              <span className="font-display text-xl font-bold tracking-[0.14em] text-velt-text-primary">VELT</span>
+            </div>
+            <header className="flex flex-col gap-1">
+              <h1 className="font-display text-[26px] font-bold leading-tight text-velt-text-primary">{title}</h1>
+              <p className="text-velt-support text-velt-text-secondary">{subtitle}</p>
+            </header>
+            {children}
+            {footer && <footer className="text-center text-velt-support text-velt-text-secondary">{footer}</footer>}
           </div>
-          <header className="flex flex-col gap-1">
-            <h1 className="font-display text-[26px] font-bold leading-tight text-velt-text-primary">{title}</h1>
-            <p className="text-velt-support text-velt-text-secondary">{subtitle}</p>
-          </header>
-          {children}
-          {footer && <footer className="text-center text-velt-support text-velt-text-secondary">{footer}</footer>}
-        </motion.div>
-      </main>
+        </main>
+      </motion.div>
     </div>
   );
 }
@@ -173,7 +175,7 @@ export function GooglePlaceholderButton({ label, compact = false }: { label: str
       )}
     >
       <span>{label}</span>
-      <Chip variant="neutral" size="sm">
+      <Chip variant="neutral" size="sm" className="border-velt-text-muted/60 bg-velt-bg-primary/90 text-velt-text-primary">
         Em breve
       </Chip>
     </button>
