@@ -32,6 +32,9 @@ target/
 client/dist/
 client/.vite/
 
+# Vercel
+.vercel/
+
 # Environment variables
 .env
 .env.local

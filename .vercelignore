@@ -1,0 +1,14 @@
+# Ignorar diretórios desnecessários para acelerar o deploy web na Vercel
+node_modules
+client/node_modules
+client/src-tauri
+client/tests
+server
+deploy
+docs
+.kiro
+.git
+*.log
+.env
+.env.*
+!.env.example
