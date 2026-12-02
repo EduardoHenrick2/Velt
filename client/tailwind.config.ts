@@ -1,5 +1,8 @@
 import type { Config } from 'tailwindcss';
 
+// Tokens v4. Valores espelhados de src/styles/tokens.ts; tests/designTokens.test.ts
+// falha se os dois divergirem. (Não dá para importar tokens.ts daqui: o arquivo
+// ficaria em dois projetos TS e quebraria `tsc -b` ou `tsc --noEmit`.)
 const config: Config = {
   darkMode: 'class',
   content: ['./index.html', './src/**/*.{ts,tsx}'],
@@ -20,12 +23,28 @@ const config: Config = {
           error: '#FF3860',
           success: '#10B981',
           warning: '#F59E0B',
+          live: '#FF8A3D',
+          'live-soft': 'rgba(255, 138, 61, 0.12)',
+          glass: 'rgba(19, 24, 34, 0.80)',
         },
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
-        mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
+        sans: ['"Atkinson Hyperlegible Next"', '"Atkinson Hyperlegible"', 'system-ui', '"Segoe UI"', 'sans-serif'],
+        display: ['"Chakra Petch"', '"Arial Narrow"', 'system-ui', 'sans-serif'],
+        mono: ['"JetBrains Mono"', 'ui-monospace', 'Consolas', 'monospace'],
       },
+      // Escala do guia: font-display text-velt-screen, text-velt-body, etc.
+      fontSize: {
+        'velt-screen': ['32px', { lineHeight: '36px', fontWeight: '700' }],
+        'velt-card': ['22px', { lineHeight: '26px', fontWeight: '700' }],
+        'velt-section': ['18px', { lineHeight: '22px', fontWeight: '700' }],
+        'velt-body': ['14px', { lineHeight: '20px' }],
+        'velt-support': ['13px', { lineHeight: '18px' }],
+        'velt-label': ['12px', { lineHeight: '16px', fontWeight: '600', letterSpacing: '0.12em' }],
+        'velt-data': ['13px', { lineHeight: '18px', fontWeight: '500' }],
+      },
+      // Alturas do guia: h-control, min-h-control-sm, w-dock, w-dock-caret…
+      spacing: { control: '44px', 'control-sm': '36px', dock: '62px', 'dock-caret': '26px' },
       borderRadius: { sm: '4px', md: '6px', lg: '8px', xl: '12px' },
       boxShadow: {
         sm: '0 1px 2px rgba(0,0,0,0.3)',

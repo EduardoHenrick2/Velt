@@ -2,6 +2,44 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Fontes v4, hospedadas em /public/fonts (SIL OFL 1.1; licenças ao lado dos arquivos).
+   Só o subconjunto latin, que cobre o português. Atkinson e JetBrains são variáveis. */
+@font-face {
+  font-family: 'Atkinson Hyperlegible Next';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('/fonts/atkinson-hyperlegible-next-latin-var.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Chakra Petch';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/chakra-petch-latin-500.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Chakra Petch';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/chakra-petch-latin-600.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Chakra Petch';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/chakra-petch-latin-700.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono-latin-var.woff2') format('woff2');
+}
+
 @layer base {
   :root {
     --velt-bg-primary: #0B0E14;
@@ -17,6 +55,12 @@
     --velt-error: #FF3860;
     --velt-success: #10B981;
     --velt-warning: #F59E0B;
+    /* v4 — espelho de src/styles/tokens.ts */
+    --velt-live: #FF8A3D;
+    --velt-live-soft: rgba(255, 138, 61, 0.12);
+    --velt-glass: rgba(19, 24, 34, 0.80);
+    --velt-control-h: 44px;
+    --velt-control-sm-h: 36px;
   }
 
   * { @apply border-velt-border; }
@@ -81,6 +125,66 @@
   .velt-badge-success { @apply inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-velt-success/10 text-velt-success border border-velt-success/20; }
 
   .velt-tech-text { @apply font-mono text-sm text-velt-accent tabular-nums; }
+
+  /* v4 · rótulo (Mono 600 · 12 · caixa alta), ex.: "SALA 01 · VOZ" */
+  .velt-label { @apply font-mono text-velt-label uppercase text-velt-text-secondary; }
+  /* v4 · dado (Mono 500 · 13), ex.: "32 ms · 00:42:10" */
+  .velt-data { @apply font-mono text-velt-data tabular-nums; }
+
+  /* ── v4 · Três formas, três funções ─────────────────────────────────────
+     Canto cortado = ação, cartões e vídeo  → .velt-cut (+ -sm / -lg)
+     Pílula        = informação e estado    → rounded-full (Chip)
+     Retângulo     = campo de texto         → rounded-sm (TextField)
+
+     O corte usa clip-path, que esconde tudo o que fica fora da caixa: sombra
+     externa, glow e o anel de foco padrão (ring + offset). Por isso o foco do
+     .velt-cut é um anel INTERNO, e glow não deve ser usado junto.
+     --velt-cut-edge: cor da diagonal; deve ser a mesma da borda do elemento. */
+  .velt-cut {
+    --velt-cut: 10px;
+    --velt-cut-radius: 12px;
+    --velt-cut-edge: var(--velt-text-muted);
+    position: relative;
+    border-radius: var(--velt-cut-radius) 0 var(--velt-cut-radius) var(--velt-cut-radius);
+    clip-path: polygon(0 0, calc(100% - var(--velt-cut)) 0, 100% var(--velt-cut), 100% 100%, 0 100%);
+  }
+  /* Diagonal do corte: sem ela a borda "some" no canto. */
+  .velt-cut::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: var(--velt-cut);
+    height: var(--velt-cut);
+    pointer-events: none;
+    background: linear-gradient(
+      to top right,
+      transparent calc(50% - 0.8px),
+      var(--velt-cut-edge) 50%,
+      transparent calc(50% + 0.8px)
+    );
+  }
+  .velt-cut-sm { --velt-cut: 8px; --velt-cut-radius: 10px; }   /* botão pequeno (36 px) */
+  .velt-cut-lg { --velt-cut: 20px; --velt-cut-radius: 26px; }  /* cartão, painel, vídeo */
+  /* Contorno de 1 px para elementos sem border (cartões): mesma cor da diagonal. */
+  .velt-cut-outline { box-shadow: inset 0 0 0 1px var(--velt-cut-edge); }
+
+  /* Foco interno: 2 px de fundo + 2 px de ciano, dentro da caixa. */
+  .velt-cut:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 2px var(--velt-bg-primary), inset 0 0 0 4px var(--velt-accent);
+  }
+}
+
+/* Alto contraste do Windows: o navegador remove box-shadow (o anel sumiria) e
+   pinta a borda com a cor do sistema. Volta ao retângulo com contorno nativo. */
+@media (forced-colors: active) {
+  .velt-cut { clip-path: none; }
+  .velt-cut::after { display: none; }
+  .velt-cut:focus-visible { outline: 2px solid CanvasText; outline-offset: -4px; }
+}
+
+@layer components {
 
   .velt-tooltip {
     @apply absolute bg-velt-bg-secondary border border-velt-border rounded-md px-2 py-1 text-xs text-velt-text-primary shadow-lg z-50 pointer-events-none;

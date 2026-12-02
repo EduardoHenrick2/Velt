@@ -1,5 +1,11 @@
 import { type ClassValue, clsx } from 'clsx';
-import { twMerge } from 'tailwind-merge';
+import { extendTailwindMerge } from 'tailwind-merge';
+
+import { veltTwMergeConfig } from '../styles/tokens';
+
+// Conhece a escala tipográfica e as alturas velt. Sem isso, `text-velt-card`
+// seria lido como cor e apagaria `text-velt-accent` (ver tests/designTokens.test.ts).
+const twMerge = extendTailwindMerge(veltTwMergeConfig);
 
 /**
  * Merge de classes Tailwind com resolução de conflitos.
