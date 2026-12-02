@@ -3,7 +3,7 @@
 // Uma mensagem de canal de texto: avatar, nome, horário relativo e o texto em
 // Markdown. `ChannelMessageItem` é a mensagem já salva; `PendingMessageItem` é a
 // que esta aba está enviando (ou que falhou, com "Tentar de novo").
-import { memo, useState } from 'react';
+import { memo } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { LoaderCircle, RotateCw, Trash2 } from 'lucide-react';
 import { useVeltRelativeNow } from '../../hooks/useVeltRelativeNow';
@@ -11,45 +11,15 @@ import { formatFullTime, formatRelativeTime } from '../../services/channelChat';
 import type { PendingMessage } from '../../services/channelChat';
 import type { ChannelMessage, ChannelMessageAuthor } from '../../types/channelChat';
 import { cn } from '../../lib/utils';
+import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { ChatMarkdown } from './ChatMarkdown';
 
-/**
- * Cada mensagem fora da janela não é pintada nem medida pelo navegador
- * (content-visibility), e o tamanho é "lembrado" depois da primeira pintura.
- * É o que mantém uma conversa de milhares de mensagens fluida sem uma lista
- * virtualizada, que não combina com alturas variáveis e scroll para cima.
- */
 const ROW_STYLE: CSSProperties = { contentVisibility: 'auto', containIntrinsicSize: 'auto 56px' };
 
-function initialsOf(name: string): string {
-  return name.slice(0, 2).toUpperCase();
-}
-
-/** Foto da conta ou, sem foto (ou se ela não carregar), as iniciais. */
+/** Avatar v4 da conta: foto ou iniciais em Mono 700 com cor estável. */
 export function ChatAvatar({ author }: { author: Pick<ChannelMessageAuthor, 'username' | 'avatarUrl'> }) {
-  const [broken, setBroken] = useState(false);
-  const url = author.avatarUrl;
-  if (url && !broken && /^https?:\/\//i.test(url)) {
-    return (
-      <img
-        src={url}
-        alt=""
-        loading="lazy"
-        referrerPolicy="no-referrer"
-        onError={() => setBroken(true)}
-        className="h-9 w-9 shrink-0 rounded-full border border-velt-border object-cover"
-      />
-    );
-  }
-  return (
-    <span
-      aria-hidden="true"
-      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-velt-border bg-velt-bg-secondary text-xs font-semibold text-velt-text-secondary"
-    >
-      {initialsOf(author.username)}
-    </span>
-  );
+  return <Avatar name={author.username} size={32} src={author.avatarUrl} decorative className="mt-0.5" />;
 }
 
 /** Horário que se atualiza sozinho ("há 2 minutos"); o título mostra a data completa. */
@@ -57,7 +27,7 @@ function RelativeTime({ at }: { at: string | number }) {
   const now = useVeltRelativeNow();
   const iso = typeof at === 'number' ? new Date(at).toISOString() : at;
   return (
-    <time dateTime={iso} title={formatFullTime(iso)} className="font-mono text-xs text-velt-text-muted">
+    <time dateTime={iso} title={formatFullTime(iso)} className="font-mono text-xs text-velt-text-secondary">
       {formatRelativeTime(at, now)}
     </time>
   );
@@ -80,7 +50,7 @@ function Row({ author, at, content, className, children }: RowProps) {
       <ChatAvatar author={author} />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
-          <span className="truncate text-sm font-semibold text-velt-text-primary">{author.username}</span>
+          <span className="truncate font-display text-sm font-semibold text-velt-text-primary">{author.username}</span>
           <RelativeTime at={at} />
         </div>
         <ChatMarkdown content={content} />

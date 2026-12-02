@@ -1,10 +1,11 @@
 // client/src/components/layout/CreateServerDialog.tsx
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { LoaderCircle, TriangleAlert } from 'lucide-react';
+import { LoaderCircle } from 'lucide-react';
 import { validateServerName } from '../../services/authValidation';
 import { Button } from '../ui/Button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/Dialog';
+import { TextField } from '../ui/TextField';
 
 export interface CreateServerDialogProps {
   open: boolean;
@@ -14,8 +15,6 @@ export interface CreateServerDialogProps {
 }
 
 function Form({ onCreate, onClose }: { onCreate: (name: string) => Promise<void>; onClose: () => void }) {
-  const inputId = useId();
-  const errorId = useId();
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -41,41 +40,22 @@ function Form({ onCreate, onClose }: { onCreate: (name: string) => Promise<void>
 
   return (
     <form onSubmit={(event) => void handleSubmit(event)} noValidate className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor={inputId} className="text-sm text-velt-text-secondary">
-          Nome do servidor
-        </label>
-        <input
-          id={inputId}
-          value={name}
-          maxLength={64}
-          autoFocus
-          autoComplete="off"
-          placeholder="Ex.: Squad de sexta"
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? errorId : undefined}
-          onChange={(e) => setName(e.target.value)}
-          className="w-full rounded-md border border-velt-border bg-velt-bg-primary px-3 py-2 text-base text-velt-text-primary placeholder:text-velt-text-muted transition-colors duration-150 focus:border-velt-accent"
-        />
-        <p className="text-xs text-velt-text-muted">
-          Ele já nasce com um canal de texto (geral) e um de voz (Sala de voz).
-        </p>
-      </div>
-      {error && (
-        <p
-          id={errorId}
-          role="alert"
-          className="flex items-start gap-2 rounded-md border border-velt-error/30 bg-velt-error/10 px-3 py-2 text-sm text-velt-error"
-        >
-          <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          {error}
-        </p>
-      )}
+      <TextField
+        label="Nome do servidor"
+        value={name}
+        maxLength={64}
+        autoFocus
+        autoComplete="off"
+        placeholder="Ex.: Squad de sexta"
+        hint="Ele já nasce com um canal de texto (geral) e um de voz (Sala de voz)."
+        error={error}
+        onChange={(e) => setName(e.target.value)}
+      />
       <div className="flex justify-end gap-2">
-        <Button variant="ghost" onClick={onClose} disabled={busy}>
+        <Button variant="outline" size="control-sm" shape="cut" onClick={onClose} disabled={busy}>
           Cancelar
         </Button>
-        <Button type="submit" variant="primary" disabled={busy}>
+        <Button type="submit" variant="primary" size="control-sm" shape="cut" disabled={busy}>
           {busy && <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />}
           {busy ? 'Criando...' : 'Criar servidor'}
         </Button>
@@ -84,7 +64,7 @@ function Form({ onCreate, onClose }: { onCreate: (name: string) => Promise<void>
   );
 }
 
-/** Modal de criação de servidor. O formulário é remontado a cada abertura (campos limpos). */
+/** Modal de criação de servidor (v4). */
 export function CreateServerDialog({ open, onOpenChange, onCreate }: CreateServerDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

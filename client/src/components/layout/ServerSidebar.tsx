@@ -3,6 +3,7 @@ import { LoaderCircle, Plus } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import type { ServerSummary } from '../../types/api';
 import { Tooltip, TooltipProvider } from '../ui/Tooltip';
+import { VeltLogo } from '../ui/VeltLogo';
 
 export interface ServerSidebarProps {
   servers: ServerSummary[];
@@ -24,7 +25,7 @@ export function serverInitials(name: string): string {
   return letters.toUpperCase();
 }
 
-/** Coluna da esquerda: um ícone por servidor e o botão de criar. */
+/** Coluna da esquerda: um ícone cortado (v4) por servidor e o botão de criar. */
 export function ServerSidebar({
   servers,
   selectedServerId,
@@ -37,11 +38,11 @@ export function ServerSidebar({
     <TooltipProvider delayDuration={200}>
       <nav
         aria-label="Servidores"
-        className="flex w-16 shrink-0 flex-col items-center gap-2 overflow-y-auto border-r border-velt-border bg-velt-bg-primary py-3"
+        className="flex w-16 shrink-0 flex-col items-center gap-2 overflow-y-auto border-r border-velt-border bg-velt-bg-primary/90 py-3"
       >
-        <span className="mb-1 select-none text-xl font-semibold tracking-tight" aria-hidden="true">
-          V<span className="text-velt-accent">.</span>
-        </span>
+        <div className="mb-1 flex items-center justify-center">
+          <VeltLogo variant="glyph" size={26} decorative />
+        </div>
         <div className="mx-auto h-px w-8 bg-velt-border" aria-hidden="true" />
 
         {isLoading && (
@@ -53,7 +54,6 @@ export function ServerSidebar({
             const selected = server.id === selectedServerId;
             return (
               <li key={server.id} className="relative flex items-center">
-                {/* Barra de seleção, como no Discord. */}
                 <span
                   aria-hidden="true"
                   className={cn(
@@ -68,17 +68,17 @@ export function ServerSidebar({
                     aria-label={server.name}
                     aria-current={selected ? 'page' : undefined}
                     className={cn(
-                      'relative flex h-12 w-12 items-center justify-center rounded-xl border bg-velt-bg-secondary text-sm font-semibold',
-                      'transition-all duration-150 motion-reduce:transition-none',
+                      'velt-cut velt-cut-sm relative flex h-12 w-12 items-center justify-center border bg-velt-bg-secondary font-mono text-sm font-bold',
+                      'transition-colors duration-150 motion-reduce:transition-none',
                       selected
-                        ? 'border-velt-accent text-velt-accent shadow-glow'
-                        : 'border-velt-border text-velt-text-secondary hover:border-velt-accent hover:text-velt-accent',
+                        ? 'border-velt-accent text-velt-accent [--velt-cut-edge:var(--velt-accent)]'
+                        : 'border-velt-border text-velt-text-secondary [--velt-cut-edge:var(--velt-border)] hover:border-velt-accent hover:text-velt-accent hover:[--velt-cut-edge:var(--velt-accent)]',
                     )}
                   >
                     {serverInitials(server.name)}
                     {callServerId === server.id && (
                       <span
-                        className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-velt-bg-primary bg-velt-success"
+                        className="absolute bottom-1 right-1 h-2.5 w-2.5 rounded-full bg-velt-live ring-2 ring-velt-bg-primary"
                         role="img"
                         aria-label="Chamada em andamento"
                       />
@@ -95,7 +95,7 @@ export function ServerSidebar({
             type="button"
             onClick={onCreate}
             aria-label="Criar servidor"
-            className="flex h-12 w-12 items-center justify-center rounded-xl border border-dashed border-velt-border text-velt-accent transition-all duration-150 hover:border-velt-accent hover:shadow-glow motion-reduce:transition-none"
+            className="velt-cut velt-cut-sm flex h-12 w-12 items-center justify-center border border-dashed border-velt-text-muted text-velt-accent transition-colors duration-150 [--velt-cut-edge:var(--velt-text-muted)] hover:border-velt-accent hover:[--velt-cut-edge:var(--velt-accent)] motion-reduce:transition-none"
           >
             <Plus className="h-5 w-5" aria-hidden="true" />
           </button>

@@ -16,8 +16,8 @@ export interface InviteModalProps {
 }
 
 const selectClass =
-  'w-full rounded-md border border-velt-border bg-velt-bg-primary px-3 py-2 text-sm text-velt-text-primary ' +
-  'transition-colors duration-150 hover:border-velt-text-muted focus:border-velt-accent';
+  'h-control w-full rounded-sm border border-velt-text-muted bg-velt-bg-primary px-3 text-sm text-velt-text-primary ' +
+  'transition-colors duration-150 hover:border-velt-accent focus:border-velt-accent';
 
 /** Botão que copia o link e confirma por 2 s. */
 function CopyButton({ text, label }: { text: string; label: string }) {
@@ -30,8 +30,9 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   };
   return (
     <Button
-      size="sm"
-      variant={state === 'copied' ? 'primary' : 'secondary'}
+      size="control-sm"
+      shape="cut"
+      variant={state === 'copied' ? 'primary' : 'outline'}
       onClick={() => void handle()}
       aria-label={label}
       className="shrink-0"
@@ -52,12 +53,12 @@ function InviteRow({
   onRevoke: (code: string) => void;
 }) {
   return (
-    <li className="flex items-center gap-2 rounded-md border border-velt-border bg-velt-bg-primary px-3 py-2">
+    <li className="velt-cut velt-cut-sm velt-cut-outline flex items-center gap-2 bg-velt-bg-primary/80 px-3 py-2 [--velt-cut-edge:var(--velt-border)]">
       <div className="min-w-0 flex-1">
-        <p className="truncate font-mono text-sm text-velt-accent" title={invite.url}>
+        <p className="truncate font-mono text-sm font-semibold text-velt-accent" title={invite.url}>
           {invite.code}
         </p>
-        <p className="truncate text-xs text-velt-text-muted">
+        <p className="truncate text-xs text-velt-text-secondary">
           {formatExpiry(invite.expiresAt)} · {formatUses(invite.usesCount, invite.maxUses)}
         </p>
       </div>
@@ -107,7 +108,7 @@ function Body({ serverId }: { serverId: string }) {
     <div className="flex flex-col gap-5">
       <div className="grid grid-cols-2 gap-3">
         <div className="flex flex-col gap-1.5">
-          <label htmlFor={expiryId} className="text-sm text-velt-text-secondary">
+          <label htmlFor={expiryId} className="text-velt-support font-semibold text-velt-text-primary">
             Expira em
           </label>
           <select id={expiryId} className={selectClass} value={hours} onChange={(e) => setHours(Number(e.target.value))}>
@@ -119,7 +120,7 @@ function Body({ serverId }: { serverId: string }) {
           </select>
         </div>
         <div className="flex flex-col gap-1.5">
-          <label htmlFor={usesId} className="text-sm text-velt-text-secondary">
+          <label htmlFor={usesId} className="text-velt-support font-semibold text-velt-text-primary">
             Limite de usos
           </label>
           <select
@@ -137,7 +138,7 @@ function Body({ serverId }: { serverId: string }) {
         </div>
       </div>
 
-      <Button variant="primary" onClick={handleCreate} disabled={create.isPending} className="w-full">
+      <Button variant="primary" size="control" shape="cut" onClick={handleCreate} disabled={create.isPending} className="w-full">
         {create.isPending && <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />}
         {create.isPending ? 'Gerando...' : 'Gerar novo convite'}
       </Button>
@@ -145,7 +146,7 @@ function Body({ serverId }: { serverId: string }) {
       {error && (
         <p
           role="alert"
-          className="flex items-start gap-2 rounded-md border border-velt-error/30 bg-velt-error/10 px-3 py-2 text-sm text-velt-error"
+          className="flex items-start gap-2 rounded-sm border border-velt-error/40 bg-velt-error/10 px-3 py-2 text-sm text-velt-error"
         >
           <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           {error}
@@ -153,8 +154,8 @@ function Body({ serverId }: { serverId: string }) {
       )}
 
       {latest && (
-        <div className="flex flex-col gap-1.5 rounded-lg border border-velt-accent/40 bg-velt-accent-glow p-3">
-          <label htmlFor={`${expiryId}-link`} className="text-sm text-velt-text-secondary">
+        <div className="velt-cut velt-cut-outline flex flex-col gap-2 bg-velt-accent/10 p-3.5 [--velt-cut:14px] [--velt-cut-edge:var(--velt-accent)]">
+          <label htmlFor={`${expiryId}-link`} className="velt-label text-velt-accent">
             Link do convite
           </label>
           <input
@@ -162,12 +163,12 @@ function Body({ serverId }: { serverId: string }) {
             readOnly
             value={latest.url}
             onFocus={(e) => e.currentTarget.select()}
-            className="w-full rounded-md border border-velt-border bg-velt-bg-primary px-3 py-2 font-mono text-sm text-velt-text-primary"
+            className="h-control w-full rounded-sm border border-velt-text-muted bg-velt-bg-primary px-3 font-mono text-sm text-velt-text-primary"
           />
           <div className="flex items-center gap-2">
             <CopyButton text={latest.url} label="Copiar link do convite" />
             <Button
-              size="sm"
+              size="control-sm"
               variant="ghost"
               onClick={() => handleRevoke(latest.code)}
               disabled={revoke.isPending}
@@ -178,19 +179,18 @@ function Body({ serverId }: { serverId: string }) {
               Revogar
             </Button>
           </div>
-          <p className="text-xs text-velt-text-muted">
-            {formatExpiry(latest.expiresAt)} · {formatUses(latest.usesCount, latest.maxUses)}
+          <p className="font-mono text-xs text-velt-text-secondary">
+            Código <strong className="text-velt-text-primary">{latest.code}</strong> · {formatExpiry(latest.expiresAt)} ·{' '}
+            {formatUses(latest.usesCount, latest.maxUses)}
           </p>
         </div>
       )}
 
       <section aria-label="Convites ativos" className="flex flex-col gap-2">
-        <h3 className="font-mono text-[11px] font-medium uppercase tracking-wider text-velt-text-muted">
-          Convites ativos
-        </h3>
+        <h3 className="velt-label">Convites ativos</h3>
         {invites.isPending && (
-          <p className="flex items-center gap-2 text-sm text-velt-text-muted" role="status">
-            <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+          <p className="flex items-center gap-2 text-sm text-velt-text-secondary" role="status">
+            <LoaderCircle className="h-4 w-4 animate-spin text-velt-accent" aria-hidden="true" />
             Carregando...
           </p>
         )}
@@ -200,7 +200,7 @@ function Body({ serverId }: { serverId: string }) {
           </p>
         )}
         {invites.isSuccess && others.length === 0 && !latest && (
-          <p className="text-sm text-velt-text-muted">Nenhum convite ativo.</p>
+          <p className="text-sm text-velt-text-secondary">Nenhum convite ativo.</p>
         )}
         <ul className="flex max-h-56 flex-col gap-2 overflow-y-auto">
           {others.map((invite) => (
@@ -217,15 +217,15 @@ function Body({ serverId }: { serverId: string }) {
   );
 }
 
-/** Modal de convites do servidor (só dono e admins abrem). O corpo é remontado a cada abertura. */
+/** Modal de convites do servidor (v4). */
 export function InviteModal({ open, onOpenChange, serverId, serverName }: InviteModalProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Convidar pessoas para {serverName}</DialogTitle>
+          <DialogTitle>Convidar para {serverName}</DialogTitle>
           <DialogDescription>
-            Quem tiver o link entra no servidor depois de entrar na conta. Revogue um convite a qualquer momento.
+            Quem tiver o link ou código entra no servidor depois de entrar na conta. Revogue quando quiser.
           </DialogDescription>
         </DialogHeader>
         <Body serverId={serverId} />

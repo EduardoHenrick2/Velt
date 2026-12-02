@@ -228,7 +228,7 @@ function ChannelChatView({ channel, socket, connection }: ViewProps) {
         )}
 
         {!empty && (
-          <>
+          <div className="mx-auto w-full max-w-3xl">
             <HistoryEdge
               channelName={channel.name}
               hasMore={hasMore}
@@ -251,28 +251,29 @@ function ChannelChatView({ channel, socket, connection }: ViewProps) {
                   />
                 ))}
             </ul>
-          </>
+          </div>
         )}
       </div>
 
-      <div aria-live="polite" className="h-6 shrink-0 truncate px-4 text-xs text-velt-text-muted">
+      <div aria-live="polite" className="mx-auto h-6 w-full max-w-3xl shrink-0 truncate px-4 text-xs text-velt-text-secondary">
         {chat.typingLabel}
       </div>
 
-      <div className="relative shrink-0 border-t border-velt-border p-3 pt-3">
+      <div className="relative shrink-0 border-t border-velt-border/70 px-3 py-3">
         {!atBottom && !empty && (
           <Button
             size="sm"
-            variant="secondary"
+            variant="outline"
+            shape="cut"
             onClick={scrollToBottom}
-            className="absolute bottom-full right-4 mb-2 shadow-md"
+            className="absolute bottom-full right-4 mb-2 bg-velt-bg-secondary shadow-md"
           >
             <ArrowDown className="h-4 w-4" aria-hidden="true" />
             {unread > 0 ? `${unread} ${unread === 1 ? 'nova mensagem' : 'novas mensagens'}` : 'Ir para o fim'}
           </Button>
         )}
 
-        <div className="flex items-end gap-2">
+        <div className="mx-auto flex w-full max-w-3xl items-end gap-2 rounded-[26px] border border-velt-text-muted/80 bg-velt-bg-primary/90 p-1.5 pl-4 transition-colors focus-within:border-velt-accent">
           <label htmlFor={composerId} className="sr-only">
             Mensagem para #{channel.name}
           </label>
@@ -290,26 +291,28 @@ function ChannelChatView({ channel, socket, connection }: ViewProps) {
             }}
             onKeyDown={handleKeyDown}
             className={cn(
-              'min-h-10 w-full resize-none rounded-md border bg-velt-bg-secondary px-3 py-2 text-base text-velt-text-primary',
-              'placeholder:text-velt-text-muted transition-colors duration-150 focus:border-velt-accent',
-              tooLong ? 'border-velt-error' : 'border-velt-border',
+              'min-h-9 w-full resize-none bg-transparent py-1.5 text-velt-body text-velt-text-primary',
+              'placeholder:text-velt-text-secondary focus:outline-none',
+              tooLong && 'text-velt-error',
             )}
           />
           <Button
             variant="primary"
-            size="icon"
+            size="control-sm"
+            shape="cut"
             onClick={submit}
             disabled={!canSend}
             aria-label="Enviar mensagem"
-            className="h-10 w-10 sm:h-10 sm:w-10"
+            className="shrink-0"
           >
-            <SendHorizontal aria-hidden="true" />
+            <SendHorizontal className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden sm:inline">Enviar</span>
           </Button>
         </div>
         {length >= COUNTER_FROM && (
           <p
             id={`${composerId}-count`}
-            className={cn('mt-1 text-right font-mono text-xs', tooLong ? 'text-velt-error' : 'text-velt-text-muted')}
+            className={cn('mx-auto mt-1 max-w-3xl text-right font-mono text-xs', tooLong ? 'text-velt-error' : 'text-velt-text-secondary')}
           >
             {length}/{CHAT_LIMITS.messageMax}
           </p>

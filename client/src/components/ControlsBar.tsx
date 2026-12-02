@@ -212,153 +212,191 @@ export function ControlsBar({
 
   return (
     <TooltipProvider delayDuration={300}>
-      <div
-        role="toolbar"
-        aria-label="Controles da chamada"
-        className="absolute inset-x-0 bottom-0 z-40 border-t border-velt-border bg-velt-bg-secondary/90 backdrop-blur"
-      >
-        <div className="mx-auto grid h-16 max-w-5xl grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 sm:h-20 sm:px-4">
-          <span className={cn('flex min-w-0 items-center gap-2 text-sm', status.text)} role="status">
+      <div className="pointer-events-none absolute inset-x-0 bottom-4 z-40 flex justify-center px-3">
+        <div
+          role="toolbar"
+          aria-label="Controles da chamada"
+          className="velt-glass velt-dock-handle pointer-events-auto relative flex max-w-full items-center gap-1.5 rounded-[28px] p-2 shadow-xl sm:gap-2"
+        >
+          <span
+            className={cn('hidden items-center gap-1.5 rounded-full bg-velt-bg-primary/70 px-3 py-1.5 text-xs font-medium lg:inline-flex', status.text)}
+            role="status"
+          >
             <span className={cn(status.dot, 'shrink-0')} aria-hidden="true" />
-            <span className="hidden truncate md:inline">{status.label}</span>
+            <span className="truncate">{status.label}</span>
           </span>
 
-          <div className="flex items-center gap-2 sm:gap-3">
-            <div className="relative">
-              <AnimatePresence>
-                {micBadge && (
-                  <motion.span
-                    key={micBadge}
-                    initial={{ opacity: 0, y: 4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: 4 }}
-                    transition={{ duration: 0.15 }}
-                    className="velt-badge-error pointer-events-none absolute -top-6 left-1/2 -translate-x-1/2 whitespace-nowrap font-mono text-[10px]"
-                    aria-hidden="true"
-                  >
-                    {micBadge}
-                  </motion.span>
+          <div className="relative">
+            <AnimatePresence>
+              {micBadge && (
+                <motion.span
+                  key={micBadge}
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 4 }}
+                  transition={{ duration: 0.15 }}
+                  className="velt-badge-error pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap font-mono text-[10px]"
+                  aria-hidden="true"
+                >
+                  {micBadge}
+                </motion.span>
+              )}
+            </AnimatePresence>
+            <Tooltip
+              content={
+                micUnavailable ? (
+                  'Microfone indisponível. Escolha outro em Dispositivos'
+                ) : (
+                  <ShortcutHint label={micLabel} windowKey="M" global={globalShortcuts.mute} />
+                )
+              }
+            >
+              <button
+                type="button"
+                aria-label={micUnavailable ? 'Microfone indisponível' : `${micLabel} (M)`}
+                aria-pressed={isMuted}
+                aria-keyshortcuts={keyshortcuts('M', globalShortcuts.mute)}
+                onClick={onToggleMute}
+                className={cn(
+                  'flex h-[52px] w-[54px] flex-col items-center justify-center gap-1 rounded-[18px] border text-[11px] font-semibold transition-colors sm:h-dock sm:w-dock sm:text-xs',
+                  isMuted || micUnavailable
+                    ? 'border-velt-error bg-velt-error/15 text-velt-error hover:bg-velt-error/25'
+                    : 'border-velt-accent bg-velt-accent/10 text-velt-accent hover:bg-velt-accent/20',
                 )}
-              </AnimatePresence>
-              <Tooltip
-                content={
-                  micUnavailable ? (
-                    'Microfone indisponível. Escolha outro em Dispositivos'
-                  ) : (
-                    <ShortcutHint label={micLabel} windowKey="M" global={globalShortcuts.mute} />
-                  )
-                }
               >
-                <Button
-                  size="icon"
-                  variant={isMuted || micUnavailable ? 'off' : 'secondary'}
-                  aria-label={micUnavailable ? 'Microfone indisponível' : `${micLabel} (M)`}
-                  aria-pressed={isMuted}
-                  aria-keyshortcuts={keyshortcuts('M', globalShortcuts.mute)}
-                  onClick={onToggleMute}
-                  className={cn(!isMuted && !micUnavailable && 'text-velt-accent')}
-                >
-                  {isMuted || micUnavailable ? <MicOff aria-hidden="true" /> : <Mic aria-hidden="true" />}
-                </Button>
-              </Tooltip>
-            </div>
-
-            {ptt && (
-              <Tooltip content={pttOn ? 'Push-to-Talk ligado: clique para microfone aberto' : 'Ligar Push-to-Talk'}>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label="Push-to-Talk"
-                  aria-pressed={pttOn}
-                  onClick={ptt.onToggleMode}
-                  className={cn(pttOn && 'bg-velt-accent-glow text-velt-accent')}
-                >
-                  <span className="font-mono text-xs font-semibold tracking-tight">PTT</span>
-                </Button>
-              </Tooltip>
-            )}
-
-            {ptt && pttOn && <PttTalkButton ptt={ptt} />}
-
-            <Tooltip content={<ShortcutHint label={camLabel} windowKey="C" global={globalShortcuts.camera} />}>
-              <Button
-                size="icon"
-                variant={isCameraOff ? 'off' : 'secondary'}
-                aria-label={`${camLabel} (C)`}
-                aria-pressed={isCameraOff}
-                aria-keyshortcuts={keyshortcuts('C', globalShortcuts.camera)}
-                onClick={onToggleCamera}
-                className={cn(!isCameraOff && 'text-velt-accent')}
-              >
-                {isCameraOff ? <VideoOff aria-hidden="true" /> : <Video aria-hidden="true" />}
-              </Button>
-            </Tooltip>
-
-            {onToggleScreenShare && (
-              <Tooltip
-                content={
-                  isScreenSharing ? (
-                    'Parar compartilhamento'
-                  ) : (
-                    <span className="flex max-w-[16rem] flex-col gap-0.5">
-                      <span>Compartilhar tela, janela ou aba</span>
-                      {screenShareHint && <span className="text-xs text-velt-text-muted">{screenShareHint}</span>}
-                    </span>
-                  )
-                }
-              >
-                <Button
-                  size="icon"
-                  variant={isScreenSharing ? 'primary' : 'secondary'}
-                  aria-label={isScreenSharing ? 'Parar compartilhamento' : 'Compartilhar tela'}
-                  aria-pressed={isScreenSharing}
-                  aria-busy={screenSharePicking || undefined}
-                  disabled={screenSharePicking && !isScreenSharing}
-                  onClick={onToggleScreenShare}
-                >
-                  {isScreenSharing ? <MonitorOff aria-hidden="true" /> : <MonitorUp aria-hidden="true" />}
-                </Button>
-              </Tooltip>
-            )}
-
-            {onReplaceScreenShare && isScreenSharing && (
-              <Tooltip content="Trocar a tela, janela ou aba compartilhada">
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label="Trocar fonte compartilhada"
-                  aria-busy={screenSharePicking || undefined}
-                  disabled={screenSharePicking}
-                  onClick={onReplaceScreenShare}
-                >
-                  <RefreshCw aria-hidden="true" />
-                </Button>
-              </Tooltip>
-            )}
-
-            <Tooltip content="Dispositivos">
-              <Button size="icon" variant="ghost" aria-label="Escolher dispositivos" aria-haspopup="dialog" onClick={onOpenDevices}>
-                <Settings aria-hidden="true" />
-              </Button>
-            </Tooltip>
-
-            {onHideToTray && (
-              <Tooltip content="Minimizar para a bandeja">
-                <Button size="icon" variant="ghost" aria-label="Minimizar para a bandeja" onClick={onHideToTray}>
-                  <Minimize2 aria-hidden="true" />
-                </Button>
-              </Tooltip>
-            )}
-
-            <Tooltip content="Sair da sala">
-              <Button variant="danger" aria-label="Sair da sala" onClick={onLeave} className="h-10 px-3 sm:h-12 sm:px-5 [&_svg]:h-5 [&_svg]:w-5">
-                <PhoneOff aria-hidden="true" />
-                <span className="hidden sm:inline">Sair</span>
-              </Button>
+                {isMuted || micUnavailable ? <MicOff className="h-5 w-5" aria-hidden="true" /> : <Mic className="h-5 w-5" aria-hidden="true" />}
+                <span>{isMuted || micUnavailable ? 'Mudo' : 'Mic'}</span>
+              </button>
             </Tooltip>
           </div>
 
-          <span aria-hidden="true" />
+          {ptt && (
+            <Tooltip content={pttOn ? 'Push-to-Talk ligado: clique para microfone aberto' : 'Ligar Push-to-Talk'}>
+              <button
+                type="button"
+                aria-label="Push-to-Talk"
+                aria-pressed={pttOn}
+                onClick={ptt.onToggleMode}
+                className={cn(
+                  'flex h-[52px] w-[46px] flex-col items-center justify-center rounded-[18px] border font-mono text-xs font-semibold transition-colors sm:h-dock sm:w-12',
+                  pttOn
+                    ? 'border-velt-accent bg-velt-accent/15 text-velt-accent'
+                    : 'border-velt-text-muted/70 bg-velt-bg-primary/80 text-velt-text-secondary hover:border-velt-accent hover:text-velt-accent',
+                )}
+              >
+                PTT
+              </button>
+            </Tooltip>
+          )}
+
+          {ptt && pttOn && <PttTalkButton ptt={ptt} />}
+
+          <Tooltip content={<ShortcutHint label={camLabel} windowKey="C" global={globalShortcuts.camera} />}>
+            <button
+              type="button"
+              aria-label={`${camLabel} (C)`}
+              aria-pressed={isCameraOff}
+              aria-keyshortcuts={keyshortcuts('C', globalShortcuts.camera)}
+              onClick={onToggleCamera}
+              className={cn(
+                'flex h-[52px] w-[54px] flex-col items-center justify-center gap-1 rounded-[18px] border text-[11px] font-semibold transition-colors sm:h-dock sm:w-dock sm:text-xs',
+                isCameraOff
+                  ? 'border-velt-error bg-velt-error/15 text-velt-error hover:bg-velt-error/25'
+                  : 'border-velt-accent bg-velt-accent/10 text-velt-accent hover:bg-velt-accent/20',
+              )}
+            >
+              {isCameraOff ? <VideoOff className="h-5 w-5" aria-hidden="true" /> : <Video className="h-5 w-5" aria-hidden="true" />}
+              <span>Câmera</span>
+            </button>
+          </Tooltip>
+
+          {onToggleScreenShare && (
+            <Tooltip
+              content={
+                isScreenSharing ? (
+                  'Parar compartilhamento'
+                ) : (
+                  <span className="flex max-w-[16rem] flex-col gap-0.5">
+                    <span>Compartilhar tela, janela ou aba</span>
+                    {screenShareHint && <span className="text-xs text-velt-text-secondary">{screenShareHint}</span>}
+                  </span>
+                )
+              }
+            >
+              <button
+                type="button"
+                aria-label={isScreenSharing ? 'Parar compartilhamento' : 'Compartilhar tela'}
+                aria-pressed={isScreenSharing}
+                aria-busy={screenSharePicking || undefined}
+                disabled={screenSharePicking && !isScreenSharing}
+                onClick={onToggleScreenShare}
+                className={cn(
+                  'flex h-[52px] w-[54px] flex-col items-center justify-center gap-1 rounded-[18px] border text-[11px] font-semibold transition-colors disabled:opacity-50 sm:h-dock sm:w-dock sm:text-xs',
+                  isScreenSharing
+                    ? 'border-velt-accent bg-velt-accent text-velt-bg-primary'
+                    : 'border-velt-text-muted/70 bg-velt-bg-primary/80 text-velt-text-primary hover:border-velt-accent hover:text-velt-accent',
+                )}
+              >
+                {isScreenSharing ? <MonitorOff className="h-5 w-5" aria-hidden="true" /> : <MonitorUp className="h-5 w-5" aria-hidden="true" />}
+                <span>Tela</span>
+              </button>
+            </Tooltip>
+          )}
+
+          {onReplaceScreenShare && isScreenSharing && (
+            <Tooltip content="Trocar a tela, janela ou aba compartilhada">
+              <button
+                type="button"
+                aria-label="Trocar fonte compartilhada"
+                aria-busy={screenSharePicking || undefined}
+                disabled={screenSharePicking}
+                onClick={onReplaceScreenShare}
+                className="flex h-[52px] w-11 items-center justify-center rounded-[18px] border border-velt-text-muted/70 bg-velt-bg-primary/80 text-velt-text-primary transition-colors hover:border-velt-accent hover:text-velt-accent disabled:opacity-50 sm:h-dock sm:w-12"
+              >
+                <RefreshCw className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </Tooltip>
+          )}
+
+          <Tooltip content="Dispositivos e PTT">
+            <button
+              type="button"
+              aria-label="Escolher dispositivos"
+              aria-haspopup="dialog"
+              onClick={onOpenDevices}
+              className="flex h-[52px] w-[54px] flex-col items-center justify-center gap-1 rounded-[18px] border border-velt-text-muted/70 bg-velt-bg-primary/80 text-[11px] font-semibold text-velt-text-primary transition-colors hover:border-velt-accent hover:text-velt-accent sm:h-dock sm:w-dock sm:text-xs"
+            >
+              <Settings className="h-5 w-5" aria-hidden="true" />
+              <span className="truncate">Áudio</span>
+            </button>
+          </Tooltip>
+
+          {onHideToTray && (
+            <Tooltip content="Minimizar para a bandeja">
+              <button
+                type="button"
+                aria-label="Minimizar para a bandeja"
+                onClick={onHideToTray}
+                className="flex h-[52px] w-11 items-center justify-center rounded-[18px] border border-velt-text-muted/70 bg-velt-bg-primary/80 text-velt-text-secondary transition-colors hover:border-velt-accent hover:text-velt-accent sm:h-dock sm:w-12"
+              >
+                <Minimize2 className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </Tooltip>
+          )}
+
+          <span className="mx-0.5 h-9 w-px bg-white/15" aria-hidden="true" />
+
+          <Tooltip content="Sair da sala">
+            <button
+              type="button"
+              aria-label="Sair da sala"
+              onClick={onLeave}
+              className="flex h-[52px] w-[62px] flex-col items-center justify-center gap-1 rounded-[18px] border border-velt-error bg-velt-error/15 text-[11px] font-semibold text-velt-error transition-colors hover:bg-velt-error hover:text-white sm:h-dock sm:w-[74px] sm:text-xs"
+            >
+              <PhoneOff className="h-5 w-5" aria-hidden="true" />
+              <span>Sair</span>
+            </button>
+          </Tooltip>
         </div>
       </div>
     </TooltipProvider>

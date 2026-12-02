@@ -21,7 +21,10 @@ import { cn } from '../lib/utils';
 import type { MediaInputKind, MediaIssue } from '../services/mediaAccess';
 import { MAX_PASSWORD_BYTES } from '../services/signalingUrl';
 import { SUPPORTS_AUDIO_OUTPUT } from './DeviceSelector';
+import { Avatar } from './ui/Avatar';
 import { Button } from './ui/Button';
+import { Chip } from './ui/Chip';
+import { VeltLogo } from './ui/VeltLogo';
 
 export type LobbyDeviceKind = MediaInputKind | 'audiooutput';
 
@@ -64,12 +67,12 @@ export interface PreCallLobbyProps {
 const MAX_FIELD_LENGTH = 64; // protocol.md, Connection Handshake
 
 const inputClass =
-  'w-full rounded-md border border-velt-border bg-velt-bg-primary px-3 py-2 text-base text-velt-text-primary ' +
-  'placeholder:text-velt-text-muted transition-colors duration-150 focus:border-velt-accent';
+  'h-control w-full rounded-sm border border-velt-text-muted bg-velt-bg-primary px-3 text-velt-body text-velt-text-primary ' +
+  'placeholder:text-velt-text-secondary transition-colors duration-150 focus:border-velt-accent';
 
 const selectClass =
-  'w-full appearance-none truncate rounded-md border border-velt-border bg-velt-bg-primary px-3 py-2 pr-8 text-base sm:text-sm ' +
-  'text-velt-text-primary transition-colors duration-150 hover:border-velt-text-muted focus:border-velt-accent ' +
+  'h-control w-full appearance-none truncate rounded-sm border border-velt-text-muted bg-velt-bg-primary px-3 pr-8 text-velt-body sm:text-sm ' +
+  'text-velt-text-primary transition-colors duration-150 hover:border-velt-accent focus:border-velt-accent ' +
   'disabled:cursor-not-allowed disabled:opacity-60';
 
 const KIND_UI: Record<LobbyDeviceKind, { label: string; fallback: string; Icon: typeof Mic; feminine: boolean }> = {
@@ -113,13 +116,6 @@ const TONE_CLASS: Record<Tone, string> = {
   pending: 'velt-badge-accent',
   problem: 'velt-badge-error',
 };
-
-function initials(nickname: string): string {
-  const parts = nickname.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return '?';
-  const letters = parts.length > 1 ? `${parts[0][0]}${parts[1][0]}` : parts[0].slice(0, 2);
-  return letters.toUpperCase();
-}
 
 /** Preview espelhado da câmera. Reanexa quando o stream muda de identidade (troca de dispositivo). */
 function PreviewVideo({ stream }: { stream: MediaStream }) {
@@ -316,32 +312,34 @@ export function PreCallLobby({
   else if (issues.videoinput && issues.videoinput.reason !== 'fallback') previewText = camStatus.text;
 
   return (
-    <main className="flex min-h-full items-start justify-center bg-velt-bg-primary p-3 sm:items-center sm:p-6">
+    <main className="flex min-h-full items-start justify-center p-3 sm:items-center sm:p-6">
       <motion.form
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3, ease: 'easeOut' }}
+        transition={{ duration: 0.25, ease: 'easeOut' }}
         onSubmit={handleSubmit}
         aria-label="Entrar numa sala"
         aria-describedby={error ? errorId : undefined}
-        className="velt-card grid w-full max-w-4xl gap-6 p-4 sm:p-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]"
+        className="velt-glass velt-cut velt-cut-lg velt-cut-outline grid w-full max-w-4xl gap-6 p-4 [--velt-cut-edge:var(--velt-border)] sm:p-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]"
       >
         {/* ---------------- preview e dispositivos ---------------- */}
         <section aria-label="Câmera, microfone e áudio" className="flex min-w-0 flex-col gap-4">
-          <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-velt-border bg-velt-bg-primary">
+          <div className="velt-cut velt-cut-lg velt-cut-outline relative aspect-video w-full overflow-hidden bg-velt-bg-primary [--velt-cut-edge:var(--velt-text-muted)]">
+            {/* Colchetes de visor v4 */}
+            <span aria-hidden="true" className="pointer-events-none absolute left-3 top-3 z-10 h-4 w-4 border-l-2 border-t-2 border-white/30" />
+            <span aria-hidden="true" className="pointer-events-none absolute bottom-3 left-3 z-10 h-4 w-4 border-b-2 border-l-2 border-white/30" />
+            <span aria-hidden="true" className="pointer-events-none absolute bottom-3 right-3 z-10 h-4 w-4 border-b-2 border-r-2 border-white/30" />
+
             {showVideo && stream && <PreviewVideo stream={stream} />}
             {!showVideo && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-velt-bg-secondary">
-                <div
-                  className={cn(
-                    'flex h-16 w-16 items-center justify-center rounded-full border border-velt-border bg-velt-bg-primary text-xl font-semibold text-velt-text-secondary',
-                    pending.videoinput && 'border-velt-accent animate-pulse-ciano',
-                  )}
-                  aria-hidden="true"
-                >
-                  {initials(nickname)}
-                </div>
-                <span className="flex items-center gap-2 text-sm text-velt-text-muted" role="status">
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[radial-gradient(120%_120%_at_20%_10%,#17414a,#131822_72%)]">
+                <Avatar
+                  name={nickname || '?'}
+                  size={64}
+                  decorative
+                  className={cn(pending.videoinput && 'ring-2 ring-velt-accent animate-pulse-ciano')}
+                />
+                <span className="flex items-center gap-2 text-sm text-velt-text-secondary" role="status">
                   {pending.videoinput ? (
                     <LoaderCircle className="h-4 w-4 animate-spin text-velt-accent" aria-hidden="true" />
                   ) : (
@@ -352,17 +350,12 @@ export function PreCallLobby({
               </div>
             )}
 
-            <span
-              className={cn(
-                'absolute left-2 top-2 gap-1 font-mono text-[11px]',
-                micOn ? 'velt-badge-success' : 'velt-badge-error',
-              )}
-            >
+            <Chip variant={micOn ? 'ok' : 'error'} size="sm" className="absolute left-5 top-4 z-10 bg-velt-bg-primary/85 backdrop-blur">
               {micOn ? <AudioLines className="h-3 w-3" aria-hidden="true" /> : <MicOff className="h-3 w-3" aria-hidden="true" />}
               {micOn ? 'MIC LIGADO' : 'MIC DESLIGADO'}
-            </span>
+            </Chip>
 
-            <div className="absolute inset-x-0 bottom-0 flex justify-center gap-3 bg-gradient-to-t from-black/70 to-transparent pb-3 pt-8">
+            <div className="absolute inset-x-0 bottom-0 flex justify-center gap-3 bg-gradient-to-t from-black/75 to-transparent pb-3.5 pt-8">
               <ToggleButton
                 label="Microfone"
                 on={micOn}
@@ -389,10 +382,10 @@ export function PreCallLobby({
               key={issue.kind}
               role={issue.reason === 'fallback' ? 'status' : 'alert'}
               className={cn(
-                'flex items-start gap-2 rounded-md border px-3 py-2 text-sm',
+                'flex items-start gap-2 rounded-sm border px-3 py-2 text-sm',
                 issue.reason === 'fallback'
                   ? 'border-velt-accent/30 bg-velt-accent/5 text-velt-text-secondary'
-                  : 'border-velt-error/30 bg-velt-error/10 text-velt-error',
+                  : 'border-velt-error/40 bg-velt-error/10 text-velt-error',
               )}
             >
               <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -437,14 +430,14 @@ export function PreCallLobby({
                 />
               </div>
             ) : (
-              <p className="text-xs text-velt-text-muted sm:col-span-2">
+              <p className="text-xs text-velt-text-secondary sm:col-span-2">
                 Saída de áudio: padrão do sistema (este navegador não permite escolher).
               </p>
             )}
           </div>
 
           {onOpenAudioTest && (
-            <Button variant="ghost" size="sm" onClick={onOpenAudioTest} className="self-start">
+            <Button variant="outline" size="control-sm" shape="cut" onClick={onOpenAudioTest} className="self-start">
               <AudioLines className="h-4 w-4" aria-hidden="true" />
               Testar microfone e som
             </Button>
@@ -452,16 +445,21 @@ export function PreCallLobby({
         </section>
 
         {/* ---------------- identificação e entrada ---------------- */}
-        <section aria-label="Identificação" className="flex min-w-0 flex-col gap-5">
+        <section aria-label="Identificação" className="flex min-w-0 flex-col gap-4">
           <header className="flex flex-col gap-1">
-            <h1 className="text-2xl font-semibold tracking-tight">
-              Velt<span className="text-velt-accent">.</span>
-            </h1>
-            <p className="text-sm text-velt-text-secondary">Confira seus dispositivos antes de entrar.</p>
+            <div className="flex items-center gap-2.5">
+              <VeltLogo size={30} decorative />
+              <h1 className="font-display text-velt-card text-velt-text-primary">
+                {channel ? channel.channelName : 'Velt'}
+              </h1>
+            </div>
+            <p className="text-velt-support text-velt-text-secondary">
+              {channel ? `${channel.serverName} · confira seus dispositivos antes de entrar.` : 'Confira seus dispositivos antes de entrar.'}
+            </p>
           </header>
 
-          <div className="flex flex-col gap-2">
-            <label htmlFor={roomId} className="text-sm text-velt-text-secondary">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={roomId} className="text-velt-support font-semibold text-velt-text-primary">
               Sala
             </label>
             <input
@@ -477,8 +475,8 @@ export function PreCallLobby({
             />
           </div>
 
-          <div className="flex flex-col gap-2">
-            <label htmlFor={nicknameId} className="text-sm text-velt-text-secondary">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={nicknameId} className="text-velt-support font-semibold text-velt-text-primary">
               Apelido
             </label>
             <input
@@ -494,65 +492,67 @@ export function PreCallLobby({
           </div>
 
           {channel === undefined && (
-          <div className="flex flex-col gap-2">
-            <label htmlFor={passwordId} className="text-sm text-velt-text-secondary">
-              Senha da sala <span className="text-velt-text-muted">(opcional)</span>
-            </label>
-            <div className="relative">
-              <input
-                id={passwordId}
-                type={showPassword ? 'text' : 'password'}
-                className={`${inputClass} pr-10`}
-                value={password}
-                maxLength={MAX_PASSWORD_BYTES}
-                // Senha de sala, não da conta: o gerenciador de senhas não deve salvá-la.
-                autoComplete="off"
-                spellCheck={false}
-                aria-describedby={passwordHintId}
-                aria-invalid={error !== null && password !== '' ? true : undefined}
-                onChange={(e) => onPasswordChange(e.target.value)}
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((v) => !v)}
-                aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
-                aria-pressed={showPassword}
-                aria-controls={passwordId}
-                className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-md text-velt-text-muted transition-colors duration-150 hover:text-velt-text-primary focus-visible:text-velt-accent"
-              >
-                {showPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
-              </button>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor={passwordId} className="text-velt-support font-semibold text-velt-text-primary">
+                Senha da sala <span className="font-normal text-velt-text-secondary">(opcional)</span>
+              </label>
+              <div className="relative">
+                <input
+                  id={passwordId}
+                  type={showPassword ? 'text' : 'password'}
+                  className={`${inputClass} pr-10`}
+                  value={password}
+                  maxLength={MAX_PASSWORD_BYTES}
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-describedby={passwordHintId}
+                  aria-invalid={error !== null && password !== '' ? true : undefined}
+                  onChange={(e) => onPasswordChange(e.target.value)}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                  aria-pressed={showPassword}
+                  aria-controls={passwordId}
+                  className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-sm text-velt-text-secondary transition-colors duration-150 hover:text-velt-text-primary focus-visible:text-velt-accent"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+                </button>
+              </div>
+              <p id={passwordHintId} className="text-xs text-velt-text-secondary">
+                Quem cria a sala define a senha. Para entrar numa sala sem senha, deixe em branco.
+              </p>
             </div>
-            <p id={passwordHintId} className="text-xs text-velt-text-muted">
-              Quem cria a sala define a senha. Para entrar numa sala sem senha, deixe em branco.
-            </p>
-          </div>
           )}
 
           {error && (
             <p
               id={errorId}
               role="alert"
-              className="flex items-start gap-2 rounded-md border border-velt-error/30 bg-velt-error/10 px-3 py-2 text-sm text-velt-error"
+              className="flex items-start gap-2 rounded-sm border border-velt-error/40 bg-velt-error/10 px-3 py-2 text-sm text-velt-error"
             >
               <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               {error}
             </p>
           )}
 
-          <div className="mt-auto flex flex-col gap-2">
-            <p id={summaryId} className="text-xs text-velt-text-muted" aria-live="polite">
+          <div className="mt-auto flex flex-col gap-2.5 pt-2">
+            <p id={summaryId} className="text-xs text-velt-text-secondary" aria-live="polite">
               {summary}
             </p>
-            <button
+            <Button
               type="submit"
+              variant="primary"
+              size="control"
+              shape="cut"
               disabled={isJoining}
               aria-describedby={summaryId}
-              className="velt-btn-primary flex min-h-12 items-center justify-center gap-2 disabled:cursor-wait disabled:opacity-70"
+              className="w-full disabled:cursor-wait"
             >
               {isJoining && <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />}
               {isJoining ? 'Entrando...' : 'Entrar na sala'}
-            </button>
+            </Button>
           </div>
         </section>
       </motion.form>

@@ -16,6 +16,7 @@ import { ChatToggleButton } from './chat/ChatToggleButton';
 import { ControlsBar } from './ControlsBar';
 import type { PttControls } from './ControlsBar';
 import { Button } from './ui/Button';
+import { VeltLogo } from './ui/VeltLogo';
 import { MAX_ROOM_USERS } from '../services/roomLimits';
 import type { GridParticipant } from './VideoGrid';
 
@@ -67,6 +68,8 @@ export interface RoomViewProps {
   micAvailable?: boolean;
   /** Push-to-Talk na barra de controles. Sem ele, só o microfone convencional. */
   ptt?: PttControls;
+  /** Modo foco (Acessibilidade v4): HUD mínimo na sala (só AO VIVO e essenciais). */
+  focusMode?: boolean;
 }
 
 interface RemotePeer {
@@ -142,6 +145,13 @@ function updatePeer(
   return new Map(peers).set(id, { ...current, ...patch });
 }
 
+function formatElapsed(seconds: number): string {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  return [h, m, s].map((v) => String(v).padStart(2, '0')).join(':');
+}
+
 /** Sala: liga os hooks de sinalização/WebRTC à grade de vídeo e à barra de controles. */
 export function RoomView({
   room,
@@ -164,8 +174,18 @@ export function RoomView({
   transmitting = micOn,
   micAvailable = true,
   ptt,
+  focusMode = false,
 }: RoomViewProps) {
   const [peers, setPeers] = useState<Map<string, RemotePeer>>(new Map());
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  useEffect(() => {
+    const started = Date.now();
+    setElapsedSeconds(0);
+    const id = window.setInterval(() => {
+      setElapsedSeconds(Math.floor((Date.now() - started) / 1000));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [room]);
 
   // STUN/TURN vêm do servidor (credencial TURN temporária). A sinalização só
   // abre depois da primeira busca (ou da falha/timeout dela), para os peers já
@@ -375,45 +395,79 @@ export function RoomView({
     })),
   ];
 
+  const isLiveConnected = iceReady && signaling.connectionStatus === 'connected';
+
   return (
-    <div className="relative flex h-full min-h-0 flex-col bg-velt-bg-primary">
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-velt-border px-4">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="text-lg font-semibold tracking-tight">
-            Velt<span className="text-velt-accent">.</span>
-          </span>
-          <span className="truncate font-mono text-sm text-velt-text-secondary" title={roomLabel ?? room}>
-            {roomLabel ?? room}
-          </span>
+    <div className="velt-ambient relative flex h-full min-h-0 flex-col">
+      {/* HUD flutuante em pílulas de vidro (Tela 3 · v4) */}
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 pb-1 pt-3 sm:px-4">
+        <div className="flex min-w-0 items-center gap-2">
+          {!focusMode && (
+            <div className="velt-glass flex min-h-control-sm max-w-[300px] items-center gap-2 rounded-full px-3.5">
+              <VeltLogo variant="glyph" size={18} decorative />
+              <span className="truncate font-display text-sm font-bold text-velt-text-primary" title={roomLabel ?? room}>
+                {roomLabel ?? room}
+              </span>
+            </div>
+          )}
         </div>
-        <div className="flex shrink-0 items-center gap-3">
+
+        <div
+          role="status"
+          className={
+            isLiveConnected
+              ? 'velt-glass flex min-h-control-sm items-center gap-2 rounded-full border-velt-live px-3.5 text-velt-live'
+              : 'velt-glass flex min-h-control-sm items-center gap-2 rounded-full border-velt-accent/60 px-3.5 text-velt-accent'
+          }
+        >
           <span
-            className="flex items-center gap-1.5 text-sm text-velt-text-secondary"
-            aria-label={`${participants.length} de ${MAX_ROOM_USERS} participantes`}
-          >
-            <Users className="h-4 w-4" aria-hidden="true" />
-            <span className="font-mono tabular-nums">{participants.length}/{MAX_ROOM_USERS}</span>
-          </span>
-          <ChatToggleButton
-            ref={chatToggleRef}
-            open={chatOpen}
-            unread={chat.unread}
-            onToggle={() => (chatOpen ? closeChat() : openChat())}
-            panelId="velt-chat-panel"
+            aria-hidden="true"
+            className={
+              isLiveConnected
+                ? 'h-2 w-2 shrink-0 rounded-full bg-velt-live'
+                : 'h-2 w-2 shrink-0 animate-pulse rounded-full bg-velt-accent'
+            }
           />
+          <span className="font-mono text-xs font-bold tracking-[0.08em]">
+            {isLiveConnected ? 'AO VIVO' : 'CONECTANDO'}
+          </span>
+          {isLiveConnected && <span className="velt-data text-velt-live">{formatElapsed(elapsedSeconds)}</span>}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          {!focusMode && (
+            <span
+              className="velt-glass flex min-h-control-sm items-center gap-1.5 rounded-full px-3.5 text-sm text-velt-text-primary"
+              aria-label={`${participants.length} de ${MAX_ROOM_USERS} participantes`}
+            >
+              <Users className="h-4 w-4 text-velt-text-secondary" aria-hidden="true" />
+              <span className="velt-data">
+                {participants.length}/{MAX_ROOM_USERS}
+              </span>
+            </span>
+          )}
+          <div className="velt-glass flex min-h-control-sm items-center rounded-full px-1">
+            <ChatToggleButton
+              ref={chatToggleRef}
+              open={chatOpen}
+              unread={chat.unread}
+              onToggle={() => (chatOpen ? closeChat() : openChat())}
+              panelId="velt-chat-panel"
+            />
+          </div>
         </div>
       </header>
 
       {/* Região "polite" sempre montada: leitores de tela anunciam o texto quando ele aparece. */}
       <div role="status" aria-live="polite" className="empty:hidden">
         {transition && (
-          <div className="mx-4 mt-4 flex animate-fade-in items-center gap-3 rounded-md border border-velt-border bg-velt-bg-secondary px-4 py-2 text-sm text-velt-text-secondary motion-reduce:animate-none">
+          <div className="velt-glass mx-4 mt-2 flex animate-fade-in items-center gap-3 rounded-full px-4 py-2 text-sm text-velt-text-secondary motion-reduce:animate-none">
             <LoaderCircle className="h-4 w-4 shrink-0 animate-spin text-velt-accent motion-reduce:animate-none" aria-hidden="true" />
             <span className="min-w-0 truncate">Migrando para o canal {transition.channelName}...</span>
           </div>
         )}
         {!transition && movedNotice && (
-          <div className="mx-4 mt-4 flex animate-fade-in items-center gap-3 rounded-md border border-velt-border bg-velt-bg-secondary px-4 py-2 text-sm text-velt-text-secondary motion-reduce:animate-none">
+          <div className="velt-glass mx-4 mt-2 flex animate-fade-in items-center gap-3 rounded-full px-4 py-2 text-sm text-velt-text-secondary motion-reduce:animate-none">
             <span className="min-w-0 truncate">{movedNotice}</span>
           </div>
         )}
@@ -422,11 +476,11 @@ export function RoomView({
       {signaling.connectionStatus === 'rejected' && (
         <div
           role="alert"
-          className="mx-4 mt-4 flex items-center gap-3 rounded-md border border-velt-error/30 bg-velt-error/10 px-4 py-3 text-sm text-velt-error"
+          className="mx-4 mt-3 flex items-center gap-3 rounded-sm border border-velt-error/40 bg-velt-error/10 px-4 py-3 text-sm text-velt-error"
         >
           <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span className="flex-1">{rejectionMessage(signaling.closeCode)}</span>
-          <Button size="sm" onClick={onLeave}>
+          <Button size="sm" shape="cut" onClick={onLeave}>
             Voltar
           </Button>
         </div>
@@ -435,7 +489,7 @@ export function RoomView({
       {share.state.error && (
         <div
           role="alert"
-          className="mx-4 mt-4 flex items-center gap-3 rounded-md border border-velt-error/30 bg-velt-error/10 px-4 py-3 text-sm text-velt-error"
+          className="mx-4 mt-3 flex items-center gap-3 rounded-sm border border-velt-error/40 bg-velt-error/10 px-4 py-3 text-sm text-velt-error"
         >
           <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span className="flex-1">{share.state.error}</span>
@@ -448,7 +502,7 @@ export function RoomView({
       {endedBySystem && (
         <div
           role="status"
-          className="mx-4 mt-4 flex items-center gap-3 rounded-md border border-velt-border bg-velt-bg-secondary px-4 py-3 text-sm text-velt-text-secondary"
+          className="velt-glass mx-4 mt-3 flex items-center gap-3 rounded-sm px-4 py-3 text-sm text-velt-text-secondary"
         >
           <MonitorOff className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span className="flex-1">O compartilhamento de tela foi encerrado pelo navegador ou pelo sistema.</span>
@@ -458,13 +512,13 @@ export function RoomView({
         </div>
       )}
 
-      {/* pb reserva o espaço da ControlsBar fixa. */}
-      <div className="flex min-h-0 flex-1 pb-16 sm:pb-20">
+      {/* pb reserva o espaço do dock flutuante. */}
+      <div className="flex min-h-0 flex-1 pb-24 sm:pb-28">
         <main className="min-h-0 min-w-0 flex-1">
           <Suspense
             fallback={
-              <div className="flex h-full items-center justify-center gap-2 text-sm text-velt-text-muted" role="status">
-                <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+              <div className="flex h-full items-center justify-center gap-2 text-sm text-velt-text-secondary" role="status">
+                <LoaderCircle className="h-4 w-4 animate-spin text-velt-accent" aria-hidden="true" />
                 Carregando grade de vídeo...
               </div>
             }

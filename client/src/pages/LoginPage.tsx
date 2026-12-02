@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { AuthShell, Field, FormError, SubmitButton } from '../components/auth/AuthShell';
+import { AuthShell, Field, FormError, GooglePlaceholderButton, SubmitButton } from '../components/auth/AuthShell';
 import { useAuth } from '../hooks/useAuth';
 import { validateEmail } from '../services/authValidation';
 import { redirectTarget } from './redirectTarget';
@@ -48,34 +48,44 @@ export function LoginPage() {
       footer={
         <>
           Ainda não tem conta?{' '}
-          <Link to="/register" state={location.state} className="text-velt-accent underline-offset-2 hover:underline">
+          <Link to="/register" state={location.state} className="font-semibold text-velt-accent underline-offset-2 hover:underline">
             Criar conta
           </Link>
         </>
       }
     >
-      <form onSubmit={(event) => void handleSubmit(event)} noValidate className="flex flex-col gap-4">
-        <Field
-          label="E-mail"
-          type="email"
-          autoComplete="email"
-          value={email}
-          error={emailError}
-          required
-          autoFocus
-          onChange={(e) => setEmail(e.target.value)}
-        />
-        <Field
-          label="Senha"
-          type="password"
-          autoComplete="current-password"
-          value={password}
-          required
-          onChange={(e) => setPassword(e.target.value)}
-        />
-        <FormError message={error} />
-        <SubmitButton busy={busy}>{busy ? 'Entrando...' : 'Entrar'}</SubmitButton>
-      </form>
+      <div className="flex flex-col gap-4">
+        <GooglePlaceholderButton label="Continuar com Google" />
+        <div className="flex items-center gap-3">
+          <span className="h-px flex-1 bg-velt-border" aria-hidden="true" />
+          <span className="text-xs text-velt-text-secondary">ou com e-mail</span>
+          <span className="h-px flex-1 bg-velt-border" aria-hidden="true" />
+        </div>
+        <form onSubmit={(event) => void handleSubmit(event)} noValidate className="flex flex-col gap-4">
+          <Field
+            label="E-mail"
+            type="email"
+            placeholder="nome@email.com"
+            autoComplete="email"
+            value={email}
+            error={emailError}
+            required
+            autoFocus
+            onChange={(e) => setEmail(e.target.value)}
+          />
+          <Field
+            label="Senha"
+            passwordToggle
+            placeholder="••••••••"
+            autoComplete="current-password"
+            value={password}
+            required
+            onChange={(e) => setPassword(e.target.value)}
+          />
+          <FormError message={error} />
+          <SubmitButton busy={busy}>{busy ? 'Entrando...' : 'Entrar'}</SubmitButton>
+        </form>
+      </div>
     </AuthShell>
   );
 }

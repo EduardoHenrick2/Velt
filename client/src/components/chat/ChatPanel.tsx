@@ -67,22 +67,22 @@ export function ChatPanel({ id, chat, open, onClose }: ChatPanelProps) {
       onKeyDown={onKeyDown}
       className={cn(
         'flex flex-col bg-velt-bg-primary',
-        // Celular: tela cheia acima da barra de controles (z-40).
+        // Celular: tela cheia acima do dock (z-40).
         'fixed inset-0 z-50 h-dvh',
-        // Desktop: coluna ao lado da grade.
-        'lg:static lg:z-auto lg:h-auto lg:w-80 lg:shrink-0 lg:border-l lg:border-velt-border xl:w-96',
+        // Desktop: gaveta de vidro com canto cortado (Tela 5 · v4).
+        'lg:velt-glass lg:velt-cut lg:velt-cut-lg lg:velt-cut-outline lg:static lg:z-auto lg:my-3 lg:mr-3 lg:h-auto lg:w-80 lg:shrink-0 lg:[--velt-cut-edge:rgba(255,255,255,0.12)] xl:w-96',
         !open && 'hidden',
       )}
     >
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-velt-border px-3">
-        <h2 className="flex items-center gap-2 text-sm font-semibold">
+      <header className="flex h-13 shrink-0 items-center justify-between border-b border-velt-border px-4 py-3">
+        <h2 className="flex items-center gap-2 font-display text-base font-bold text-velt-text-primary">
           <MessageSquare className="h-4 w-4 text-velt-accent" aria-hidden="true" />
-          Chat
+          Chat da sala
           {!chat.connected && !chat.closed && (
-            <span className="velt-badge bg-velt-warning/10 font-normal text-velt-warning">Conectando…</span>
+            <span className="velt-badge bg-velt-warning/10 font-sans text-xs font-normal text-velt-warning">Conectando…</span>
           )}
         </h2>
-        <Button variant="ghost" size="sm" onClick={onClose} aria-label="Fechar chat" className="h-8 w-8 px-0">
+        <Button variant="outline" size="sm" shape="cut" onClick={onClose} aria-label="Fechar chat" className="h-8 w-8 px-0">
           <X className="h-4 w-4" aria-hidden="true" />
         </Button>
       </header>

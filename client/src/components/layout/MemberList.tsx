@@ -3,6 +3,7 @@ import { LoaderCircle } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { groupByRole } from '../../services/presence';
 import type { Member, ServerRole } from '../../types/api';
+import { Avatar } from '../ui/Avatar';
 
 export interface MemberListProps {
   /** Membros online do servidor. */
@@ -18,21 +19,12 @@ export interface MemberListProps {
 
 const ROLE_LABEL: Record<ServerRole, string> = { owner: 'Dono', admin: 'Admins', member: 'Membros' };
 
-function Avatar({ member }: { member: Member }) {
+function MemberAvatar({ member }: { member: Member }) {
   return (
-    <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-velt-border bg-velt-bg-primary text-xs font-semibold text-velt-text-secondary">
-      {member.avatarUrl && /^https:\/\//.test(member.avatarUrl) ? (
-        <img
-          src={member.avatarUrl}
-          alt=""
-          referrerPolicy="no-referrer"
-          className="h-full w-full rounded-full object-cover"
-        />
-      ) : (
-        <span aria-hidden="true">{[...member.username].slice(0, 2).join('').toUpperCase()}</span>
-      )}
+    <span className="relative inline-flex shrink-0">
+      <Avatar name={member.username} size={28} src={member.avatarUrl} decorative />
       <span
-        className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-velt-bg-secondary bg-velt-success"
+        className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-velt-bg-secondary bg-velt-success"
         role="img"
         aria-label="Online"
       />
@@ -45,14 +37,14 @@ export function MemberList({ members, isLoading, error, currentUserId, stale = f
   const groups = groupByRole(members);
   return (
     <section aria-label="Membros online" className="flex min-h-0 flex-col">
-      <h2 className="flex items-center justify-between px-4 pb-1 pt-3 font-mono text-[11px] font-medium uppercase tracking-wider text-velt-text-muted">
+      <h2 className="flex items-center justify-between px-3.5 pb-1 pt-3 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-velt-text-secondary">
         <span>Online — {members.length}</span>
-        {stale && <span className="text-velt-warning normal-case tracking-normal">reconectando</span>}
+        {stale && <span className="normal-case tracking-normal text-velt-warning">reconectando</span>}
       </h2>
       <div className="min-h-0 overflow-y-auto px-2 pb-2" aria-live="polite">
         {isLoading && members.length === 0 && (
-          <p className="flex items-center gap-2 px-2 py-2 text-sm text-velt-text-muted" role="status">
-            <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+          <p className="flex items-center gap-2 px-2 py-2 text-sm text-velt-text-secondary" role="status">
+            <LoaderCircle className="h-4 w-4 animate-spin text-velt-accent" aria-hidden="true" />
             Carregando...
           </p>
         )}
@@ -63,17 +55,17 @@ export function MemberList({ members, isLoading, error, currentUserId, stale = f
         )}
         {groups.map((group) => (
           <div key={group.role} role="group" aria-label={`${ROLE_LABEL[group.role]}, ${group.members.length}`}>
-            <h3 className="px-2 pb-0.5 pt-2 text-[11px] font-medium text-velt-text-muted">
+            <h3 className="px-2 pb-0.5 pt-2 font-mono text-[11px] font-medium text-velt-text-secondary">
               {ROLE_LABEL[group.role]} — {group.members.length}
             </h3>
             <ul className="flex flex-col gap-0.5">
               {group.members.map((member) => (
-                <li key={member.userId} className="flex items-center gap-2 rounded-md px-2 py-1">
-                  <Avatar member={member} />
+                <li key={member.userId} className="flex items-center gap-2.5 rounded-md px-2 py-1">
+                  <MemberAvatar member={member} />
                   <span
                     className={cn(
                       'min-w-0 flex-1 truncate text-sm',
-                      member.role === 'owner' ? 'text-velt-text-primary' : 'text-velt-text-secondary',
+                      member.role === 'owner' ? 'font-semibold text-velt-text-primary' : 'text-velt-text-secondary',
                     )}
                     title={member.username}
                   >
@@ -86,7 +78,7 @@ export function MemberList({ members, isLoading, error, currentUserId, stale = f
           </div>
         ))}
         {!isLoading && !error && members.length === 0 && (
-          <p className="px-2 py-2 text-sm text-velt-text-muted">Ninguém online.</p>
+          <p className="px-2 py-2 text-sm text-velt-text-secondary">Ninguém online.</p>
         )}
       </div>
     </section>

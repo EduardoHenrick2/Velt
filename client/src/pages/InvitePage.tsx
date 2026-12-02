@@ -9,16 +9,17 @@ import { useQuery } from '@tanstack/react-query';
 import { LoaderCircle, TriangleAlert } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AuthShell } from '../components/auth/AuthShell';
+import { Avatar } from '../components/ui/Avatar';
 import { Button } from '../components/ui/Button';
+import { Chip } from '../components/ui/Chip';
 import { useAuth } from '../hooks/useAuth';
 import { useAcceptInvite } from '../hooks/useVeltInvites';
 import { api, ApiError } from '../services/api';
-import { serverInitials } from '../components/layout/ServerSidebar';
 
 function Status({ children }: { children: ReactNode }) {
   return (
     <p className="flex items-center justify-center gap-2 py-4 text-sm text-velt-text-secondary" role="status">
-      <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+      <LoaderCircle className="h-4 w-4 animate-spin text-velt-accent" aria-hidden="true" />
       {children}
     </p>
   );
@@ -53,10 +54,15 @@ export function InvitePage() {
   }, [token, preview.isSuccess, code, mutate, navigate]);
 
   const loginState = { from: `/invite/${code}` };
+  const codeBadge = code ? (
+    <Chip variant="neutral" size="sm">
+      /invite/{code.toUpperCase()}
+    </Chip>
+  ) : undefined;
 
   if (preview.isPending) {
     return (
-      <AuthShell title="Convite" subtitle="Conferindo o convite..." footer={null}>
+      <AuthShell compact headerBadge={codeBadge} title="Convite" subtitle="Conferindo o convite..." footer={null}>
         <Status>Carregando...</Status>
       </AuthShell>
     );
@@ -66,6 +72,8 @@ export function InvitePage() {
     const notFound = preview.error instanceof ApiError && preview.error.status === 404;
     return (
       <AuthShell
+        compact
+        headerBadge={codeBadge}
         title={notFound ? 'Convite inválido' : 'Não foi possível abrir o convite'}
         subtitle={
           notFound
@@ -74,15 +82,15 @@ export function InvitePage() {
         }
         footer={null}
       >
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-2.5">
           {!notFound && (
-            <Button onClick={() => void preview.refetch()} variant="secondary">
+            <Button onClick={() => void preview.refetch()} variant="outline" size="control" shape="cut" className="w-full">
               Tentar de novo
             </Button>
           )}
-          <Link to="/app" className="velt-btn-primary text-center">
-            Ir para o Velt
-          </Link>
+          <Button asChild variant="primary" size="control" shape="cut" className="w-full">
+            <Link to="/app">Ir para o Velt</Link>
+          </Button>
         </div>
       </AuthShell>
     );
@@ -90,13 +98,11 @@ export function InvitePage() {
 
   const server = preview.data;
   const badge = (
-    <div className="flex items-center gap-3 rounded-lg border border-velt-border bg-velt-bg-primary p-3">
-      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-velt-accent bg-velt-bg-secondary text-sm font-semibold text-velt-accent shadow-glow">
-        {serverInitials(server.name)}
-      </span>
+    <div className="velt-cut velt-cut-outline flex items-center gap-3.5 bg-velt-bg-primary/90 p-3.5 [--velt-cut:14px] [--velt-cut-edge:var(--velt-accent)]">
+      <Avatar name={server.name} size={64} src={server.iconUrl} decorative />
       <div className="min-w-0">
-        <p className="text-xs text-velt-text-muted">Você foi convidado para</p>
-        <p className="truncate text-base font-semibold" title={server.name}>
+        <p className="velt-label">Você foi convidado para</p>
+        <p className="truncate font-display text-velt-card text-velt-text-primary" title={server.name}>
           {server.name}
         </p>
       </div>
@@ -106,37 +112,46 @@ export function InvitePage() {
   if (!token) {
     return (
       <AuthShell
+        compact
+        headerBadge={codeBadge}
         title="Você recebeu um convite"
-        subtitle="Entre na sua conta (ou crie uma) para aceitar."
+        subtitle="Depois do login você volta automaticamente para este convite."
         footer={null}
       >
         {badge}
-        <div className="flex flex-col gap-2">
-          <Link to="/login" state={loginState} className="velt-btn-primary text-center">
-            Entrar para aceitar
-          </Link>
-          <Link to="/register" state={loginState} className="velt-btn-secondary text-center">
-            Criar conta
-          </Link>
+        <div className="flex flex-col gap-2.5">
+          <Button asChild variant="primary" size="control" shape="cut" className="w-full">
+            <Link to="/login" state={loginState}>
+              Entrar para aceitar
+            </Link>
+          </Button>
+          <Button asChild variant="outline" size="control" shape="cut" className="w-full">
+            <Link to="/register" state={loginState}>
+              Criar conta
+            </Link>
+          </Button>
         </div>
       </AuthShell>
     );
   }
 
   return (
-    <AuthShell title="Entrando no servidor" subtitle="Só um instante." footer={null}>
+    <AuthShell compact headerBadge={codeBadge} title="Entrando no servidor" subtitle="Só um instante." footer={null}>
       {badge}
       {accept.isError ? (
         <div className="flex flex-col gap-3">
           <p
             role="alert"
-            className="flex items-start gap-2 rounded-md border border-velt-error/30 bg-velt-error/10 px-3 py-2 text-sm text-velt-error"
+            className="flex items-start gap-2 rounded-sm border border-velt-error/40 bg-velt-error/10 px-3 py-2 text-sm text-velt-error"
           >
             <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             {accept.error.message}
           </p>
           <Button
             variant="primary"
+            size="control"
+            shape="cut"
+            className="w-full"
             onClick={() => {
               started.current = true;
               accept.mutate(code, { onSuccess: ({ server: joined }) => navigate(`/app/${joined.id}`, { replace: true }) });

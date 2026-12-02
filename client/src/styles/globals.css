@@ -68,6 +68,28 @@
   body {
     @apply bg-velt-bg-primary text-velt-text-primary font-sans antialiased;
     font-feature-settings: "rlig" 1, "calt" 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Preferências de acessibilidade v4 (aplicadas via data-* no <html>) */
+  html[data-system-font='true'] body {
+    font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  }
+  html[data-large-targets='true'] {
+    --velt-control-h: 48px;
+    --velt-control-sm-h: 40px;
+  }
+  html[data-high-contrast='true'] {
+    --velt-border: #4B5563;
+    --velt-text-secondary: #D1D5DB;
+    --velt-text-muted: #9CA3AF;
+  }
+  html[data-reduced-motion='true'] *,
+  html[data-reduced-motion='true'] *::before,
+  html[data-reduced-motion='true'] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 
   ::-webkit-scrollbar { width: 8px; height: 8px; }
@@ -189,6 +211,79 @@
   .velt-tooltip {
     @apply absolute bg-velt-bg-secondary border border-velt-border rounded-md px-2 py-1 text-xs text-velt-text-primary shadow-lg z-50 pointer-events-none;
   }
+
+  /* ── v4 · Atmosfera, vidro, marcador V e animações de marca ────────────── */
+  .velt-ambient {
+    background-color: var(--velt-bg-primary);
+    background-image:
+      radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1.3px),
+      radial-gradient(900px 520px at 10% -12%, rgba(0, 229, 255, 0.10), transparent 60%),
+      radial-gradient(800px 500px at 104% 112%, rgba(255, 138, 61, 0.09), transparent 60%);
+    background-size: 22px 22px, 100% 100%, 100% 100%;
+  }
+
+  .velt-glass {
+    background: var(--velt-glass);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+  }
+
+  /* Marcador V sob abas ativas (barra superior e configurações). */
+  .velt-v-marker {
+    position: relative;
+  }
+  .velt-v-marker::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    bottom: -5px;
+    width: 14px;
+    height: 8px;
+    transform: translateX(-50%);
+    background: var(--velt-accent);
+    clip-path: polygon(0 0, 100% 0, 50% 100%);
+    pointer-events: none;
+  }
+
+  /* Alça em V centralizada no topo do dock flutuante da chamada. */
+  .velt-dock-handle::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: -6px;
+    width: 10px;
+    height: 10px;
+    border-right: 2px solid var(--velt-text-secondary);
+    border-bottom: 2px solid var(--velt-text-secondary);
+    transform: translateX(-50%) rotate(45deg);
+    opacity: 0.85;
+    pointer-events: none;
+  }
+
+  /* Barras de sinal no painel de marca (Login/Cadastro). */
+  .velt-brand-bar {
+    animation: velt-bar-pulse 2.4s ease-in-out infinite;
+  }
+
+  /* Equalizador de 4 barras no nome de quem fala. */
+  .velt-eq-bar {
+    transform-origin: bottom;
+    animation: velt-eq-bounce 0.85s ease-in-out infinite alternate;
+  }
+  .velt-eq-bar:nth-child(2) { animation-delay: 0.15s; }
+  .velt-eq-bar:nth-child(3) { animation-delay: 0.30s; }
+  .velt-eq-bar:nth-child(4) { animation-delay: 0.10s; }
+}
+
+@keyframes velt-bar-pulse {
+  0%, 100% { opacity: 0.32; }
+  50% { opacity: 0.92; }
+}
+
+@keyframes velt-eq-bounce {
+  from { transform: scaleY(0.38); }
+  to { transform: scaleY(1); }
 }
 
 @media (prefers-reduced-motion: reduce) {
