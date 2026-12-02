@@ -20,6 +20,7 @@ import {
   type MediaStatus,
   type RecoveryController,
 } from '@/services/mediaRecovery';
+import { DEFAULT_AUDIO_PROFILE, opusParamsFor, tuneOpusSdp, type AudioProfile } from '@/services/opusParams';
 import { boostVideoStartBitrate } from '@/services/sdpBitrate';
 import { createPeerConnection, enforceHighQualityStream } from '@/services/webrtcConfig';
 import {
@@ -62,6 +63,11 @@ export interface PeerMeshDeps {
   isSignalingConnected: () => boolean;
   /** Callbacks atuais; lidos a cada evento para que trocar uma função inline não recrie nada. */
   callbacks: () => PeerMeshCallbacks;
+  /**
+   * Perfil de áudio do envio (opusParams.ts), lido a cada negociação. Ausente = 'voice'.
+   * Trocar de perfil só vale na próxima renegociação com cada peer.
+   */
+  audioProfile?: () => AudioProfile;
 }
 
 export interface PeerMesh {
@@ -255,6 +261,10 @@ export function createPeerMesh(
   screenStream: MediaStream | null,
 ): PeerMesh {
   const { sendSignal, getUserId } = deps;
+  // SDP remoto antes do setRemoteDescription: bitrate inicial do vídeo e parâmetros
+  // do Opus do perfil atual. Os dois só mudam como ESTA ponta envia.
+  const tuneRemoteSdp = (sdp: string): string =>
+    tuneOpusSdp(boostVideoStartBitrate(sdp), opusParamsFor(deps.audioProfile?.() ?? DEFAULT_AUDIO_PROFILE));
   const peers = new Map<string, PeerEntry>();
   // Mídia local atual. Os contêineres nascem uma vez (o da tela, por compartilhamento).
   const out: Outbound = { main: localStream, mainMsid: new MediaStream(), screen: null, screenMsid: null };
@@ -511,7 +521,7 @@ export function createPeerMesh(
     existing?.recovery.onRemoteRestart();
 
     // Se somos o lado educado e há colisão, o setRemoteDescription desfaz nossa offer.
-    await pc.setRemoteDescription({ type: 'offer', sdp: boostVideoStartBitrate(sdp) });
+    await pc.setRemoteDescription({ type: 'offer', sdp: tuneRemoteSdp(sdp) });
     if (!isCurrent(entry)) return;
 
     // Depois do SRD as m-lines do remoto existem e addTrack as reaproveita.
@@ -549,7 +559,7 @@ export function createPeerMesh(
     applyRemoteScreen(entry, screen);
     entry.settingRemoteAnswer = true;
     try {
-      await entry.pc.setRemoteDescription({ type: 'answer', sdp: boostVideoStartBitrate(sdp) });
+      await entry.pc.setRemoteDescription({ type: 'answer', sdp: tuneRemoteSdp(sdp) });
     } finally {
       entry.settingRemoteAnswer = false;
     }
