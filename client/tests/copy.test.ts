@@ -32,8 +32,15 @@ function collectStrings(value: unknown, out: string[] = []): string[] {
   if (typeof value === 'string') {
     out.push(value);
   } else if (typeof value === 'function') {
+    // Tenta argumentos de exemplo de cada tipo (número, texto, lista de nomes).
     const fn = value as (...args: unknown[]) => unknown;
-    collectStrings(fn(...Array.from({ length: fn.length }, () => 2)), out);
+    for (const sample of [2, 'Ana', ['Ana', 'Bia']]) {
+      try {
+        collectStrings(fn(...Array.from({ length: fn.length }, () => sample)), out);
+      } catch {
+        // argumento de outro tipo: ignora esta tentativa
+      }
+    }
   } else if (Array.isArray(value)) {
     for (const v of value) collectStrings(v, out);
   } else if (value && typeof value === 'object') {
@@ -233,4 +240,53 @@ test('rótulos: status de conexão cobre SignalingStatus e cai em Desconectado',
   assert.equal(labels.connectionStatusLabel('reconnecting'), 'Reconectando…');
   assert.equal(labels.connectionStatusLabel('qualquer'), 'Desconectado');
   assert.equal(labels.connectionStatusLabel('toString'), 'Desconectado');
+});
+
+// --- T24: papel no servidor, avisos de chamada, exclusão de servidor --------
+
+test('papel no servidor substitui "Verificado"', () => {
+  assert.equal(labels.roleBadge('owner'), 'Dono');
+  assert.equal(labels.roleBadge('admin'), 'Admin');
+  assert.equal(labels.roleBadge('member'), 'Membro');
+  const all = collectStrings(labels).join('\n');
+  assert.doesNotMatch(all, /verificado/i);
+  for (const t of Object.values(labels.ROLE_BADGE_TOOLTIP)) {
+    assert.equal(sentenceCount(t), 1, t);
+    assert.doesNotMatch(t, /\.$/, t);
+  }
+});
+
+test('aviso fixo de chat não salvo', () => {
+  assert.match(labels.CALL_CHAT_NOTICE, /não são salvas/);
+  assert.equal(sentenceCount(labels.CALL_CHAT_NOTICE), 1);
+});
+
+test('avisos de entrada/saída na chamada', () => {
+  assert.equal(labels.userJoinedCall('Ana'), 'Ana entrou na chamada');
+  assert.equal(labels.userLeftCall('Ana'), 'Ana saiu da chamada');
+  assert.equal(labels.callStarted('Ana', 'Sala de voz'), 'Ana começou uma chamada em Sala de voz');
+  assert.equal(labels.joinNames([]), '');
+  assert.equal(labels.joinNames(['Ana']), 'Ana');
+  assert.equal(labels.joinNames(['Ana', 'Bia']), 'Ana e Bia');
+  assert.equal(labels.joinNames(['Ana', 'Bia', 'Caio']), 'Ana, Bia e Caio');
+  assert.equal(labels.youJoinedCall([]), 'Você entrou na chamada. Ninguém mais por aqui ainda.');
+  assert.equal(labels.youJoinedCall(['Ana', 'Bia']), 'Você entrou na chamada com Ana e Bia.');
+});
+
+test('excluir servidor: título, confirmação pelo nome e aviso irreversível', () => {
+  assert.equal(labels.deleteServerTitle('Galera'), 'Excluir "Galera"?');
+  assert.equal(labels.deleteServerConfirmPrompt('Galera'), 'Digite Galera para confirmar');
+  assert.equal(labels.serverDeleted('Galera'), '"Galera" foi excluído.');
+  assert.match(labels.DELETE_SERVER.warning, /Não dá para desfazer/);
+  assert.ok(sentenceCount(labels.DELETE_SERVER.warning) <= 2);
+  assert.equal(labels.DELETE_SERVER.confirm, 'Excluir servidor');
+  assert.equal(labels.DELETE_SERVER.cancel, 'Cancelar');
+});
+
+test('index reexporta todos os módulos sem colisão de nomes', async () => {
+  const src = (await import('node:fs')).readFileSync(new URL('../src/copy/index.ts', import.meta.url), 'utf8');
+  const files = ['emptyStates', 'errors', 'tooltips', 'onboarding', 'labels'];
+  for (const f of files) assert.ok(src.includes(`export * from './${f}';`), f);
+  const names = [emptyStates, errors, tooltips, onboarding, labels].flatMap((m) => Object.keys(m));
+  assert.equal(new Set(names).size, names.length, 'nomes exportados repetidos entre módulos');
 });

@@ -2,6 +2,8 @@
 // dizem o que contam e status de conexão.
 // Nunca usar "P2P", "Swarm", "mesh", "efêmera" etc. em texto de usuário.
 
+import type { ServerRole } from '../types/api';
+
 export const LABELS = {
   // --- Seções / nomes de recurso (T23) ---------------------------------------
   // ServerHubView.tsx:381 / :616
@@ -100,4 +102,89 @@ export function activeTemporaryRooms(n: number): string {
 /** ServerHubView.tsx:445 — "Arquivadas (2)". */
 export function archivedTemporaryRooms(n: number): string {
   return `Arquivadas (${n})`;
+}
+
+// --- Badge de papel no servidor (T24) ---------------------------------------
+// ServerHubView.tsx:270-273 — remove "Verificado" (não existe verificação no
+// backend; aparecia para qualquer servidor que não é seu). Mostrar o papel real
+// vindo de server.role (types/api.ts:23 ServerRole).
+
+export const ROLE_BADGE = {
+  owner: 'Dono',
+  admin: 'Admin',
+  member: 'Membro',
+} as const satisfies Record<ServerRole, string>;
+
+/** Tooltip do badge de papel. */
+export const ROLE_BADGE_TOOLTIP = {
+  owner: 'Você criou este servidor e pode mudar tudo nele',
+  admin: 'Você ajuda a cuidar deste servidor',
+  member: 'Você participa deste servidor',
+} as const satisfies Record<ServerRole, string>;
+
+export function roleBadge(role: ServerRole): string {
+  return ROLE_BADGE[role];
+}
+
+// --- Chat da chamada não é salvo (T24, enquanto T7 não sai) -----------------
+// Aviso FIXO no topo do painel de chat da chamada (RoomView.tsx:1110-1125),
+// substituindo o texto escondido em ChatMessageList.tsx:125.
+export const CALL_CHAT_NOTICE = 'As mensagens desta chamada não são salvas e somem quando você sai.';
+
+// --- Avisos de entrada/saída na chamada (T24; usados pelo T5) ---------------
+// Toast/CallStatusBar — substitui as linhas "X entrou na sala." no chat
+// (services/chat.ts:368, :376).
+
+/** "Ana entrou na chamada". */
+export function userJoinedCall(name: string): string {
+  return `${name} entrou na chamada`;
+}
+
+/** "Ana saiu da chamada". */
+export function userLeftCall(name: string): string {
+  return `${name} saiu da chamada`;
+}
+
+/** Para quem está fora da chamada (depende do T10): "Ana começou uma chamada em Sala de voz". */
+export function callStarted(name: string, roomName: string): string {
+  return `${name} começou uma chamada em ${roomName}`;
+}
+
+/** services/chat.ts:309-310 — resumo ao entrar (só no início, uma vez). */
+export function youJoinedCall(othersHere: readonly string[]): string {
+  if (othersHere.length === 0) return 'Você entrou na chamada. Ninguém mais por aqui ainda.';
+  return `Você entrou na chamada com ${joinNames(othersHere)}.`;
+}
+
+/** ["Ana"] → "Ana"; ["Ana","Bia"] → "Ana e Bia"; ["Ana","Bia","Caio"] → "Ana, Bia e Caio". */
+export function joinNames(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? '';
+  return `${names.slice(0, -1).join(', ')} e ${names[names.length - 1]}`;
+}
+
+// --- Excluir servidor (T24; diálogo do T6) ----------------------------------
+
+export const DELETE_SERVER = {
+  // Item do menu "Configurações do servidor" (só para role === 'owner')
+  menuItem: 'Excluir servidor',
+  warning: 'Isso apaga o servidor para todo mundo, com todas as salas, canais e mensagens. Não dá para desfazer.',
+  inputPlaceholder: 'Nome do servidor',
+  confirm: 'Excluir servidor',
+  cancel: 'Cancelar',
+  deleting: 'Excluindo…',
+} as const;
+
+/** Título do diálogo: 'Excluir "Meu servidor"?'. */
+export function deleteServerTitle(serverName: string): string {
+  return `Excluir "${serverName}"?`;
+}
+
+/** Instrução acima do campo: 'Digite Meu servidor para confirmar'. */
+export function deleteServerConfirmPrompt(serverName: string): string {
+  return `Digite ${serverName} para confirmar`;
+}
+
+/** Toast depois de excluir. */
+export function serverDeleted(serverName: string): string {
+  return `"${serverName}" foi excluído.`;
 }
