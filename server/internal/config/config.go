@@ -91,6 +91,12 @@ type Config struct {
 	ExportBurst       int
 	RestRate          float64 // REST endpoints per IP + User-Agent
 	RestBurst         int
+
+	// LiveKit SFU token generation. Optional: when any of these is empty,
+	// the server still starts and POST /api/channels/{id}/livekit-token returns 503.
+	LiveKitURL       string
+	LiveKitAPIKey    string
+	LiveKitAPISecret string
 }
 
 // Defaults sized for a mesh of at most 6 people per room. One join produces
@@ -185,6 +191,9 @@ func Load(getenv func(string) string) (Config, error) {
 		ExportBurst:            p.integer("EXPORT_BURST", defaultExportBurst),
 		RestRate:               p.number("REST_RATE", defaultRestRate),
 		RestBurst:              p.integer("REST_BURST", defaultRestBurst),
+		LiveKitURL:             strings.TrimRight(strings.TrimSpace(getenv("LIVEKIT_URL")), "/"),
+		LiveKitAPIKey:          strings.TrimSpace(getenv("LIVEKIT_API_KEY")),
+		LiveKitAPISecret:       strings.TrimSpace(getenv("LIVEKIT_API_SECRET")),
 	}
 
 	for _, origin := range cfg.AllowedOrigins {

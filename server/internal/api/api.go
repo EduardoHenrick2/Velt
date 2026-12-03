@@ -19,6 +19,7 @@ import (
 	"velt/server/internal/chat"
 	"velt/server/internal/handler"
 	"velt/server/internal/limit"
+	"velt/server/internal/livekit"
 	"velt/server/internal/presence"
 	"velt/server/internal/session"
 )
@@ -62,6 +63,9 @@ type API struct {
 	// Login sessions (refresh tokens) and the sockets to close on revocation.
 	sessions       sessionManager
 	sessionClosers []SessionCloser
+
+	livekit     *livekit.Generator
+	voiceAccess voiceChannelAccess
 }
 
 // VoiceRooms ends the calls of a deleted server. *hub.Hub implements it.
@@ -114,6 +118,8 @@ type Options struct {
 	// SessionClosers close the sockets of a revoked session (signaling,
 	// presence and chat hubs).
 	SessionClosers []SessionCloser
+	// LiveKit issues SFU room tokens when configured. nil = 503 on token endpoint.
+	LiveKit *livekit.Generator
 }
 
 // New returns the handler for everything under /api/.
@@ -144,6 +150,8 @@ func New(o Options) http.Handler {
 		restRate:         o.RestRate,
 
 		sessionClosers: o.SessionClosers,
+		livekit:        o.LiveKit,
+		voiceAccess:    gormVoiceChannelStore{db: o.DB},
 	}
 	if o.Sessions != nil {
 		a.sessions = o.Sessions
@@ -182,6 +190,7 @@ func New(o Options) http.Handler {
 	mux.Handle("POST /api/channels/{id}/messages", protected(http.HandlerFunc(a.postMessage)))
 	mux.Handle("GET /api/channels/{id}/messages", protected(http.HandlerFunc(a.listMessages)))
 	mux.Handle("GET /api/channels/{id}/messages/export", protected(http.HandlerFunc(a.exportMessages)))
+	mux.Handle("POST /api/channels/{id}/livekit-token", protected(http.HandlerFunc(a.livekitToken)))
 	return a.cors(a.rateLimitByIPAndUA(mux))
 }
 

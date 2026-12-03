@@ -24,6 +24,7 @@ import (
 	"velt/server/internal/handler"
 	"velt/server/internal/hub"
 	"velt/server/internal/limit"
+	"velt/server/internal/livekit"
 	"velt/server/internal/models"
 	"velt/server/internal/presence"
 	"velt/server/internal/turn"
@@ -131,6 +132,7 @@ func main() {
 			InviteAcceptRate: limit.NewIPRate(cfg.InviteAcceptRate, cfg.InviteAcceptBurst),
 			ExportRate:       limit.NewIPRate(cfg.ExportRate, cfg.ExportBurst),
 			RestRate:         limit.NewIPRate(cfg.RestRate, cfg.RestBurst),
+			LiveKit:          livekit.NewGenerator(cfg.LiveKitURL, cfg.LiveKitAPIKey, cfg.LiveKitAPISecret, livekit.DefaultTTL),
 			// Revoking a login session closes its sockets on all three.
 			SessionClosers: []api.SessionCloser{h, presenceHub, chatHub},
 		}))
