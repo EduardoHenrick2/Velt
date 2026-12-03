@@ -54,6 +54,7 @@ type API struct {
 	serverEditRate   *limit.IPRate
 	inviteAcceptRate *limit.IPRate
 	exportRate       *limit.IPRate
+	restRate         *limit.IPRate
 
 	// exports reads channels for the chat export; nil = the chat store.
 	exports exportStore
@@ -106,6 +107,8 @@ type Options struct {
 	InviteAcceptRate *limit.IPRate
 	// ExportRate limits chat exports per account. nil = unlimited.
 	ExportRate *limit.IPRate
+	// RestRate limits REST endpoints per IP + User-Agent. nil = unlimited.
+	RestRate *limit.IPRate
 	// Sessions keeps the refresh tokens. nil = PostgreSQL (DB).
 	Sessions *session.Manager
 	// SessionClosers close the sockets of a revoked session (signaling,
@@ -138,6 +141,7 @@ func New(o Options) http.Handler {
 		serverEditRate:   o.ServerEditRate,
 		inviteAcceptRate: o.InviteAcceptRate,
 		exportRate:       o.ExportRate,
+		restRate:         o.RestRate,
 
 		sessionClosers: o.SessionClosers,
 	}
@@ -178,7 +182,7 @@ func New(o Options) http.Handler {
 	mux.Handle("POST /api/channels/{id}/messages", protected(http.HandlerFunc(a.postMessage)))
 	mux.Handle("GET /api/channels/{id}/messages", protected(http.HandlerFunc(a.listMessages)))
 	mux.Handle("GET /api/channels/{id}/messages/export", protected(http.HandlerFunc(a.exportMessages)))
-	return a.cors(mux)
+	return a.cors(a.rateLimitByIPAndUA(mux))
 }
 
 // cors enforces ALLOWED_ORIGINS and answers preflights. Requests without an
@@ -217,6 +221,17 @@ func (a *API) limited(next http.HandlerFunc) http.HandlerFunc {
 		}
 		next(w, r)
 	}
+}
+
+// rateLimitByIPAndUA applies the REST rate limit keyed by IP + User-Agent.
+func (a *API) rateLimitByIPAndUA(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := limit.ClientIPUserAgentKey(r, a.trustProxy)
+		if !allowOr429(w, a.restRate, key, tooManyAttemptsMessage) {
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // allowOr429 takes a token from key's bucket. Without one it answers 429 with

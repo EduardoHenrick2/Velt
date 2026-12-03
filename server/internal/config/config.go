@@ -89,6 +89,8 @@ type Config struct {
 	AvatarBurst       int
 	ExportRate        float64 // chat exports
 	ExportBurst       int
+	RestRate          float64 // REST endpoints per IP + User-Agent
+	RestBurst         int
 }
 
 // Defaults sized for a mesh of at most 6 people per room. One join produces
@@ -105,8 +107,8 @@ const (
 	defaultJoinRate            = 2
 	defaultJoinBurst           = 30
 	defaultTURNTTL             = 12 * time.Hour
-	// Access token lifetime; sessions renew it with the refresh token.
-	defaultJWTTTL              = 15 * time.Minute
+	// Access token lifetime (1h); sessions renew it at 45m with the refresh token.
+	defaultJWTTTL              = time.Hour
 	defaultAuthRate            = 0.5 // one login/register every 2 s per IP, after the burst
 	defaultAuthBurst           = 10
 	defaultAppURL              = "http://localhost:5173"
@@ -126,6 +128,8 @@ const (
 	defaultAvatarBurst         = 5
 	defaultExportRate          = 5.0 / 3600 // 5 chat exports per hour per account
 	defaultExportBurst         = 5
+	defaultRestRate            = 20 // REST requests per second per IP + User-Agent
+	defaultRestBurst           = 60
 	minJWTSecretLength         = 32
 	defaultSTUN                = "stun:stun.l.google.com:19302"
 )
@@ -179,6 +183,8 @@ func Load(getenv func(string) string) (Config, error) {
 		AvatarBurst:            p.integer("AVATAR_BURST", defaultAvatarBurst),
 		ExportRate:             p.number("EXPORT_RATE", defaultExportRate),
 		ExportBurst:            p.integer("EXPORT_BURST", defaultExportBurst),
+		RestRate:               p.number("REST_RATE", defaultRestRate),
+		RestBurst:              p.integer("REST_BURST", defaultRestBurst),
 	}
 
 	for _, origin := range cfg.AllowedOrigins {

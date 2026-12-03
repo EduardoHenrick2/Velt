@@ -130,6 +130,7 @@ func main() {
 			ServerEditRate:   limit.NewIPRate(cfg.ServerEditRate, cfg.ServerEditBurst),
 			InviteAcceptRate: limit.NewIPRate(cfg.InviteAcceptRate, cfg.InviteAcceptBurst),
 			ExportRate:       limit.NewIPRate(cfg.ExportRate, cfg.ExportBurst),
+			RestRate:         limit.NewIPRate(cfg.RestRate, cfg.RestBurst),
 			// Revoking a login session closes its sockets on all three.
 			SessionClosers: []api.SessionCloser{h, presenceHub, chatHub},
 		}))
