@@ -409,3 +409,25 @@ test('T25: qualidade da conexão', () => {
   assert.equal(labels.QUALITY_COPY.measuring, 'Medindo…');
   assert.equal(labels.jitterLabel(12.4), 'variação 12 ms');
 });
+
+// --- T29/T36/T37: chamada grande, destaque, compartilhar tela e edição ------
+
+test('T29/T36/T37: sem jargão e textos formatados', () => {
+  assertNoJargon('labels (T29/T36/T37)', {
+    a: labels.LARGE_CALL_NOTICE, b: labels.spotlightAria, c: labels.SCREEN_SHARE_COPY, d: labels.COLLAB_LOCK_COPY,
+  });
+  assert.ok(sentenceCount(labels.LARGE_CALL_NOTICE) <= 2);
+  assert.match(labels.LARGE_CALL_NOTICE, /4 pessoas/);
+  assert.equal(labels.spotlightAria('Ana'), 'Em destaque: Ana');
+  const s = labels.SCREEN_SHARE_COPY;
+  assert.equal(s.youAreSharing, 'Você está compartilhando a tela');
+  assert.equal(s.stop, 'Parar');
+  assert.equal(s.someoneSharing('Ana'), 'Ana está compartilhando a tela');
+  assert.equal(sentenceCount(s.systemAudioUnsupported), 1);
+  assert.ok(sentenceCount(s.pickerCancelled) <= 2);
+  const c = labels.COLLAB_LOCK_COPY;
+  assert.equal(c.editingBy('Ana'), 'Ana está editando');
+  assert.equal(c.startEditing, 'Editar');
+  assert.equal(c.releaseEditing, 'Liberar');
+  assert.ok(c.lockReleased.length > 0);
+});

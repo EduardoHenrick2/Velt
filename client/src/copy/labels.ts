@@ -347,3 +347,37 @@ export const QUALITY_COPY = {
 export function jitterLabel(ms: number): string {
   return `variação ${Math.round(ms)} ms`;
 }
+
+// --- Chamada grande e destaque (T29) ----------------------------------------
+
+/** Aviso quando a chamada passa de 4 pessoas. */
+export const LARGE_CALL_NOTICE = 'A chamada fica mais estável com até 4 pessoas. Com mais gente, o vídeo pode travar.';
+
+/** aria-label do participante fixado em destaque: "Em destaque: Ana". */
+export function spotlightAria(name: string): string {
+  return `Em destaque: ${name}`;
+}
+
+// --- Compartilhar tela (T36) ------------------------------------------------
+
+export const SCREEN_SHARE_COPY = {
+  youAreSharing: 'Você está compartilhando a tela',
+  stop: 'Parar',
+  // Navegador sem suporte a capturar o som do sistema
+  systemAudioUnsupported: 'Seu navegador não compartilha o som do computador, só a imagem.',
+  // Usuário fechou o seletor de tela sem escolher nada
+  pickerCancelled: 'Nada foi compartilhado. Escolha uma tela, janela ou aba quando quiser.',
+  // "Ana está compartilhando a tela"
+  someoneSharing: (name: string): string => `${name} está compartilhando a tela`,
+} as const;
+
+// --- Edição no quadro/código (trava de edição, T37) -------------------------
+
+export const COLLAB_LOCK_COPY = {
+  startEditing: 'Editar',
+  releaseEditing: 'Liberar',
+  // Toast/linha quando a pessoa que editava liberou
+  lockReleased: 'Liberado! Agora qualquer pessoa pode editar.',
+  // "Ana está editando"
+  editingBy: (name: string): string => `${name} está editando`,
+} as const;
