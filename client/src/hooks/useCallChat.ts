@@ -9,11 +9,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import {
   callChatMode,
+  callChatProblem,
   countUnread,
   latestMessageAt,
   mergeCallEntries,
   type CallChatMode,
+  type CallChatProblem,
 } from '@/services/callChatAdapter';
+import { ERRORS } from '@/copy';
 import { prepareOutgoing, type SendResult } from '@/services/chat';
 import { useAuth } from './useAuth';
 import { useRoomChat, type RoomChatApi } from './useRoomChat';
@@ -23,7 +26,15 @@ import { useVeltChatSocket } from './useVeltChatSocket';
 
 export interface CallChatApi extends RoomChatApi {
   mode: CallChatMode;
+  /** Erro do chat salvo para mostrar no painel (null = nada). */
+  problem: CallChatProblem | null;
+  /** Fecha o aviso pontual. */
+  dismissProblem: () => void;
+  /** Tenta de novo a carga do histórico. */
+  reload: () => void;
 }
+
+const noop = (): void => undefined;
 
 const SELF_LABEL = 'Você';
 
@@ -38,7 +49,11 @@ export function useCallChat(signaling: SignalingApi, room: string, token: string
 
   // Sem conta, o socket fica fechado e o canal não é buscado (o hook não faz nada sem token).
   const { socket, status: socketStatus } = useVeltChatSocket(persisted ? token : null);
-  const notify = useCallback((text: string) => console.warn('[Velt] chat da chamada:', text), []);
+  // Erros do chat salvo (envio, tempo real) vão para o painel, não só para o console.
+  const [notice, setNotice] = useState<string | null>(null);
+  const notify = useCallback((text: string) => setNotice(text), []);
+  const dismissProblem = useCallback(() => setNotice(null), []);
+  useEffect(() => setNotice(null), [room]);
   const channel = useVeltChannelMessages(room, persisted ? socket : null, notify);
 
   // Não lidas do histórico salvo: tudo até a primeira carga conta como visto.
@@ -87,7 +102,14 @@ export function useCallChat(signaling: SignalingApi, room: string, token: string
     [persisted, local.entries, channel.messages, channel.pending, selfId],
   );
 
-  if (!persisted) return { ...local, mode };
+  if (!persisted) return { ...local, mode, problem: null, dismissProblem: noop, reload: noop };
+
+  const problem = callChatProblem({
+    mode,
+    status: channel.status,
+    error: `${ERRORS.callChatLoadFailed.title}. ${ERRORS.callChatLoadFailed.body}`,
+    notice,
+  });
 
   const savedUnread = lastSeenAt === null ? 0 : countUnread(channel.messages, selfId, lastSeenAt);
   return {
@@ -103,5 +125,8 @@ export function useCallChat(signaling: SignalingApi, room: string, token: string
     },
     discard: channelDiscard,
     setViewing,
+    problem,
+    dismissProblem,
+    reload: channel.reload,
   };
 }

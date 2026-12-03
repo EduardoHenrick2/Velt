@@ -176,6 +176,7 @@ const INITIAL_MEDIA: RemotePeer['media'] = { status: 'connecting', attempt: 0, m
 
 export const WRONG_PASSWORD_MESSAGE = ERRORS.joinWrongPassword;
 
+
 function rejectionMessage(code: number | null): string {
   switch (code) {
     case CloseCode.RoomFull:
@@ -1131,6 +1132,35 @@ export function RoomView({
               <Info className="mt-px h-3.5 w-3.5 shrink-0 text-[#06d6f0]" aria-hidden="true" />
               <span>{chat.mode === 'persisted' ? CALL_CHAT_SAVED_NOTICE : CALL_CHAT_NOTICE}</span>
             </p>
+            {/* Erros do chat salvo (carga, envio, tempo real): visíveis no painel (T25). */}
+            {chat.problem && (
+              <div
+                role="alert"
+                className="flex shrink-0 items-start gap-2 border-b border-velt-error/30 bg-velt-error/10 px-3 py-2 text-[11px] leading-snug text-velt-error"
+              >
+                <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 flex-1">{chat.problem.text}</span>
+                {chat.problem.action === 'reload' ? (
+                  <button
+                    type="button"
+                    onClick={chat.reload}
+                    className="shrink-0 rounded-md px-1.5 py-0.5 font-semibold underline-offset-2 hover:underline"
+                  >
+                    {ERRORS.callChatLoadFailed.action}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={chat.dismissProblem}
+                    aria-label={TOOLTIPS.dismissNotice}
+                    title={TOOLTIPS.dismissNotice}
+                    className="shrink-0 rounded-md p-0.5 hover:bg-velt-error/15"
+                  >
+                    <X className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
             <ChatMessageList
               entries={chat.entries}
               unread={chat.unread}

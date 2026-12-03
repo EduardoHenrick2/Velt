@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 
 import {
   callChatMode,
+  callChatProblem,
   countUnread,
   latestMessageAt,
   mergeCallEntries,
@@ -100,4 +101,17 @@ test('não lidas: só de outras pessoas depois do último visto', () => {
   assert.equal(countUnread(messages, 'u-eu', 0), 2);
   assert.equal(countUnread(messages, 'u-eu', latestMessageAt(messages)), 0);
   assert.equal(latestMessageAt([]), 0);
+});
+
+test('erros do chat salvo aparecem no painel: carga falhou (com recarregar) antes do aviso pontual', () => {
+  assert.equal(callChatProblem({ mode: 'ephemeral', status: 'error', error: 'x', notice: 'y' }), null);
+  assert.equal(callChatProblem({ mode: 'persisted', status: 'ready', error: null, notice: null }), null);
+  assert.deepEqual(callChatProblem({ mode: 'persisted', status: 'error', error: 'Falhou a carga', notice: 'Envio falhou' }), {
+    text: 'Falhou a carga',
+    action: 'reload',
+  });
+  assert.deepEqual(callChatProblem({ mode: 'persisted', status: 'ready', error: null, notice: 'Envio falhou' }), {
+    text: 'Envio falhou',
+    action: 'dismiss',
+  });
 });

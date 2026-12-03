@@ -109,3 +109,26 @@ export function latestMessageAt(messages: readonly ChannelMessage[]): number {
   for (const message of messages) latest = Math.max(latest, parseAt(message.createdAt));
   return latest;
 }
+
+export interface CallChatProblem {
+  text: string;
+  /** 'reload' = a carga do histórico falhou (botão "Tentar de novo"); 'dismiss' = aviso pontual. */
+  action: 'reload' | 'dismiss';
+}
+
+/**
+ * O que mostrar no topo do painel quando o chat salvo tem problema. A falha da
+ * carga inicial tem prioridade (sem ela o painel fica vazio); depois, o último
+ * aviso (envio que falhou, tempo real indisponível). Modo efêmero: nada.
+ */
+export function callChatProblem(input: {
+  mode: CallChatMode;
+  status: 'loading' | 'ready' | 'error';
+  error: string | null;
+  notice: string | null;
+}): CallChatProblem | null {
+  if (input.mode !== 'persisted') return null;
+  if (input.status === 'error') return { text: input.error ?? '', action: 'reload' };
+  if (input.notice) return { text: input.notice, action: 'dismiss' };
+  return null;
+}
