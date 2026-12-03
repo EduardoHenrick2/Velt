@@ -46,6 +46,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import { activeTemporaryRooms, LABELS } from '../../copy/labels';
 import { initialsFor } from '../../lib/avatar';
 import { cn } from '../../lib/utils';
 import {
@@ -727,17 +728,16 @@ export function HomeOverview({
                     </div>
                   )}
 
-                  {/* Salas de Contexto Dinâmico ativas no servidor selecionado */}
+                  {/* Salas temporárias ativas no servidor selecionado (seção some com 0 ativas, T13) */}
                   {scopedActiveContextRooms.length > 0 && (
                     <div className="space-y-2 pt-1">
                       <div className="flex items-center justify-between">
                         <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-velt-text-secondary">
                           <Sparkles className="h-3.5 w-3.5 text-velt-accent" aria-hidden="true" />
-                          <span>Salas de Contexto Dinâmico</span>
+                          <span>{LABELS.temporaryRooms}</span>
                         </h3>
                         <span className="font-mono text-[11px] text-velt-accent">
-                          {scopedActiveContextRooms.length}{' '}
-                          {scopedActiveContextRooms.length === 1 ? 'ativa' : 'ativas'}
+                          {activeTemporaryRooms(scopedActiveContextRooms.length)}
                         </span>
                       </div>
                       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
