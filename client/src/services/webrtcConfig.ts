@@ -55,10 +55,21 @@ export const QUALITY = {
 // redes, mas não atrás de NAT simétrico/CGNAT.
 // ---------------------------------------------------------------------------
 
-const DEFAULT_ICE_SERVERS: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
-const ICE_FETCH_TIMEOUT_MS = 5_000;
+/** STUN público usado enquanto o servidor não responde (ou se nunca responder). */
+export const DEFAULT_ICE_SERVERS: readonly RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
+/** Tempo máximo de cada tentativa de GET /ice-servers. */
+export const ICE_FETCH_TIMEOUT_MS = 10_000;
+/** Tentativas por busca (a primeira + 2 novas tentativas). */
+export const ICE_FETCH_ATTEMPTS = 3;
+/** Espera antes da 2ª tentativa; dobra a cada nova (2 s, 4 s), com até 25% de variação. */
+export const ICE_RETRY_BASE_MS = 2_000;
+/**
+ * Depois de esgotar as tentativas, loadIceServers devolve este valor para o
+ * chamador agendar uma nova busca (em vez de 0, que significava "nunca mais").
+ */
+export const ICE_RETRY_AFTER_FAILURE_S = 60;
 
-let currentIceServers: RTCIceServer[] = DEFAULT_ICE_SERVERS;
+let currentIceServers: RTCIceServer[] = [...DEFAULT_ICE_SERVERS];
 
 function isStringList(value: unknown): value is string[] {
   return Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === 'string');
@@ -80,48 +91,174 @@ function toIceServer(value: unknown): RTCIceServer | null {
   return server;
 }
 
+/** Resposta mínima que fetchIceServers usa (facilita os testes). */
+export interface IceFetchResponse {
+  ok: boolean;
+  status: number;
+  json(): Promise<unknown>;
+}
+
+export type IceFetch = (url: string, init: { signal: AbortSignal; cache: RequestCache }) => Promise<IceFetchResponse>;
+
+export interface IceFetchOptions {
+  /** Padrão: ICE_FETCH_ATTEMPTS. */
+  attempts?: number;
+  /** Padrão: ICE_FETCH_TIMEOUT_MS. */
+  timeoutMs?: number;
+  /** Padrão: ICE_RETRY_BASE_MS. */
+  retryBaseMs?: number;
+  /** Padrão: fetch global. */
+  fetchImpl?: IceFetch;
+  /** Padrão: Math.random (variação do backoff). */
+  random?: () => number;
+  /** Padrão: signalingHttpUrl('/ice-servers'). */
+  url?: string;
+}
+
+export interface IceFetchResult {
+  servers: RTCIceServer[];
+  /** Validade da credencial TURN em segundos (0 = sem TURN). */
+  ttl: number;
+}
+
+/** Falha que não melhora tentando de novo (resposta malformada, 4xx de configuração). */
+class PermanentIceError extends Error {}
+
+/** Espera `ms`, ou menos se `signal` abortar. */
+function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const done = (): void => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener('abort', done, { once: true });
+  });
+}
+
+/** Espera antes da tentativa `attempt` (2 = primeira nova tentativa): base·2^(n-2), +0–25%. */
+export function iceRetryDelay(attempt: number, baseMs = ICE_RETRY_BASE_MS, random: () => number = Math.random): number {
+  const exp = baseMs * 2 ** Math.max(0, attempt - 2);
+  return Math.round(exp * (1 + 0.25 * random()));
+}
+
+/** Valida o corpo de /ice-servers. Lança PermanentIceError se vier malformado. */
+function parseIceResponse(body: unknown): IceFetchResult {
+  if (typeof body !== 'object' || body === null) throw new PermanentIceError('resposta inválida');
+  const record = body as Record<string, unknown>;
+  const list = record['iceServers'];
+  const ttl = record['ttl'];
+  if (!Array.isArray(list)) throw new PermanentIceError('resposta sem iceServers');
+  const servers = list.map(toIceServer).filter((s): s is RTCIceServer => s !== null);
+  if (servers.length === 0) throw new PermanentIceError('nenhum ICE server válido');
+  return { servers, ttl: typeof ttl === 'number' && Number.isFinite(ttl) && ttl > 0 ? ttl : 0 };
+}
+
 /**
- * Busca os ICE servers no servidor e passa a usá-los nas próximas conexões.
- *
- * @returns validade da credencial TURN em segundos (0 = sem TURN ou falha),
- *          para o chamador agendar a renovação.
+ * Descreve uma falha para o log sem dados sensíveis: só a categoria (timeout,
+ * HTTP NNN, rede, resposta inválida). Nunca o corpo, que traz a credencial TURN.
  */
-export async function loadIceServers(outer?: AbortSignal): Promise<number> {
-  if (outer?.aborted) return 0;
-  const controller = new AbortController();
-  const abort = (): void => controller.abort();
-  outer?.addEventListener('abort', abort);
-  const timer = setTimeout(abort, ICE_FETCH_TIMEOUT_MS);
+function describeIceFailure(error: unknown, timedOut: boolean): string {
+  if (timedOut) return 'timeout';
+  if (error instanceof PermanentIceError) return error.message;
+  if (error instanceof Error && /^HTTP \d{3}$/.test(error.message)) return error.message;
+  return 'falha de rede';
+}
 
-  try {
-    const response = await fetch(signalingHttpUrl('/ice-servers'), {
-      signal: controller.signal,
-      cache: 'no-store',
-    });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const body: unknown = await response.json();
-    if (typeof body !== 'object' || body === null) throw new Error('resposta inválida');
-    const record = body as Record<string, unknown>;
-    const list = record['iceServers'];
-    const ttl = record['ttl'];
-    if (!Array.isArray(list)) throw new Error('resposta sem iceServers');
+/** 5xx, 408 e 429 podem passar; outros 4xx são configuração (ex.: 403 de Origin). */
+function isRetryableStatus(status: number): boolean {
+  return status >= 500 || status === 408 || status === 429;
+}
 
-    const servers = list.map(toIceServer).filter((s): s is RTCIceServer => s !== null);
-    if (servers.length === 0) throw new Error('nenhum ICE server válido');
+/**
+ * GET /ice-servers com até `attempts` tentativas, cada uma limitada a
+ * `timeoutMs`, com backoff exponencial entre elas (iceRetryDelay). Não tenta de
+ * novo quando a falha é permanente (resposta malformada, 4xx de configuração).
+ *
+ * Os avisos no console trazem só a tentativa e a categoria da falha.
+ *
+ * @returns os servidores e o ttl, ou null se todas as tentativas falharem ou
+ *          `outer` for abortado.
+ */
+export async function fetchIceServers(outer?: AbortSignal, options: IceFetchOptions = {}): Promise<IceFetchResult | null> {
+  const attempts = Math.max(1, options.attempts ?? ICE_FETCH_ATTEMPTS);
+  const timeoutMs = options.timeoutMs ?? ICE_FETCH_TIMEOUT_MS;
+  const retryBaseMs = options.retryBaseMs ?? ICE_RETRY_BASE_MS;
+  const fetchImpl: IceFetch = options.fetchImpl ?? ((url, init) => fetch(url, init));
+  const random = options.random ?? Math.random;
+  const url = options.url ?? signalingHttpUrl('/ice-servers');
 
-    currentIceServers = servers;
-    const hasTurn = servers.some((s) => s.credential !== undefined);
-    debugLog(`[Velt] ICE: ${servers.length} servidor(es) do servidor de sinalização${hasTurn ? ', com TURN' : ', sem TURN'}`);
-    return typeof ttl === 'number' && Number.isFinite(ttl) && ttl > 0 ? ttl : 0;
-  } catch (error: unknown) {
-    if (outer?.aborted) return 0;
-    // Mantém o que já estava valendo (STUN padrão ou uma busca anterior).
-    console.warn('[Velt] ICE: não foi possível buscar /ice-servers; seguindo sem TURN novo', error);
-    return 0;
-  } finally {
-    clearTimeout(timer);
-    outer?.removeEventListener('abort', abort);
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    if (outer?.aborted) return null;
+    if (attempt > 1) {
+      await abortableSleep(iceRetryDelay(attempt, retryBaseMs, random), outer);
+      if (outer?.aborted) return null;
+    }
+
+    const controller = new AbortController();
+    let timedOut = false;
+    const abort = (): void => controller.abort();
+    outer?.addEventListener('abort', abort);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+
+    try {
+      const response = await fetchImpl(url, { signal: controller.signal, cache: 'no-store' });
+      if (!response.ok) {
+        const failure = new Error(`HTTP ${response.status}`);
+        throw isRetryableStatus(response.status) ? failure : new PermanentIceError(failure.message);
+      }
+      return parseIceResponse(await response.json());
+    } catch (error: unknown) {
+      if (outer?.aborted) return null;
+      const permanent = error instanceof PermanentIceError;
+      const last = permanent || attempt === attempts;
+      console.warn(
+        `[Velt] ICE: /ice-servers falhou (tentativa ${attempt}/${attempts}: ${describeIceFailure(error, timedOut)})` +
+          (last ? '' : '; tentando de novo'),
+      );
+      if (permanent) return null;
+    } finally {
+      clearTimeout(timer);
+      outer?.removeEventListener('abort', abort);
+    }
   }
+  return null;
+}
+
+/**
+ * Busca os ICE servers no servidor (com novas tentativas, ver fetchIceServers)
+ * e passa a usá-los nas próximas conexões. Se todas falharem, mantém o que já
+ * valia (STUN público ou uma busca anterior) e pede nova busca mais tarde.
+ *
+ * @returns em quantos segundos o chamador deve buscar de novo: a validade da
+ *          credencial TURN, ICE_RETRY_AFTER_FAILURE_S depois de uma falha, ou
+ *          0 quando não precisa (servidor sem TURN, ou busca cancelada).
+ */
+export async function loadIceServers(outer?: AbortSignal, options?: IceFetchOptions): Promise<number> {
+  const result = await fetchIceServers(outer, options);
+  if (outer?.aborted) return 0;
+  if (!result) {
+    // Mantém o que já valia: STUN público, ou o resultado de uma busca anterior.
+    console.warn(`[Velt] ICE: mantendo os ICE servers atuais (STUN público se nenhuma busca deu certo); nova busca em ${ICE_RETRY_AFTER_FAILURE_S} s`);
+    return ICE_RETRY_AFTER_FAILURE_S;
+  }
+  currentIceServers = result.servers;
+  const hasTurn = result.servers.some((s) => s.credential !== undefined);
+  debugLog(`[Velt] ICE: ${result.servers.length} servidor(es) do servidor de sinalização${hasTurn ? ', com TURN' : ', sem TURN'}`);
+  return result.ttl;
+}
+
+/** ICE servers que a próxima RTCPeerConnection vai usar (cópia). */
+export function getIceServers(): RTCIceServer[] {
+  return currentIceServers.map((s) => ({ ...s }));
 }
 
 function rtcConfig(): RTCConfiguration {

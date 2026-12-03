@@ -243,7 +243,7 @@ Resposta 200:
 - `iceServers` segue o formato `RTCIceServer` do navegador e pode ser passado direto para `RTCPeerConnection`.
 - A credencial segue o esquema "TURN REST API" do coturn (`use-auth-secret`): `username = "<expiração unix>:<rótulo aleatório>"`, `credential = base64(HMAC-SHA1(TURN_SECRET, username))`.
 - `ttl`: validade da credencial em segundos (0 quando não há TURN configurado). O cliente deve buscar de novo antes de expirar.
-- Se o endpoint falhar, o cliente usa só STUN público (sem relay).
+- Se o endpoint falhar, o cliente tenta 3 vezes (até 10 s cada, espera de ~2 s e ~4 s entre elas; falhas de rede, timeout, 5xx, 408 e 429). Outros 4xx e resposta malformada não são repetidos. Esgotadas as tentativas, segue com o que já valia (STUN público, ou a credencial de uma busca anterior) e busca de novo em ~60 s, em vez de ficar sem TURN pela chamada inteira. O log do cliente registra só a tentativa e a categoria da falha, nunca o corpo (que traz a credencial).
 
 ## HTTP: API REST (contas e servidores)
 
