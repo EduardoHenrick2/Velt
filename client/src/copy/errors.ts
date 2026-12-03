@@ -83,6 +83,25 @@ export const ERRORS = {
   deleteServerForbidden: 'Só o dono do servidor pode excluí-lo.',
   // HTTP 404 — servidor sumiu (excluído por outra pessoa).
   serverNotFound: 'Esse servidor não existe mais. Talvez ele tenha sido excluído.',
+  renameServerFailed: {
+    title: 'Não foi possível renomear o servidor',
+    body: 'O nome continua o mesmo. Tente de novo em instantes.',
+    action: 'Tentar de novo',
+  },
+
+  // --- Chat da chamada salvo (T7) -------------------------------------------
+  // Mensagem que não saiu: mostrar junto da mensagem, com ação de reenviar.
+  callChatSendFailed: {
+    title: 'Mensagem não enviada',
+    body: 'Verifique sua internet e tente de novo.',
+    action: 'Reenviar',
+  },
+  // Histórico não carregou ao abrir o painel.
+  callChatLoadFailed: {
+    title: 'Não deu para carregar as mensagens',
+    body: 'As mensagens antigas não apareceram. Tente de novo em instantes.',
+    action: 'Tentar de novo',
+  },
 } as const;
 
 /** "Tentativa 2 de 5" — fica junto do ERRORS.connectionLost, sem repetir o aviso. */

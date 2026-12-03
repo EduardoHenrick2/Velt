@@ -77,6 +77,13 @@ export const LABELS = {
   joinCallAction: 'Entrar',
   // Item do menu do servidor
   invitePeople: 'Convidar pessoas',
+  // Menu do servidor (T6)
+  renameServer: 'Renomear servidor',
+  // ServerHubView / RoomCard — ocupação real das salas de voz (T10/T3)
+  inVoiceNow: (n: number): string => `${n} em chamada agora`,
+  // Botão de tópico/sala temporária: antes e depois de entrar
+  joinTopic: 'Participar',
+  joinedTopic: 'Participando',
 
   // --- Status de conexão (T23; usado pelo T15) -------------------------------
   // RoomView.tsx:795-801 (ponto no cabeçalho), ControlsBar.tsx:161-167 (STATUS_UI),
@@ -223,4 +230,20 @@ export function deleteServerConfirmPrompt(serverName: string): string {
 /** Toast depois de excluir. */
 export function serverDeleted(serverName: string): string {
   return `"${serverName}" foi excluído.`;
+}
+
+// --- Renomear servidor (T6) -------------------------------------------------
+
+export const RENAME_SERVER = {
+  title: 'Renomear servidor',
+  field: 'Novo nome',
+  placeholder: 'Nome do servidor',
+  save: 'Salvar',
+  cancel: 'Cancelar',
+  saving: 'Salvando…',
+} as const;
+
+/** Toast depois de renomear: 'Agora o servidor se chama "Galera".' */
+export function serverRenamed(newName: string): string {
+  return `Agora o servidor se chama "${newName}".`;
 }

@@ -330,3 +330,25 @@ test('chaves pendentes: tooltips e rótulos', () => {
   assert.equal(l.joinCallAction, 'Entrar');
   assert.equal(l.invitePeople, 'Convidar pessoas');
 });
+
+// --- T25: chaves para o bugfixer --------------------------------------------
+
+test('T25: ocupação, tópicos e renomear servidor', () => {
+  assert.equal(labels.LABELS.inVoiceNow(3), '3 em chamada agora');
+  assert.equal(labels.LABELS.joinTopic, 'Participar');
+  assert.equal(labels.LABELS.joinedTopic, 'Participando');
+  assert.equal(labels.LABELS.renameServer, 'Renomear servidor');
+  assert.equal(labels.RENAME_SERVER.title, 'Renomear servidor');
+  assert.equal(labels.RENAME_SERVER.save, 'Salvar');
+  assert.equal(labels.RENAME_SERVER.cancel, 'Cancelar');
+  assert.equal(labels.serverRenamed('Galera'), 'Agora o servidor se chama "Galera".');
+});
+
+test('T25: erros de renomear e do chat salvo da chamada', () => {
+  for (const e of [errors.ERRORS.renameServerFailed, errors.ERRORS.callChatSendFailed, errors.ERRORS.callChatLoadFailed]) {
+    assert.ok(e.title.length > 0 && !e.title.endsWith('.'), e.title);
+    assert.ok(sentenceCount(e.body) <= 2, e.body);
+    assert.ok(e.action.length > 0);
+  }
+  assert.equal(errors.ERRORS.callChatSendFailed.action, 'Reenviar');
+});
