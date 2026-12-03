@@ -174,17 +174,20 @@ export function RoomCard({
           </div>
         </div>
 
+        {/* Único CTA de entrada numa sala de voz (T14): tamanho médio, sempre em destaque. */}
         <button
           type="button"
           onClick={onEnter}
+          aria-label={isLive ? `Voltar para ${channelName}` : `Entrar em ${channelName}`}
           className={cn(
-            'inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition',
+            'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl px-4 text-sm font-bold transition duration-200 ease-out motion-reduce:transition-none',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-velt-accent focus-visible:ring-offset-2 focus-visible:ring-offset-velt-bg-secondary',
             active
               ? 'bg-velt-accent text-[#041016] hover:brightness-110'
-              : 'border border-[#23374d] bg-[#121e2c] text-velt-text-primary hover:border-velt-accent/50 hover:bg-white/5',
+              : 'border border-velt-accent/60 bg-velt-accent/10 text-velt-accent hover:bg-velt-accent/20',
           )}
         >
-          <Headphones className="h-3.5 w-3.5" aria-hidden="true" />
+          <Headphones className="h-4 w-4" aria-hidden="true" />
           <span>{isLive ? 'Voltar' : 'Entrar'}</span>
         </button>
       </div>

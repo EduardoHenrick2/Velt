@@ -22,7 +22,6 @@ import {
   MessageSquare,
   Music,
   Pin,
-  Play,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -144,7 +143,6 @@ export function ServerHubView({
 
   const voiceChannels = channels.filter((c) => c.type === 'voice');
   const textChannels = channels.filter((c) => c.type === 'text');
-  const primaryVoiceChannel = voiceChannels[0] ?? null;
   const currentUserMember = members.find((m) => m.userId === currentUserId);
 
   const { profile } = useProfileEngine();
@@ -155,7 +153,6 @@ export function ServerHubView({
     spawnContextRoom,
     morphRoomTopic,
     touchRoomActivity,
-    joinContextRoom,
     archiveExpiredRooms,
     archiveRoom,
   } = useContextRooms(server.id, members, profile.tags);
@@ -220,14 +217,6 @@ export function ServerHubView({
     setNowMs(Date.now());
     setSpawnText('');
     setSpawnOpen(false);
-  };
-
-  const handleEnterContextRoom = (room: ContextRoom): void => {
-    joinContextRoom(room.id, currentUserId);
-    setNowMs(Date.now());
-    if (primaryVoiceChannel) {
-      onEnterVoiceDirect(primaryVoiceChannel);
-    }
   };
 
   const handleMorphRoom = (roomId: string, rawTopic: string): void => {
@@ -560,7 +549,6 @@ export function ServerHubView({
                         currentUserId={currentUserId}
                         profileTags={profile.tags}
                         memberById={memberById}
-                        hasVoiceChannel={primaryVoiceChannel !== null}
                         isMorphOpen={morphingRoomId === room.id}
                         morphText={morphingRoomId === room.id ? morphText : ''}
                         onMorphTextChange={setMorphText}
@@ -569,7 +557,6 @@ export function ServerHubView({
                           setMorphText('');
                         }}
                         onApplyMorph={(topic) => handleMorphRoom(room.id, topic)}
-                        onEnter={() => handleEnterContextRoom(room)}
                         onArchive={() => {
                           archiveRoom(room.id);
                           if (morphingRoomId === room.id) setMorphingRoomId(null);
@@ -705,13 +692,11 @@ interface ContextRoomCardProps {
   currentUserId: string;
   profileTags: readonly string[];
   memberById: Map<string, ContextRoomMemberSummary>;
-  hasVoiceChannel: boolean;
   isMorphOpen: boolean;
   morphText: string;
   onMorphTextChange: (value: string) => void;
   onToggleMorph: () => void;
   onApplyMorph: (topic: string) => void;
-  onEnter: () => void;
   onArchive: () => void;
 }
 
@@ -721,20 +706,17 @@ function ContextRoomCard({
   currentUserId,
   profileTags,
   memberById,
-  hasVoiceChannel,
   isMorphOpen,
   morphText,
   onMorphTextChange,
   onToggleMorph,
   onApplyMorph,
-  onEnter,
   onArchive,
 }: ContextRoomCardProps) {
   const Icon = CONTEXT_ROOM_ICONS[room.iconKey] ?? Sparkles;
   const remainingMs = Math.max(0, room.expiresAt - nowMs);
   const expiringSoon = remainingMs <= 120_000;
   const matchesProfile = isRoomMatchingTags(room, profileTags);
-  const isUserActive = room.activeParticipantIds.includes(currentUserId);
 
   const orderedParticipantIds = useMemo(() => {
     const seen = new Set<string>();
@@ -931,18 +913,8 @@ function ContextRoomCard({
       )}
 
       {/* Ações do card */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <button
-          type="button"
-          onClick={onEnter}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-velt-accent px-3.5 py-1.5 text-xs font-bold text-[#041016] transition hover:brightness-110"
-        >
-          <Play className="h-3 w-3 fill-current" aria-hidden="true" />
-          <span>
-            {hasVoiceChannel ? (isUserActive ? 'Voltar à call' : 'Entrar') : isUserActive ? 'Na sala' : 'Entrar'}
-          </span>
-        </button>
-
+      {/* T14: sem "Entrar" aqui (só levava à 1ª sala de voz); o único CTA de entrada é o do RoomCard. */}
+      <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"

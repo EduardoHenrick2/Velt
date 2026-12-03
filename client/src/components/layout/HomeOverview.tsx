@@ -63,7 +63,6 @@ import {
   useUsageInsights,
 } from '../../swarm';
 import type {
-  ContextRoom,
   ContextRoomIconKey,
   InnovationIdea,
   PresenceMode,
@@ -292,15 +291,6 @@ export function HomeOverview({
   }, [scopedActiveContextRooms.length]);
 
   const serendipity = useSerendipityEngine(user, profile, socialInputs);
-
-  const handleJoinContextRoom = (room: ContextRoom) => {
-    contextRooms.joinContextRoom(room.id, user?.id ?? 'self');
-    if (voiceChannels[0]) {
-      onSelectChannel(voiceChannels[0]);
-    } else if (selectedServer) {
-      onSelectServer(selectedServer.id);
-    }
-  };
 
   const innovationFeed = useInnovationFeed({
     hasAudioTested: effectiveAudioTested,
@@ -765,14 +755,7 @@ export function HomeOverview({
                                   </div>
                                 </div>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => handleJoinContextRoom(room)}
-                                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-velt-accent/15 px-2.5 py-1.5 text-[11px] font-semibold text-velt-accent transition hover:bg-velt-accent/25"
-                              >
-                                <span>Entrar</span>
-                                <ArrowRight className="h-3 w-3" aria-hidden="true" />
-                              </button>
+                              {/* T14: sem "Entrar" aqui; o único CTA de entrada é o do RoomCard acima. */}
                             </div>
                           );
                         })}
