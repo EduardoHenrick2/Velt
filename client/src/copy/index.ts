@@ -5,3 +5,4 @@ export * from './emptyStates';
 export * from './errors';
 export * from './tooltips';
 export * from './onboarding';
+export * from './labels';

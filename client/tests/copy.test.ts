@@ -6,6 +6,7 @@ import * as emptyStates from '../src/copy/emptyStates.ts';
 import * as errors from '../src/copy/errors.ts';
 import * as tooltips from '../src/copy/tooltips.ts';
 import * as onboarding from '../src/copy/onboarding.ts';
+import * as labels from '../src/copy/labels.ts';
 
 /** Palavras técnicas que nunca devem aparecer para o usuário. */
 const JARGON = [
@@ -199,4 +200,37 @@ test('onboarding: botões e progresso', () => {
   assert.equal(onboarding.onboardingPrimaryAction(1), 'Próximo');
   assert.equal(onboarding.onboardingPrimaryAction(2), 'Próximo');
   assert.equal(onboarding.onboardingPrimaryAction(3), 'Concluir');
+});
+
+// --- T23: rótulos sem jargão, contadores e status ---------------------------
+
+test('rótulos: sem jargão', () => {
+  assertNoJargon('labels', labels);
+});
+
+test('rótulos: nomes novos das seções', () => {
+  assert.equal(labels.LABELS.temporaryRooms, 'Salas Temporárias');
+  assert.equal(labels.LABELS.newTemporaryRoom, 'Nova sala temporária');
+  assert.equal(labels.LABELS.directConnection, 'Conexão direta');
+  assert.equal(labels.LABELS.roomCardBadge, 'Conexão direta');
+});
+
+test('rótulos: contadores dizem o que contam', () => {
+  assert.equal(labels.inRoomCount(3), '3 na sala');
+  assert.equal(labels.onlineInServerCount(5), '5 online no servidor');
+  assert.equal(labels.inCallCount(2, 6), '2/6 na chamada');
+  assert.equal(labels.inCallCountAria(2, 6), '2 de 6 pessoas na chamada');
+  assert.equal(labels.activeTemporaryRooms(1), '1 ativa');
+  assert.equal(labels.activeTemporaryRooms(0), '0 ativas');
+  assert.equal(labels.archivedTemporaryRooms(2), 'Arquivadas (2)');
+});
+
+test('rótulos: status de conexão cobre SignalingStatus e cai em Desconectado', () => {
+  for (const s of ['connecting', 'connected', 'reconnecting', 'closed', 'rejected']) {
+    assert.ok(s in labels.LABELS.status, s);
+  }
+  assert.equal(labels.connectionStatusLabel('connected'), 'Conectado');
+  assert.equal(labels.connectionStatusLabel('reconnecting'), 'Reconectando…');
+  assert.equal(labels.connectionStatusLabel('qualquer'), 'Desconectado');
+  assert.equal(labels.connectionStatusLabel('toString'), 'Desconectado');
 });
