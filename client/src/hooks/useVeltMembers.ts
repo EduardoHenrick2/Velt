@@ -1,7 +1,7 @@
 // client/src/hooks/useVeltMembers.ts
 //
 // Lista de membros online e a conexão de presença que a mantém em tempo real.
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { api } from '../services/api';
@@ -164,6 +164,16 @@ export function useServerVoiceRooms(
     [serverId],
   );
   return useSyncExternalStore(voiceStore.subscribe, getSnapshot, getSnapshot);
+}
+
+/**
+ * Mesmo dado de useServerVoiceRooms como `Map` channelId → participantes, no
+ * formato `VoiceStateMap` de lib/voiceOccupancy.ts (occupantsFor/totalInVoice).
+ * A referência só muda quando alguma sala do servidor muda.
+ */
+export function useVoiceStateMap(serverId: string | undefined): ReadonlyMap<string, readonly VoiceParticipant[]> {
+  const rooms = useServerVoiceRooms(serverId);
+  return useMemo(() => new Map(Object.entries(rooms)), [rooms]);
 }
 
 /**
