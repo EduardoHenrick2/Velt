@@ -544,7 +544,7 @@ export function ServerSidebar({
               className="flex w-full items-center gap-2 rounded-xl border border-dashed border-velt-border px-2.5 py-2.5 text-left text-xs text-velt-text-secondary transition-colors hover:border-velt-accent/50 hover:text-velt-accent"
             >
               <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Criar primeiro servidor</span>
+              <span>{LABELS.createFirstServerButton}</span>
             </button>
           ) : (
             <ul className="space-y-1.5" role="list" aria-label="Lista interativa de servidores">

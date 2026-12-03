@@ -36,6 +36,8 @@ export const LABELS = {
   liveCallSubtitle: 'Chamada em andamento (clique para voltar)',
   // HomeOverview.tsx:407 — era "Crie seu primeiro servidor P2P"
   createFirstServer: 'Crie seu primeiro servidor',
+  // ServerSidebar.tsx:547 — botão da barra lateral sem servidores
+  createFirstServerButton: 'Criar primeiro servidor',
   // HomeOverview.tsx:669 — era "Pronto para sua primeira sala P2P"
   readyForFirstCall: 'Pronto para sua primeira chamada',
   // HomeOverview.tsx:1145 — era "Web P2P"
@@ -360,6 +362,8 @@ export function spotlightAria(name: string): string {
 
 // --- Compartilhar tela (T36) ------------------------------------------------
 
+// Dicas de áudio (audioNotCaptured etc.) ficam em copy/screenShareText.ts
+// (SCREEN_SHARE_AUDIO), sem imports, porque services/screenShare.ts roda no node --test.
 export const SCREEN_SHARE_COPY = {
   youAreSharing: 'Você está compartilhando a tela',
   stop: 'Parar',
@@ -378,6 +382,8 @@ export const COLLAB_LOCK_COPY = {
   releaseEditing: 'Liberar',
   // Toast/linha quando a pessoa que editava liberou
   lockReleased: 'Liberado! Agora qualquer pessoa pode editar.',
+  // Faixa para quem está com a trava (CollabWorkspace.tsx:1401)
+  youAreEditing: 'Você está editando',
   // "Ana está editando"
   editingBy: (name: string): string => `${name} está editando`,
 } as const;

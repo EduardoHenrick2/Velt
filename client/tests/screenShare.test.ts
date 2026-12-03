@@ -4,8 +4,28 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import {
+import { registerHooks } from 'node:module';
+
+import type { CaptureStream, CaptureTrack, ScreenShareState } from '../src/services/screenShare.ts';
+import { MAX_SCREEN_STREAM_ID, parseScreenInfo, sdpPayload } from '../src/types/screenInfo.ts';
+
+// screenShare.ts importa copy/screenShareText sem extensão (padrão do Vite): o Node precisa do `.ts`.
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (
+      context.parentURL?.includes('/client/src/') &&
+      (specifier.startsWith('./') || specifier.startsWith('../')) &&
+      !specifier.endsWith('.ts')
+    ) {
+      return nextResolve(`${specifier}.ts`, context);
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+const {
   audioCapability,
+  audioHint,
   classifyDisplayError,
   contentHintFor,
   createScreenShare,
@@ -14,11 +34,7 @@ import {
   shareBanner,
   shareNoticeAfterStart,
   surfaceLabel,
-  type CaptureStream,
-  type CaptureTrack,
-  type ScreenShareState,
-} from '../src/services/screenShare.ts';
-import { MAX_SCREEN_STREAM_ID, parseScreenInfo, sdpPayload } from '../src/types/screenInfo.ts';
+} = await import('../src/services/screenShare.ts');
 
 class FakeTrack implements CaptureTrack {
   readyState: MediaStreamTrackState = 'live';
@@ -364,4 +380,10 @@ test('faixa do cabeçalho: você compartilhando tem prioridade; senão quem comp
   assert.deepEqual(shareBanner(true, ['Ana']), { kind: 'self' });
   assert.deepEqual(shareBanner(false, ['Ana', 'Bia']), { kind: 'remote', names: ['Ana', 'Bia'] });
   assert.equal(shareBanner(false, []), null);
+});
+
+test('dica de áudio vem de copy/ e fala a língua do usuário', () => {
+  assert.equal(audioHint('none'), 'Este navegador não envia o som da tela, só a imagem.');
+  assert.match(audioHint('system'), /marque a opção de áudio/);
+  assert.match(audioHint('tab'), /aba/);
 });

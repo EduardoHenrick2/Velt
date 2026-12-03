@@ -6,8 +6,9 @@ import * as emptyStates from '../src/copy/emptyStates.ts';
 import * as errors from '../src/copy/errors.ts';
 import * as tooltips from '../src/copy/tooltips.ts';
 import * as onboarding from '../src/copy/onboarding.ts';
-import * as labels from '../src/copy/labels.ts';
 import * as systemLines from '../src/copy/systemLines.ts';
+import * as screenShareText from '../src/copy/screenShareText.ts';
+import * as labels from '../src/copy/labels.ts';
 
 /** Palavras técnicas que nunca devem aparecer para o usuário. */
 const JARGON = [
@@ -287,9 +288,9 @@ test('excluir servidor: título, confirmação pelo nome e aviso irreversível',
 
 test('index reexporta todos os módulos sem colisão de nomes', async () => {
   const src = (await import('node:fs')).readFileSync(new URL('../src/copy/index.ts', import.meta.url), 'utf8');
-  const files = ['emptyStates', 'errors', 'tooltips', 'onboarding', 'labels', 'systemLines'];
+  const files = ['emptyStates', 'errors', 'tooltips', 'onboarding', 'labels', 'systemLines', 'screenShareText'];
   for (const f of files) assert.ok(src.includes(`export * from './${f}';`), f);
-  const names = [emptyStates, errors, tooltips, onboarding, labels, systemLines].flatMap((m) => Object.keys(m));
+  const names = [emptyStates, errors, tooltips, onboarding, labels, systemLines, screenShareText].flatMap((m) => Object.keys(m));
   assert.equal(new Set(names).size, names.length, 'nomes exportados repetidos entre módulos');
 });
 
@@ -430,4 +431,37 @@ test('T29/T36/T37: sem jargão e textos formatados', () => {
   assert.equal(c.startEditing, 'Editar');
   assert.equal(c.releaseEditing, 'Liberar');
   assert.ok(c.lockReleased.length > 0);
+});
+
+// --- T19/T27: acabamento ----------------------------------------------------
+
+test('T19/T27: novas chaves de acabamento', () => {
+  assert.equal(emptyStates.EMPTY_STATES.nobodyOnline.title, 'Ninguém online agora');
+  assert.ok(sentenceCount(emptyStates.EMPTY_STATES.nobodyOnline.body) <= 2);
+  assert.equal(labels.LABELS.createFirstServerButton, 'Criar primeiro servidor');
+  assert.equal(labels.COLLAB_LOCK_COPY.youAreEditing, 'Você está editando');
+  assertNoJargon('screenShareText', screenShareText);
+  assert.equal(screenShareText.SCREEN_SHARE_AUDIO.audioNotCaptured, 'Este navegador não envia o som da tela, só a imagem.');
+});
+
+test('copy sem imports onde o node --test carrega direto', async () => {
+  const { readFileSync } = await import('node:fs');
+  for (const f of ['systemLines.ts', 'screenShareText.ts']) {
+    const src = readFileSync(new URL(`../src/copy/${f}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(src, /^\s*(import|export .* from)\s/m, `${f} não pode importar nada`);
+  }
+});
+
+test('nenhum TODO(copy) sobrando em src', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const walk = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? walk(join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : [],
+    );
+  const pending = walk(fileURLToPath(new URL('../src/', import.meta.url))).filter((f) =>
+    readFileSync(f, 'utf8').includes('TODO(copy)'),
+  );
+  assert.deepEqual(pending, []);
 });

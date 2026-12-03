@@ -66,6 +66,13 @@ export const EMPTY_STATES = {
     action: 'Nova sala temporária',
   },
 
+  // MemberList.tsx:87 — ninguém online no servidor (lista de membros vazia).
+  nobodyOnline: {
+    title: 'Ninguém online agora',
+    body: 'Convide alguém para o servidor e conversem juntos.',
+    action: 'Convidar pessoas',
+  },
+
   // ServerHubView.tsx:293 (lista de membros aberta) — só você online no servidor.
   onlyYouOnline: {
     title: 'Só você por aqui',

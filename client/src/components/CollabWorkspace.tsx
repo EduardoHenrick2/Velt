@@ -1398,7 +1398,7 @@ export function CollabWorkspace({
               )}
             >
               <span className="min-w-0 flex-1 truncate">
-                {lockedByOther && holder ? COLLAB_LOCK_COPY.editingBy(holder.name) : COLLAB_LOCK_COPY.editingBy(localNickname)}
+                {lockedByOther && holder ? COLLAB_LOCK_COPY.editingBy(holder.name) : COLLAB_LOCK_COPY.youAreEditing}
               </span>
               {iHoldLock && (
                 <button

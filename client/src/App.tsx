@@ -69,6 +69,7 @@ import { isTransmitting, pttAriaKey, pttKeyLabel, pttVisualState } from './servi
 import { useVeltCallStore } from './store/useVeltCallStore';
 import { useUsageInsights } from './swarm';
 import type { Channel } from './types/api';
+import { EMPTY_STATES } from './copy/emptyStates';
 
 /** Campo de preferência de cada dispositivo. */
 const PREF_KEY: Record<LobbyDeviceKind, 'audioInputId' | 'videoInputId' | 'audioOutputId'> = {
@@ -596,9 +597,9 @@ export function App() {
                     <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-velt-border bg-velt-bg-secondary">
                       <VeltLogo variant="glyph" size={32} decorative />
                     </div>
-                    <h1 className="font-display text-velt-screen text-velt-text-primary">Crie seu primeiro servidor</h1>
+                    <h1 className="font-display text-velt-screen text-velt-text-primary">{EMPTY_STATES.noServers.title}</h1>
                     <p className="max-w-md text-velt-body text-velt-text-secondary">
-                      Um servidor reúne suas salas de voz e canais de texto. Crie um agora ou entre usando um convite.
+                      {EMPTY_STATES.noServers.body}
                     </p>
                     <div className="mt-1 flex flex-wrap items-center justify-center gap-3">
                       <Button
@@ -609,12 +610,12 @@ export function App() {
                         onClick={() => setCreateOpen(true)}
                       >
                         <Plus className="h-4 w-4" aria-hidden="true" />
-                        Criar servidor
+                        {EMPTY_STATES.noServers.action}
                       </Button>
                       <Button asChild variant="outline" size="control" shape="cut">
                         <Link to="/entrar">
                           <Ticket className="h-4 w-4" aria-hidden="true" />
-                          Tenho um convite
+                          {EMPTY_STATES.noServers.secondaryAction}
                         </Link>
                       </Button>
                     </div>

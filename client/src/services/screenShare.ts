@@ -9,6 +9,9 @@
 // - o ciclo de vida: iniciar, trocar a fonte, parar, fim pelo sistema e
 //   descarte ao sair da sala, inclusive com o seletor ainda aberto.
 
+// Texto de copy/ sem imports (o teste resolve o '.ts' com registerHooks).
+import { SCREEN_SHARE_AUDIO } from '../copy/screenShareText';
+
 /** Tipo de superfície capturada (MediaTrackSettings.displaySurface). */
 export type DisplaySurface = 'monitor' | 'window' | 'browser' | 'unknown';
 
@@ -118,11 +121,11 @@ export function audioCapability(userAgent: string): AudioCapability {
 export function audioHint(capability: AudioCapability): string {
   switch (capability) {
     case 'system':
-      return 'Para enviar áudio, marque a opção de áudio no seletor (áudio da aba ou do sistema).';
+      return SCREEN_SHARE_AUDIO.audioPickOption;
     case 'tab':
-      return 'Áudio só ao compartilhar uma aba (marque a opção no seletor).';
+      return SCREEN_SHARE_AUDIO.audioTabOnly;
     case 'none':
-      return 'Este navegador não captura áudio da tela: só o vídeo é compartilhado.';
+      return SCREEN_SHARE_AUDIO.audioNotCaptured;
   }
 }
 
