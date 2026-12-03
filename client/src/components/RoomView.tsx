@@ -642,6 +642,8 @@ export function RoomView({
         userId: peerId,
         packet,
         fallbackName: peerNickname,
+        receivedAt: Date.now(),
+        localId: signaling.getUserId(),
       });
     },
   });

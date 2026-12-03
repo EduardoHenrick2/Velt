@@ -89,6 +89,18 @@ export type CollabPacket =
       kind: 'wb:clear';
       authorName: string;
       ts: number;
+      /** O que quem limpou via (T36). Ausente (cliente antigo) = tudo. */
+      strokeIds?: string[];
+      noteIds?: string[];
+    }
+  | {
+      /** Trava de edição do código (T36, services/collabCodeLock.ts). */
+      kind: 'code:lock';
+      action: 'acquire' | 'release';
+      seq: number;
+      acquiredAt: number;
+      authorName: string;
+      ts: number;
     }
   | {
       kind: 'note:add';
@@ -259,7 +271,37 @@ export function parseCollabPacket(raw: string): CollabPacket | null {
     }
     case 'wb:clear': {
       if (!isNonEmptyStr(parsed.authorName, 128)) return null;
-      return { kind: 'wb:clear', authorName: parsed.authorName, ts };
+      const idList = (value: unknown): string[] | undefined =>
+        Array.isArray(value) && value.length <= MAX_COLLAB_ITEMS * 4 && value.every((v) => isNonEmptyStr(v, 128))
+          ? (value as string[])
+          : undefined;
+      const strokeIds = idList(parsed.strokeIds);
+      const noteIds = idList(parsed.noteIds);
+      return {
+        kind: 'wb:clear',
+        authorName: parsed.authorName,
+        ts,
+        ...(strokeIds ? { strokeIds } : {}),
+        ...(noteIds ? { noteIds } : {}),
+      };
+    }
+    case 'code:lock': {
+      if (
+        (parsed.action !== 'acquire' && parsed.action !== 'release') ||
+        !isFiniteNum(parsed.seq) ||
+        !isFiniteNum(parsed.acquiredAt) ||
+        !isNonEmptyStr(parsed.authorName, 128)
+      ) {
+        return null;
+      }
+      return {
+        kind: 'code:lock',
+        action: parsed.action,
+        seq: parsed.seq,
+        acquiredAt: parsed.acquiredAt,
+        authorName: parsed.authorName,
+        ts,
+      };
     }
     case 'note:add': {
       const note = parseNote(parsed.note);

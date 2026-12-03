@@ -43,7 +43,8 @@ import {
 } from 'lucide-react';
 
 import { cn } from '../lib/utils';
-import { COLLAB_COPY, COLLAB_TABS, collabConnected } from '../copy/labels';
+import { COLLAB_COPY, COLLAB_LOCK_COPY, COLLAB_TABS, collabConnected } from '../copy/labels';
+import { LOCK_IDLE_MS, canEdit, lockHolder } from '../services/collabCodeLock';
 import {
   COLLAB_COLORS,
   COLLAB_LANGUAGES,
@@ -533,8 +534,11 @@ export function CollabWorkspace({
   const handleClearBoard = (): void => {
     if (isReplay || (state.strokes.length === 0 && state.notes.length === 0)) return;
     const ts = Date.now();
-    dispatch({ type: 'CLEAR_BOARD', authorName: localNickname, ts });
-    onSendPacket({ kind: 'wb:clear', authorName: localNickname, ts });
+    // Leva a lista do que estava na tela: um traço que outra pessoa desenha agora não some (T36).
+    const strokeIds = state.strokes.map((s) => s.id);
+    const noteIds = state.notes.map((n) => n.id);
+    dispatch({ type: 'CLEAR_BOARD', authorName: localNickname, ts, strokeIds, noteIds });
+    onSendPacket({ kind: 'wb:clear', authorName: localNickname, ts, strokeIds, noteIds });
   };
 
   // Sticky Notes
@@ -698,8 +702,84 @@ export function CollabWorkspace({
     [isReplay, localNickname, localUserId, onSendPacket],
   );
 
+  // ---- Trava de edição do código (T36): uma pessoa por vez ---------------------
+  const [lockNow, setLockNow] = useState(() => Date.now());
+  const holder = lockHolder(state.codeLock, lockNow);
+  const iHoldLock = holder !== null && holder.id === localUserId;
+  const lockedByOther = holder !== null && !iHoldLock;
+  const lockSeqRef = useRef(0);
+  const lockAcquiredAtRef = useRef(0);
+  const [lastLocalEditAt, setLastLocalEditAt] = useState(0);
+
+  // Relógio da trava: vence sozinha por inatividade.
+  useEffect(() => {
+    if (state.codeLock.holderId === null) return;
+    const timer = window.setInterval(() => setLockNow(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, [state.codeLock.holderId]);
+
+  const sendLock = useCallback(
+    (action: 'acquire' | 'release'): void => {
+      const now = Date.now();
+      if (action === 'acquire') lockAcquiredAtRef.current = now;
+      lockSeqRef.current += 1;
+      const message = {
+        action,
+        userId: localUserId,
+        name: localNickname,
+        seq: lockSeqRef.current,
+        acquiredAt: lockAcquiredAtRef.current,
+      };
+      dispatch({ type: 'CODE_LOCK', message, localId: localUserId, now });
+      onSendPacket({
+        kind: 'code:lock',
+        action,
+        seq: message.seq,
+        acquiredAt: message.acquiredAt,
+        authorName: localNickname,
+        ts: now,
+      });
+      setLockNow(now);
+    },
+    [dispatch, localNickname, localUserId, onSendPacket],
+  );
+
+  // Parou de digitar: libera a trava para os outros.
+  useEffect(() => {
+    if (!iHoldLock || lastLocalEditAt === 0) return;
+    const wait = Math.max(0, lastLocalEditAt + LOCK_IDLE_MS - Date.now());
+    const timer = window.setTimeout(() => sendLock('release'), wait);
+    return () => window.clearTimeout(timer);
+  }, [iHoldLock, lastLocalEditAt, sendLock]);
+
+  // Venceu um conflito (duas pessoas pegaram juntas): reenvia o código para todos convergirem.
+  useEffect(() => {
+    if (!state.codeLock.resyncNeeded || !iHoldLock) return;
+    const now = Date.now();
+    onSendPacket({
+      kind: 'code:full',
+      code: state.code,
+      language: state.language,
+      authorName: localNickname,
+      version: state.codeVersion,
+      ts: now,
+    });
+    dispatch({ type: 'CODE_RESYNC_SENT' });
+  }, [state.codeLock.resyncNeeded, iHoldLock, state.code, state.language, state.codeVersion, localNickname, onSendPacket, dispatch]);
+
+  /** Pode editar agora? Se a trava estiver livre, pega. */
+  const claimCodeEdit = (): boolean => {
+    const now = Date.now();
+    if (!canEdit(state.codeLock, localUserId, now)) return false;
+    if (!iHoldLock) sendLock('acquire');
+    dispatch({ type: 'LOCAL_CODE_ACTIVITY', userId: localUserId, name: localNickname, now });
+    setLastLocalEditAt(now);
+    return true;
+  };
+
   const handleCodeChange = (nextCode: string, selectionOffset: number): void => {
     if (isReplay) return;
+    if (!claimCodeEdit()) return;
     const prevCode = state.code;
     const nextVersion = state.codeVersion + 1;
     const now = Date.now();
@@ -742,6 +822,7 @@ export function CollabWorkspace({
 
   const handleLanguageChange = (nextLang: CollabLanguage): void => {
     if (isReplay) return;
+    if (!claimCodeEdit()) return;
     const isUsingDefaultSnippet = Object.values(DEFAULT_CODE_SNIPPETS).some(
       (snippet) => snippet === state.code,
     );
@@ -1306,6 +1387,31 @@ export function CollabWorkspace({
             </div>
           </div>
 
+          {(lockedByOther || iHoldLock) && !isReplay && (
+            <div
+              role="status"
+              className={cn(
+                'flex shrink-0 items-center gap-2 border-b px-3 py-1.5 text-xs',
+                lockedByOther
+                  ? 'border-velt-warning/30 bg-velt-warning/10 text-[#facc15]'
+                  : 'border-[#15212e] bg-[#0a1017] text-[#9db2c7]',
+              )}
+            >
+              <span className="min-w-0 flex-1 truncate">
+                {lockedByOther && holder ? COLLAB_LOCK_COPY.editingBy(holder.name) : COLLAB_LOCK_COPY.editingBy(localNickname)}
+              </span>
+              {iHoldLock && (
+                <button
+                  type="button"
+                  onClick={() => sendLock('release')}
+                  className="shrink-0 rounded-md border border-[#203448] px-2 py-0.5 font-semibold text-[#e6f1f8] hover:border-velt-accent/50"
+                >
+                  {COLLAB_LOCK_COPY.releaseEditing}
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="relative flex min-h-0 flex-1 overflow-hidden bg-[#070b10]">
             {/* Gutter com numeração de linhas e indicadores de cursores remotos */}
             <div
@@ -1380,7 +1486,8 @@ export function CollabWorkspace({
                 ref={textareaRef}
                 aria-label="Editor de código colaborativo"
                 value={displayed.code}
-                readOnly={isReplay}
+                readOnly={isReplay || lockedByOther}
+                aria-readonly={isReplay || lockedByOther}
                 spellCheck={false}
                 wrap="off"
                 onChange={(ev) => handleCodeChange(ev.target.value, ev.target.selectionStart)}

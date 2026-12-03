@@ -4,6 +4,12 @@
 // - Whiteboard infinito (traços vetoriais, amostragem adaptativa, sticky notes)
 // - Live Code Sync (diff/patch de texto e cursores remotos)
 // - Replay de Sessão ("Voltar no Tempo" com snapshots imutáveis e scrubber)
+//
+// Concorrência (T36): o quadro é append-only por id (traço/nota), idempotente,
+// com "lápides" (removedIds) para desfazer/apagar/limpar chegando antes do
+// próprio traço; limpar leva a lista do que foi limpo, então um traço desenhado
+// ao mesmo tempo por outra pessoa não some. O código tem trava de edição
+// (collabCodeLock.ts): edição de quem não tem a trava é ignorada.
 
 import type { AdaptiveQualityPreset, QualityPriority } from '../swarm/profileEngine';
 import type {
@@ -15,6 +21,15 @@ import type {
   CollabStroke,
   CollabTool,
 } from './peerMesh';
+import {
+  FREE_LOCK,
+  applyCodeEdit,
+  applyLockMessage,
+  releaseOnLeave,
+  resyncDone,
+  type CodeLock,
+  type LockMessage,
+} from './collabCodeLock';
 
 export const COLLAB_COLORS = [
   { id: 'cyan', label: 'Cyber Ciano', hex: '#06d6f0' },
@@ -317,6 +332,26 @@ export interface CollabSessionState {
     playing: boolean;
     index: number;
   };
+  /** Ids de traços/notas removidos (desfazer, apagar, limpar): nunca voltam, mesmo chegando depois. */
+  removedIds: string[];
+  /** Trava de edição do código (uma pessoa por vez). */
+  codeLock: CodeLock;
+}
+
+/** Lápides guardadas (as mais antigas saem; um traço tão antigo não chega mais). */
+export const MAX_REMOVED_IDS = 2_000;
+
+function withRemoved(removed: readonly string[], ids: readonly string[]): string[] {
+  if (ids.length === 0) return removed as string[];
+  const set = new Set(removed);
+  const next = [...removed];
+  for (const id of ids) {
+    if (!set.has(id)) {
+      set.add(id);
+      next.push(id);
+    }
+  }
+  return next.length > MAX_REMOVED_IDS ? next.slice(next.length - MAX_REMOVED_IDS) : next;
 }
 
 function cloneSnapshot(
@@ -399,13 +434,22 @@ export function createInitialCollabState(options?: {
       playing: false,
       index: 0,
     },
+    removedIds: [],
+    codeLock: FREE_LOCK,
   };
 }
 
 export type CollabAction =
   | { type: 'ADD_STROKE'; stroke: CollabStroke; ts?: number }
   | { type: 'UNDO_STROKE'; strokeId?: string; authorId?: string; authorName: string; ts?: number }
-  | { type: 'CLEAR_BOARD'; authorName: string; ts?: number }
+  | {
+      type: 'CLEAR_BOARD';
+      authorName: string;
+      ts?: number;
+      /** O que quem limpou estava vendo. Ausente (cliente antigo) = tudo. */
+      strokeIds?: readonly string[];
+      noteIds?: readonly string[];
+    }
   | { type: 'ADD_NOTE'; note: CollabStickyNote; ts?: number }
   | {
       type: 'MOVE_NOTE';
@@ -476,7 +520,22 @@ export type CollabAction =
   | { type: 'SET_REPLAY_INDEX'; index: number }
   | { type: 'STEP_REPLAY'; delta: number }
   | { type: 'SET_REPLAY_PLAYING'; playing: boolean }
-  | { type: 'APPLY_REMOTE_PACKET'; userId: string; packet: CollabPacket; fallbackName?: string };
+  | {
+      type: 'APPLY_REMOTE_PACKET';
+      userId: string;
+      packet: CollabPacket;
+      fallbackName?: string;
+      /** Hora local do recebimento (validade da trava). Padrão: Date.now(). */
+      receivedAt?: number;
+      /** Você (para saber se venceu um conflito de trava). */
+      localId?: string;
+    }
+  /** Mensagem de trava do código feita aqui (pegar/soltar). */
+  | { type: 'CODE_LOCK'; message: LockMessage; localId: string; now?: number }
+  /** Você digitou: renova a sua trava (ou a pega, se livre). */
+  | { type: 'LOCAL_CODE_ACTIVITY'; userId: string; name: string; now?: number }
+  /** O código inteiro foi reenviado depois de um conflito. */
+  | { type: 'CODE_RESYNC_SENT' };
 
 function strokeToolLabel(tool: CollabTool): string {
   switch (tool) {
@@ -494,6 +553,7 @@ export function collabReducer(state: CollabSessionState, action: CollabAction): 
   switch (action.type) {
     case 'ADD_STROKE': {
       if (state.strokes.some((s) => s.id === action.stroke.id)) return state;
+      if (state.removedIds.includes(action.stroke.id)) return state; // desfeito/limpo antes de chegar
       const ts = action.ts ?? action.stroke.createdAt;
       const nextStrokes = [...state.strokes, action.stroke];
       const timeline = appendReplayEntry(state.timeline, {
@@ -520,7 +580,11 @@ export function collabReducer(state: CollabSessionState, action: CollabAction): 
       } else if (state.strokes.length > 0) {
         removeIdx = state.strokes.length - 1;
       }
-      if (removeIdx < 0) return state;
+      // Desfazer chegou antes do traço (fora de ordem): guarda a lápide.
+      if (removeIdx < 0) {
+        return action.strokeId ? { ...state, removedIds: withRemoved(state.removedIds, [action.strokeId]) } : state;
+      }
+      const removedStrokeId = state.strokes[removeIdx].id;
 
       const ts = action.ts ?? Date.now();
       const nextStrokes = [
@@ -534,24 +598,41 @@ export function collabReducer(state: CollabSessionState, action: CollabAction): 
         label: `${action.authorName} desfez um traço`,
         stateSnapshot: cloneSnapshot(nextStrokes, state.notes, state.code, state.language),
       });
-      return { ...state, strokes: nextStrokes, dirty: true, timeline };
+      return {
+        ...state,
+        strokes: nextStrokes,
+        removedIds: withRemoved(state.removedIds, [removedStrokeId]),
+        dirty: true,
+        timeline,
+      };
     }
 
     case 'CLEAR_BOARD': {
-      if (state.strokes.length === 0 && state.notes.length === 0) return state;
+      // Com a lista, só some o que quem limpou via: o traço que outra pessoa desenhava ao mesmo tempo fica.
+      const strokeIds = action.strokeIds ?? state.strokes.map((s) => s.id);
+      const noteIds = action.noteIds ?? state.notes.map((n) => n.id);
+      const removedIds = withRemoved(state.removedIds, [...strokeIds, ...noteIds]);
+      const goneStrokes = new Set(strokeIds);
+      const goneNotes = new Set(noteIds);
+      const nextStrokes = state.strokes.filter((s) => !goneStrokes.has(s.id));
+      const nextNotes = state.notes.filter((n) => !goneNotes.has(n.id));
+      if (nextStrokes.length === state.strokes.length && nextNotes.length === state.notes.length) {
+        return removedIds === state.removedIds ? state : { ...state, removedIds };
+      }
       const ts = action.ts ?? Date.now();
       const timeline = appendReplayEntry(state.timeline, {
         ts,
         author: action.authorName,
         kind: 'clear',
         label: `${action.authorName} limpou o whiteboard`,
-        stateSnapshot: cloneSnapshot([], [], state.code, state.language),
+        stateSnapshot: cloneSnapshot(nextStrokes, nextNotes, state.code, state.language),
       });
-      return { ...state, strokes: [], notes: [], dirty: true, timeline };
+      return { ...state, strokes: nextStrokes, notes: nextNotes, removedIds, dirty: true, timeline };
     }
 
     case 'ADD_NOTE': {
       if (state.notes.some((n) => n.id === action.note.id)) return state;
+      if (state.removedIds.includes(action.note.id)) return state;
       const ts = action.ts ?? action.note.updatedAt;
       const nextNotes = [...state.notes, action.note];
       const timeline = appendReplayEntry(state.timeline, {
@@ -617,7 +698,9 @@ export function collabReducer(state: CollabSessionState, action: CollabAction): 
     }
 
     case 'DELETE_NOTE': {
-      if (!state.notes.some((n) => n.id === action.noteId)) return state;
+      if (!state.notes.some((n) => n.id === action.noteId)) {
+        return { ...state, removedIds: withRemoved(state.removedIds, [action.noteId]) };
+      }
       const ts = action.ts ?? Date.now();
       const nextNotes = state.notes.filter((n) => n.id !== action.noteId);
       const timeline = appendReplayEntry(state.timeline, {
@@ -627,7 +710,13 @@ export function collabReducer(state: CollabSessionState, action: CollabAction): 
         label: `${action.authorName} removeu uma nota`,
         stateSnapshot: cloneSnapshot(state.strokes, nextNotes, state.code, state.language),
       });
-      return { ...state, notes: nextNotes, dirty: true, timeline };
+      return {
+        ...state,
+        notes: nextNotes,
+        removedIds: withRemoved(state.removedIds, [action.noteId]),
+        dirty: true,
+        timeline,
+      };
     }
 
     case 'SET_CODE': {
@@ -728,18 +817,20 @@ export function collabReducer(state: CollabSessionState, action: CollabAction): 
     case 'PRUNE_PEER': {
       const hasCursor = action.userId in state.remoteCursors;
       const hasMode = action.userId in state.remoteModes;
-      if (!hasCursor && !hasMode) return state;
+      // Quem saiu com a trava do código a solta na hora.
+      const codeLock = releaseOnLeave(state.codeLock, action.userId);
+      if (!hasCursor && !hasMode) return codeLock === state.codeLock ? state : { ...state, codeLock };
       const nextCursors = { ...state.remoteCursors };
       const nextModes = { ...state.remoteModes };
       delete nextCursors[action.userId];
       delete nextModes[action.userId];
-      return { ...state, remoteCursors: nextCursors, remoteModes: nextModes };
+      return { ...state, remoteCursors: nextCursors, remoteModes: nextModes, codeLock };
     }
 
     case 'SYNC_STATE': {
-      const seenStrokes = new Set(state.strokes.map((s) => s.id));
+      const seenStrokes = new Set([...state.strokes.map((s) => s.id), ...state.removedIds]);
       const newStrokes = action.strokes.filter((s) => !seenStrokes.has(s.id));
-      const seenNotes = new Set(state.notes.map((n) => n.id));
+      const seenNotes = new Set([...state.notes.map((n) => n.id), ...state.removedIds]);
       const newNotes = action.notes.filter((n) => !seenNotes.has(n.id));
       const adoptCode = !state.dirty || action.version > state.codeVersion;
 
@@ -832,7 +923,29 @@ export function collabReducer(state: CollabSessionState, action: CollabAction): 
     }
 
     case 'APPLY_REMOTE_PACKET':
-      return applyRemotePacket(state, action.userId, action.packet, action.fallbackName);
+      return applyRemotePacket(
+        state,
+        action.userId,
+        action.packet,
+        action.fallbackName,
+        action.receivedAt ?? Date.now(),
+        action.localId ?? '',
+      );
+
+    case 'CODE_LOCK': {
+      const codeLock = applyLockMessage(state.codeLock, action.message, action.now ?? Date.now(), action.localId);
+      return codeLock === state.codeLock ? state : { ...state, codeLock };
+    }
+
+    case 'LOCAL_CODE_ACTIVITY': {
+      const { lock } = applyCodeEdit(state.codeLock, action.userId, action.name, action.now ?? Date.now());
+      return { ...state, codeLock: lock };
+    }
+
+    case 'CODE_RESYNC_SENT': {
+      const codeLock = resyncDone(state.codeLock);
+      return codeLock === state.codeLock ? state : { ...state, codeLock };
+    }
   }
 }
 
@@ -842,9 +955,18 @@ export function applyRemotePacket(
   userId: string,
   packet: CollabPacket,
   fallbackName?: string,
+  receivedAt: number = Date.now(),
+  localId = '',
 ): CollabSessionState {
   const peerLabel = (rawName: string): string =>
     fallbackName && fallbackName.trim().length > 0 ? fallbackName : rawName;
+
+  // Código: só quem tem a trava edita (ou quem a pega, se estiver livre).
+  if (packet.kind === 'code:full' || packet.kind === 'code:patch') {
+    const { lock, accept } = applyCodeEdit(state.codeLock, userId, peerLabel(packet.authorName), receivedAt);
+    if (!accept) return state;
+    state = { ...state, codeLock: lock };
+  }
 
   switch (packet.kind) {
     case 'wb:stroke': {
@@ -871,6 +993,21 @@ export function applyRemotePacket(
         type: 'CLEAR_BOARD',
         authorName: peerLabel(packet.authorName),
         ts: packet.ts,
+        strokeIds: packet.strokeIds,
+        noteIds: packet.noteIds,
+      });
+    case 'code:lock':
+      return collabReducer(state, {
+        type: 'CODE_LOCK',
+        message: {
+          action: packet.action,
+          userId,
+          name: peerLabel(packet.authorName),
+          seq: packet.seq,
+          acquiredAt: packet.acquiredAt,
+        },
+        localId,
+        now: receivedAt,
       });
     case 'note:add':
       return collabReducer(state, {
