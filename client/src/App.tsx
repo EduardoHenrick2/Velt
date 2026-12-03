@@ -29,6 +29,7 @@ import type { TopViewMode } from './components/layout/TopNavBar';
 import { MediaIssueNotice } from './components/MediaIssueNotice';
 import type { LobbyDeviceKind } from './components/PreCallLobby';
 import { PushToTalkSettings } from './components/PushToTalkSettings';
+import { CallToast } from './components/CallToast';
 import { RoomView } from './components/RoomView';
 import { SettingsModal } from './components/SettingsModal';
 import { Button } from './components/ui/Button';
@@ -39,6 +40,7 @@ import { GLOBAL_SHORTCUT_LABELS, useTauriIntegration } from './hooks/useTauriInt
 import { useMembers, usePresence, useVoiceStateMap } from './hooks/useVeltMembers';
 import { useChannels, useCreateServer, useServers } from './hooks/useVeltServers';
 import { useVeltMedia } from './hooks/useVeltMedia';
+import { useVoiceStateNotices } from './hooks/useVoiceStateNotices';
 import {
   applyA11yPrefs,
   DEFAULT_A11Y_PREFS,
@@ -144,6 +146,12 @@ export function App() {
   const [prefs, setPrefs] = useState<LobbyPrefs>(() => loadLobbyPrefs(browserStorage()));
   const [session, setSession] = useState<Session | null>(null);
   const [callExpanded, setCallExpanded] = useState(false);
+  // "Fulano começou uma chamada" para quem está fora dela (voice_state → CallToast).
+  useVoiceStateNotices({
+    selfId: user?.id ?? '',
+    serverId: selectedServer?.id ?? null,
+    myChannelId: session?.channelId ?? null,
+  });
   const transition = useVeltCallStore((state) => state.transition);
   const beginTransition = useVeltCallStore((state) => state.beginTransition);
   const resetTransition = useVeltCallStore((state) => state.reset);
@@ -671,6 +679,18 @@ export function App() {
           </div>
         </div>
       </div>
+
+      {/* Avisos de chamada em qualquer tela: a sala fica oculta quando a chamada está minimizada. */}
+      <CallToast
+        selfId={user.id}
+        channelNames={new Map(voiceChannels.map((c) => [c.id, c.name]))}
+        onEnter={(id) => {
+          const channel = voiceChannels.find((c) => c.id === id);
+          if (channel) handleEnterVoiceDirect(channel);
+        }}
+        roomChatVisible={viewingCall}
+        raised={callActive && !viewingCall}
+      />
 
       <CreateServerDialog open={createOpen} onOpenChange={setCreateOpen} onCreate={handleCreateServer} />
       {selectedServer && canInvite && (

@@ -33,6 +33,8 @@ export interface CallToastProps {
    * painel, então o toast de entrada/saída não aparece (o som continua).
    */
   roomChatVisible?: boolean;
+  /** Sobe a pilha para não cobrir a barra flutuante da chamada (CallStatusBar). */
+  raised?: boolean;
 }
 
 function browserStorage(): Storage | null {
@@ -80,7 +82,7 @@ function noticeText(notice: CallNotice, channelNames: ReadonlyMap<string, string
   }
 }
 
-export function CallToast({ selfId, channelNames, onEnter, roomChatVisible = false }: CallToastProps) {
+export function CallToast({ selfId, channelNames, onEnter, roomChatVisible = false, raised = false }: CallToastProps) {
   const notices = useVeltCallStore((state) => state.noticeQueue.notices);
   const dismiss = useVeltCallStore((state) => state.dismissNotice);
   // id → timer de sumir. Um aviso só toca som e ganha timer uma vez.
@@ -120,7 +122,7 @@ export function CallToast({ selfId, channelNames, onEnter, roomChatVisible = fal
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none fixed bottom-4 right-4 z-50 flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2"
+      className={`pointer-events-none fixed ${raised ? 'bottom-44' : 'bottom-4'} right-4 z-50 flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2`}
     >
       {visible.map((notice) => {
         const Icon = notice.kind === 'joined' ? UserPlus : notice.kind === 'left' ? UserMinus : PhoneIncoming;

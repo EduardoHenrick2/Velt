@@ -128,3 +128,32 @@ export function saveCallSoundsEnabled(storage: StorageLike | null, enabled: bool
 export function shouldPlaySound(enabled: boolean, notice: Pick<CallNotice, 'userId'>, selfId: string): boolean {
   return enabled && notice.userId !== selfId;
 }
+
+/** O que o voice_state avisa de uma sala (formato de services/presence.ts, VoiceChange). */
+export interface VoiceChangeLike {
+  serverId: string;
+  channelId: string;
+  participants: readonly { userId: string; username: string }[];
+  joined: readonly { userId: string; username: string }[];
+  snapshot: boolean;
+}
+
+/**
+ * Uma mudança ao vivo do voice_state → aviso "Fulano começou uma chamada em X",
+ * ou null. Só quando a sala estava vazia (todos os presentes acabaram de
+ * entrar), fora da sua sala, sobre outra pessoa e no servidor que você está
+ * vendo (o nome da sala e o "Entrar" são desse servidor). Snapshot da
+ * (re)conexão nunca avisa.
+ */
+export function noticeFromVoiceChange(
+  change: VoiceChangeLike,
+  ctx: VoiceDiffContext & { serverId: string | null },
+): CallNoticeInput | null {
+  if (change.snapshot) return null;
+  if (ctx.serverId === null || change.serverId !== ctx.serverId) return null;
+  if (change.channelId === ctx.myChannelId) return null;
+  if (change.joined.length === 0 || change.joined.length !== change.participants.length) return null;
+  const starter = change.joined.find((p) => p.userId !== ctx.selfId);
+  if (!starter) return null;
+  return { kind: 'call-started', userId: starter.userId, name: starter.username, channelId: change.channelId };
+}

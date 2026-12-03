@@ -10,6 +10,7 @@ import {
   diffVoiceState,
   dismissNotice,
   enqueueNotice,
+  noticeFromVoiceChange,
   loadCallSoundsEnabled,
   saveCallSoundsEnabled,
   shouldPlaySound,
@@ -86,4 +87,36 @@ test('som respeita a preferência e nunca toca para você mesmo', () => {
   saveCallSoundsEnabled(storage, false);
   assert.equal(loadCallSoundsEnabled(storage), false);
   assert.equal(loadCallSoundsEnabled(null), true);
+});
+
+const change = (over: Partial<Parameters<typeof noticeFromVoiceChange>[0]> = {}) => ({
+  serverId: 's1',
+  channelId: 'sala-1',
+  participants: [ana],
+  joined: [ana],
+  snapshot: false,
+  ...over,
+});
+const ctx = { selfId: 'u-eu', myChannelId: null, serverId: 's1' };
+
+test('voice_state ao vivo: sala vazia que ganhou alguém vira call-started', () => {
+  assert.deepEqual(noticeFromVoiceChange(change(), ctx), {
+    kind: 'call-started',
+    userId: 'u-ana',
+    name: 'Ana',
+    channelId: 'sala-1',
+  });
+});
+
+test('voice_state: ignora snapshot, outro servidor, sua sala e você mesmo', () => {
+  assert.equal(noticeFromVoiceChange(change({ snapshot: true }), ctx), null);
+  assert.equal(noticeFromVoiceChange(change({ serverId: 's2' }), ctx), null);
+  assert.equal(noticeFromVoiceChange(change(), { ...ctx, serverId: null }), null);
+  assert.equal(noticeFromVoiceChange(change(), { ...ctx, myChannelId: 'sala-1' }), null);
+  assert.equal(noticeFromVoiceChange(change({ participants: [eu], joined: [eu] }), ctx), null);
+});
+
+test('voice_state: alguém entrando numa sala já ocupada não é "começou uma chamada"', () => {
+  assert.equal(noticeFromVoiceChange(change({ participants: [ana, bia], joined: [bia] }), ctx), null);
+  assert.equal(noticeFromVoiceChange(change({ participants: [ana], joined: [] }), ctx), null);
 });
