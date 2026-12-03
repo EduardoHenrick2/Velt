@@ -20,7 +20,7 @@ import {
 
 import { debugLog } from '../lib/debugLog';
 import { cn } from '../lib/utils';
-import { useRoomChat } from '../hooks/useRoomChat';
+import { useCallChat } from '../hooks/useCallChat';
 import { useScreenShare } from '../hooks/useScreenShare';
 import { useSignaling } from '../hooks/useSignaling';
 import { useVoiceActivity } from '../hooks/useVoiceActivity';
@@ -56,7 +56,7 @@ import { Avatar } from './ui/Avatar';
 import { Button } from './ui/Button';
 import { Tooltip } from './ui/Tooltip';
 import { peerMuted, TOOLTIPS } from '../copy/tooltips';
-import { CALL_CHAT_NOTICE, inCallCount, inCallCountAria, LABELS } from '../copy/labels';
+import { CALL_CHAT_NOTICE, CALL_CHAT_SAVED_NOTICE, inCallCount, inCallCountAria, LABELS } from '../copy/labels';
 import { ERRORS, roomFull } from '../copy/errors';
 import type { GridParticipant } from './VideoGrid';
 
@@ -429,7 +429,8 @@ export function RoomView({
   const { userId } = signaling;
 
   // Painel lateral recolhível com abas Chat / Participantes (recolhido por padrão abaixo de lg).
-  const chat = useRoomChat(signaling);
+  // Com conta: histórico salvo no canal de voz (T7). Sem conta: efêmero pela sinalização.
+  const chat = useCallChat(signaling, room, token || null);
   const [sidePanelOpen, setSidePanelOpen] = useState(() =>
     typeof window === 'undefined' ? true : window.innerWidth >= 1024,
   );
@@ -1124,10 +1125,10 @@ export function RoomView({
 
           {/* Conteúdo da aba Chat (mantido montado para preservar rascunho/scroll) */}
           <div className={cn('min-h-0 flex-1 flex-col', sideTab === 'chat' ? 'flex' : 'hidden')}>
-            {/* Aviso fixo (T15/T24). Quando o T7 ligar o chat persistido, trocar por CALL_CHAT_SAVED_NOTICE. */}
+            {/* Aviso fixo (T15/T24/T7): diz se o chat fica salvo (com conta) ou some ao sair (anônimo). */}
             <p className="flex shrink-0 items-start gap-2 border-b border-[#172433] bg-[#0c131d] px-3 py-2 text-[11px] leading-snug text-[#9db2c7]">
               <Info className="mt-px h-3.5 w-3.5 shrink-0 text-[#06d6f0]" aria-hidden="true" />
-              <span>{CALL_CHAT_NOTICE}</span>
+              <span>{chat.mode === 'persisted' ? CALL_CHAT_SAVED_NOTICE : CALL_CHAT_NOTICE}</span>
             </p>
             <ChatMessageList
               entries={chat.entries}
