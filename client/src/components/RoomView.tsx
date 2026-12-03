@@ -56,7 +56,7 @@ import { Avatar } from './ui/Avatar';
 import { Button } from './ui/Button';
 import { Tooltip } from './ui/Tooltip';
 import { peerMuted, TOOLTIPS } from '../copy/tooltips';
-import { CALL_CHAT_NOTICE, CALL_CHAT_SAVED_NOTICE, inCallCount, inCallCountAria, LABELS } from '../copy/labels';
+import { CALL_CHAT_NOTICE, CALL_CHAT_SAVED_NOTICE, LARGE_CALL_NOTICE, inCallCount, inCallCountAria, LABELS } from '../copy/labels';
 import { ERRORS, roomFull } from '../copy/errors';
 import type { GridParticipant } from './VideoGrid';
 
@@ -176,8 +176,6 @@ const INITIAL_MEDIA: RemotePeer['media'] = { status: 'connecting', attempt: 0, m
 
 export const WRONG_PASSWORD_MESSAGE = ERRORS.joinWrongPassword;
 
-// TODO(copy): aviso de chamada grande (não bloqueia; uma vez por chamada).
-const LARGE_CALL_NOTICE = 'Chamadas com conexão direta funcionam melhor com até 4 pessoas.';
 /** Some sozinho depois disto. */
 const LARGE_CALL_NOTICE_MS = 10_000;
 
