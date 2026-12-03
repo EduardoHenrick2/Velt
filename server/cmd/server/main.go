@@ -74,7 +74,17 @@ func main() {
 		log.Print("database ready (schema applied)")
 	}
 
-	h := hub.New(hub.WithMaxRooms(cfg.MaxRooms))
+	// The signaling hub is the single source of truth for who is in which voice
+	// room; with accounts, presence fans that out as voice_state.
+	var presenceHub *presence.Hub
+	hubOpts := []hub.Option{hub.WithMaxRooms(cfg.MaxRooms)}
+	wsOpts := []handler.Option{handler.WithTokens(tokens)}
+	if tokens != nil {
+		presenceHub = presence.New()
+		hubOpts = append(hubOpts, hub.WithRoomObserver(handler.VoiceStateObserver(presenceHub)))
+		wsOpts = append(wsOpts, handler.WithVoiceChannels(presence.GormStore{DB: gdb}))
+	}
+	h := hub.New(hubOpts...)
 	// One per-IP budget for new connections and ICE requests: a join costs one
 	// of each, and the burst covers a group arriving from the same network.
 	joinRate := limit.NewIPRate(cfg.JoinRate, cfg.JoinBurst)
@@ -91,7 +101,6 @@ func main() {
 
 	mux := http.NewServeMux()
 	if tokens != nil {
-		presenceHub := presence.New()
 		chatHub := chat.New()
 		var google *auth.GoogleVerifier
 		if len(cfg.GoogleClientIDs) > 0 {
@@ -138,7 +147,7 @@ func main() {
 			TypingBurst:    4,
 		}))
 	}
-	mux.Handle("/ws", handler.NewWebSocket(h, cfg.AllowedOrigins, handler.WithTokens(tokens), handler.WithLimits(handler.Limits{
+	mux.Handle("/ws", handler.NewWebSocket(h, cfg.AllowedOrigins, append(wsOpts, handler.WithLimits(handler.Limits{
 		Conns:      limit.NewConns(cfg.MaxConnections, cfg.MaxConnectionsPerIP),
 		JoinRate:   joinRate,
 		TrustProxy: cfg.TrustProxy,
@@ -149,7 +158,7 @@ func main() {
 		MessageBurst: cfg.MessageBurst,
 		ChatRate:     cfg.ChatRate,
 		ChatBurst:    cfg.ChatBurst,
-	})))
+	}))...))
 	mux.HandleFunc("/ice-servers", handler.ICEServers(turnCfg, handler.NewOriginPolicy(cfg.AllowedOrigins), joinRate, cfg.TrustProxy))
 	mux.HandleFunc("/health", handler.Health(h))
 

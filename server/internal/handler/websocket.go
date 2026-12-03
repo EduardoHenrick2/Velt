@@ -24,7 +24,8 @@ type WebSocket struct {
 	hub      *hub.Hub
 	upgrader websocket.Upgrader
 	limits   Limits
-	tokens   *auth.Tokens // nil = anonymous mode (no accounts)
+	tokens   *auth.Tokens  // nil = anonymous mode (no accounts)
+	voice    VoiceChannels // nil = rooms are not labeled (no voice_state)
 }
 
 // Limits are the abuse limits applied by the handler (protocol.md, "Limites
@@ -140,6 +141,8 @@ func (s *WebSocket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// The id is the account id: a newer connection of the same account takes
 	// the seat instead of failing with 4002 (reconnects, second device).
 	client.Replace = account != nil
+	// The server owning this voice channel, for voice_state (best effort).
+	client.Scope = s.scopeOf(room)
 	// admit applies the password brute-force limit. Its refusal is temporary:
 	// a legitimate client retries with backoff and gets in once a token is back.
 	err := s.admit(ip, room, userID, password, func(ctx context.Context) error {
@@ -437,8 +440,12 @@ func (s *WebSocket) switchRoom(c *hub.Client, ip string, msg *models.Message) er
 		return err // cannot happen: Validate normalized the payload
 	}
 	from := c.Room
+	scope := ""
+	if req.To != from {
+		scope = s.scopeOf(req.To)
+	}
 	err := s.admit(ip, req.To, c.ID, req.Password, func(ctx context.Context) error {
-		return s.hub.SwitchRoom(ctx, c, req.To, req.Password)
+		return s.hub.SwitchRoomScoped(ctx, c, req.To, scope, req.Password)
 	})
 	if err != nil {
 		return err

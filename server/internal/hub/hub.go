@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"sort"
 	"sync"
 	"sync/atomic"
 
@@ -51,6 +52,12 @@ type Client struct {
 	// connections, whose id is the account id (protocol.md, "Autenticação").
 	Replace bool
 
+	// Scope is the owner of the room the client joins: the id of the server
+	// whose voice channel is the room ("" = unknown, e.g. anonymous mode). It
+	// is read once, by Join, to label a room it creates; RoomObserver only
+	// hears about labeled rooms. Set it before Join.
+	Scope string
+
 	dropped   atomic.Uint64
 	closeCode atomic.Int32 // WebSocket close code to send when Send closes (0 = normal)
 }
@@ -82,18 +89,65 @@ type Hub struct {
 	rooms    map[string]*room // room name -> room
 	maxRooms int              // 0 = unlimited
 	hasher   *roompass.Hasher
+	observer RoomObserver // nil = nobody listens
 }
 
 // room is one call. pass is nil for an open room; otherwise it is the digest
 // set by whoever created the room. pass never changes during the room's life,
-// so its pointer identifies this incarnation of the room.
+// so its pointer identifies this incarnation of the room. scope is the
+// room's owner (see Client.Scope), "" when unknown.
 type room struct {
 	clients map[string]*Client // userID -> client
 	pass    *roompass.Digest
+	scope   string
 }
+
+// Member is one participant of a room, as reported to a RoomObserver.
+type Member struct {
+	ID       string
+	Nickname string
+}
+
+// RoomState is the full participant list of a room right after it changed.
+type RoomState struct {
+	Room  string
+	Scope string // never empty: unlabeled rooms are not reported
+	// Members is sorted by ID; empty when the room emptied (and was removed).
+	Members []Member
+}
+
+// RoomObserver hears every change of a labeled room's participants: join,
+// leave, switch in or out, and replacement by a newer connection of the same
+// account (the list may then repeat). It runs with the hub's write lock held,
+// so per room the calls arrive in the order of the changes. It must not block
+// and must not call back into the Hub.
+type RoomObserver func(RoomState)
 
 // Option configures a Hub.
 type Option func(*Hub)
+
+// WithRoomObserver registers fn to hear about participant changes of rooms
+// with a Scope (protocol.md, "voice_state").
+func WithRoomObserver(fn RoomObserver) Option {
+	return func(h *Hub) { h.observer = fn }
+}
+
+// notifyLocked reports the room's current participants to the observer. r is
+// nil when the room was just removed. The caller holds h.mu for writing.
+func (h *Hub) notifyLocked(name, scope string, r *room) {
+	if h.observer == nil || scope == "" {
+		return
+	}
+	members := []Member{}
+	if r != nil {
+		members = make([]Member, 0, len(r.clients))
+		for id, c := range r.clients {
+			members = append(members, Member{ID: id, Nickname: c.Nickname})
+		}
+		sort.Slice(members, func(i, j int) bool { return members[i].ID < members[j].ID })
+	}
+	h.observer(RoomState{Room: name, Scope: scope, Members: members})
+}
 
 // WithMaxRooms limits how many rooms can exist at once (0 = unlimited). Joining
 // an existing room is always allowed; only creating a new one is refused.
@@ -224,7 +278,7 @@ func (h *Hub) commitJoin(c *Client, pass *roompass.Digest) error {
 		if h.maxRooms > 0 && len(h.rooms) >= h.maxRooms {
 			return ErrTooManyRooms
 		}
-		r = &room{clients: make(map[string]*Client), pass: pass}
+		r = &room{clients: make(map[string]*Client), pass: pass, scope: c.Scope}
 		h.rooms[c.Room] = r
 	} else if r.pass != pass {
 		return errRoomChanged
@@ -237,10 +291,14 @@ func (h *Hub) commitJoin(c *Client, pass *roompass.Digest) error {
 	if !exists && len(r.clients) >= models.MaxRoomUsers {
 		return ErrRoomFull
 	}
+	if r.scope == "" {
+		r.scope = c.Scope // created before the owner could be resolved
+	}
 	if exists {
 		h.evictLocked(r, old)
 	}
 	admitLocked(r, c, c.Room, joinedData)
+	h.notifyLocked(c.Room, r.scope, r)
 	return nil
 }
 
@@ -291,6 +349,12 @@ func admitLocked(r *room, c *Client, roomName string, joinedData []byte) {
 // under h.mu or by the single goroutine that calls Route and SwitchRoom (the
 // connection's read loop), so there is no race.
 func (h *Hub) SwitchRoom(ctx context.Context, c *Client, to, password string) error {
+	return h.SwitchRoomScoped(ctx, c, to, "", password)
+}
+
+// SwitchRoomScoped is SwitchRoom with the destination's owner (see
+// Client.Scope), used to label the destination if the switch creates it.
+func (h *Hub) SwitchRoomScoped(ctx context.Context, c *Client, to, scope, password string) error {
 	for attempt := 0; attempt < joinAttempts; attempt++ {
 		var pass *roompass.Digest
 		if to != c.Room {
@@ -299,7 +363,7 @@ func (h *Hub) SwitchRoom(ctx context.Context, c *Client, to, password string) er
 				return err
 			}
 		}
-		err := h.commitSwitch(c, to, pass)
+		err := h.commitSwitch(c, to, scope, pass)
 		if !errors.Is(err, errRoomChanged) {
 			return err
 		}
@@ -307,7 +371,7 @@ func (h *Hub) SwitchRoom(ctx context.Context, c *Client, to, password string) er
 	return ErrBusy
 }
 
-func (h *Hub) commitSwitch(c *Client, to string, pass *roompass.Digest) error {
+func (h *Hub) commitSwitch(c *Client, to, scope string, pass *roompass.Digest) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -359,7 +423,9 @@ func (h *Hub) commitSwitch(c *Client, to string, pass *roompass.Digest) error {
 	delete(src.clients, c.ID)
 	if len(src.clients) == 0 {
 		delete(h.rooms, from)
+		h.notifyLocked(from, src.scope, nil)
 	} else {
+		h.notifyLocked(from, src.scope, src)
 		var notice, left []byte
 		if m, err := models.NewChannelSwitchLeft(from, c.ID, c.Nickname); err != nil {
 			log.Printf("hub: build channel_switch: %v", err)
@@ -385,8 +451,10 @@ func (h *Hub) commitSwitch(c *Client, to string, pass *roompass.Digest) error {
 
 	// Join the new room.
 	if dst == nil {
-		dst = &room{clients: make(map[string]*Client), pass: pass}
+		dst = &room{clients: make(map[string]*Client), pass: pass, scope: scope}
 		h.rooms[to] = dst
+	} else if dst.scope == "" {
+		dst.scope = scope
 	}
 	if old != nil {
 		h.evictLocked(dst, old)
@@ -402,6 +470,7 @@ func (h *Hub) commitSwitch(c *Client, to string, pass *roompass.Digest) error {
 		joinedData = nil
 	}
 	admitLocked(dst, c, to, joinedData)
+	h.notifyLocked(to, dst.scope, dst)
 	return nil
 }
 
@@ -444,6 +513,9 @@ func (h *Hub) Leave(c *Client) {
 		// The password goes with the room: the next person to arrive creates a
 		// new room and sets a new one.
 		delete(h.rooms, c.Room)
+		h.notifyLocked(c.Room, r.scope, nil)
+	} else {
+		h.notifyLocked(c.Room, r.scope, r)
 	}
 	// Closed under the write lock: senders hold the read lock while sending,
 	// so none can be mid-send on this channel.

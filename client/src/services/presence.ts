@@ -87,6 +87,196 @@ export function groupByRole(members: readonly Member[]): MemberGroup[] {
   })).filter((group) => group.members.length > 0);
 }
 
+// ---------------------------------------------------------------------------
+// Ocupação das salas de voz (protocol.md, "voice_state")
+//
+// Fonte ÚNICA de "quem está em qual sala de voz" para quem está fora da
+// chamada: o hub de sinalização do servidor. Cada evento traz a lista
+// COMPLETA da sala (não é delta). Dentro da chamada, a lista do próprio
+// RoomView (user-joined/user-left) continua valendo para a malha P2P.
+// ---------------------------------------------------------------------------
+
+/** Uma conta dentro de uma sala de voz. */
+export interface VoiceParticipant {
+  userId: string;
+  username: string;
+}
+
+/** voice_state: lista completa de uma sala de voz depois de uma mudança. */
+export interface VoiceStateEvent {
+  type: 'voice_state';
+  serverId: string;
+  channelId: string;
+  participants: VoiceParticipant[];
+  /** true no snapshot enviado ao conectar: não tocar som nem avisar. */
+  snapshot: boolean;
+}
+
+/** Lê um voice_state. Null se a mensagem não for um voice_state bem formado. */
+export function parseVoiceStateEvent(raw: string): VoiceStateEvent | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof value !== 'object' || value === null) return null;
+  const v = value as Record<string, unknown>;
+  const { type, serverId, channelId, participants, snapshot } = v;
+  if (type !== 'voice_state') return null;
+  if (typeof serverId !== 'string' || serverId === '' || typeof channelId !== 'string' || channelId === '') return null;
+  if (!Array.isArray(participants)) return null;
+  const list: VoiceParticipant[] = [];
+  for (const item of participants as unknown[]) {
+    if (typeof item !== 'object' || item === null) return null;
+    const { userId, username } = item as Record<string, unknown>;
+    if (typeof userId !== 'string' || userId === '' || typeof username !== 'string') return null;
+    list.push({ userId, username });
+  }
+  return { type, serverId, channelId, participants: list, snapshot: snapshot === true };
+}
+
+/** serverId → channelId → participantes. Salas vazias não aparecem. */
+export type VoiceOccupancy = Readonly<Record<string, Readonly<Record<string, readonly VoiceParticipant[]>>>>;
+
+/** O que mudou numa sala: para avisos de "fulano entrou na chamada" (T5). */
+export interface VoiceChange {
+  serverId: string;
+  channelId: string;
+  /** Lista completa depois da mudança. */
+  participants: readonly VoiceParticipant[];
+  joined: readonly VoiceParticipant[];
+  left: readonly VoiceParticipant[];
+  /** Veio do snapshot da (re)conexão: não é uma mudança ao vivo. */
+  snapshot: boolean;
+}
+
+const NO_PARTICIPANTS: readonly VoiceParticipant[] = Object.freeze([]);
+const NO_ROOMS: Readonly<Record<string, readonly VoiceParticipant[]>> = Object.freeze({});
+
+/**
+ * Aplica um voice_state: substitui a lista da sala (ou a remove, se vazia).
+ * Devolve um objeto novo só se algo mudou; o recebido não é alterado.
+ */
+export function applyVoiceState(state: VoiceOccupancy, event: VoiceStateEvent): VoiceOccupancy {
+  const rooms = state[event.serverId] ?? NO_ROOMS;
+  const before = rooms[event.channelId] ?? NO_PARTICIPANTS;
+  if (sameParticipants(before, event.participants)) return state;
+
+  const nextRooms: Record<string, readonly VoiceParticipant[]> = { ...rooms };
+  if (event.participants.length === 0) delete nextRooms[event.channelId];
+  else nextRooms[event.channelId] = Object.freeze([...event.participants]);
+
+  const next: Record<string, Readonly<Record<string, readonly VoiceParticipant[]>>> = { ...state };
+  if (Object.keys(nextRooms).length === 0) delete next[event.serverId];
+  else next[event.serverId] = nextRooms;
+  return next;
+}
+
+function sameParticipants(a: readonly VoiceParticipant[], b: readonly VoiceParticipant[]): boolean {
+  return a.length === b.length && a.every((p, i) => p.userId === b[i]?.userId && p.username === b[i]?.username);
+}
+
+/** Quem entrou e quem saiu entre duas listas (por userId). */
+export function diffParticipants(
+  before: readonly VoiceParticipant[],
+  after: readonly VoiceParticipant[],
+): { joined: VoiceParticipant[]; left: VoiceParticipant[] } {
+  const was = new Set(before.map((p) => p.userId));
+  const is = new Set(after.map((p) => p.userId));
+  return {
+    joined: after.filter((p) => !was.has(p.userId)),
+    left: before.filter((p) => !is.has(p.userId)),
+  };
+}
+
+/** Participantes de uma sala de voz (lista vazia estável se ninguém). */
+export function selectVoiceParticipants(
+  state: VoiceOccupancy,
+  serverId: string | undefined,
+  channelId: string | undefined,
+): readonly VoiceParticipant[] {
+  if (!serverId || !channelId) return NO_PARTICIPANTS;
+  return state[serverId]?.[channelId] ?? NO_PARTICIPANTS;
+}
+
+/** Salas ocupadas de um servidor: channelId → participantes (objeto vazio estável se nenhuma). */
+export function selectServerVoiceRooms(
+  state: VoiceOccupancy,
+  serverId: string | undefined,
+): Readonly<Record<string, readonly VoiceParticipant[]>> {
+  if (!serverId) return NO_ROOMS;
+  return state[serverId] ?? NO_ROOMS;
+}
+
+export interface VoiceStore {
+  /** Estado atual (imutável; muda de referência só quando algo muda). */
+  getSnapshot(): VoiceOccupancy;
+  /** Avisa a cada mudança de estado. Devolve a função para cancelar. */
+  subscribe(listener: () => void): () => void;
+  /** Avisa cada sala que mudou, com quem entrou e saiu. Devolve a função para cancelar. */
+  onChange(listener: (change: VoiceChange) => void): () => void;
+  /** Aplica um voice_state vindo do servidor. */
+  apply(event: VoiceStateEvent): void;
+  /** Esquece tudo (nova conexão de presença: o snapshot vem em seguida; ou logout). */
+  reset(): void;
+}
+
+/** Store de ocupação das salas de voz, sem React (testável com node --test). */
+export function createVoiceStore(): VoiceStore {
+  let state: VoiceOccupancy = {};
+  const listeners = new Set<() => void>();
+  const changeListeners = new Set<(change: VoiceChange) => void>();
+
+  const notify = (): void => {
+    for (const listener of [...listeners]) listener();
+  };
+
+  return {
+    getSnapshot: () => state,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    onChange(listener) {
+      changeListeners.add(listener);
+      return () => changeListeners.delete(listener);
+    },
+    apply(event) {
+      const before = selectVoiceParticipants(state, event.serverId, event.channelId);
+      const next = applyVoiceState(state, event);
+      if (next === state) return;
+      state = next;
+      const after = selectVoiceParticipants(state, event.serverId, event.channelId);
+      const { joined, left } = diffParticipants(before, after);
+      const change: VoiceChange = {
+        serverId: event.serverId,
+        channelId: event.channelId,
+        participants: after,
+        joined,
+        left,
+        snapshot: event.snapshot,
+      };
+      notify();
+      for (const listener of [...changeListeners]) {
+        try {
+          listener(change);
+        } catch (error) {
+          console.error('[Velt] Presença: listener de voz falhou', error);
+        }
+      }
+    },
+    reset() {
+      if (Object.keys(state).length === 0) return;
+      state = {};
+      notify();
+    },
+  };
+}
+
+/** Store única do app, alimentada pela conexão /ws/presence (usePresence). */
+export const voiceStore: VoiceStore = createVoiceStore();
+
 /** URL do WebSocket de presença: mesmo servidor da sinalização, caminho /ws/presence. */
 export function buildPresenceUrl(baseUrl: string, token: string): string {
   const url = new URL('/ws/presence', baseUrl);

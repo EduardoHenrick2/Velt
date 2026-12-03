@@ -1,11 +1,21 @@
 // client/src/hooks/useVeltMembers.ts
 //
 // Lista de membros online e a conexão de presença que a mantém em tempo real.
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { api } from '../services/api';
-import { applyMemberUpdate, buildPresenceUrl, parsePresenceEvent } from '../services/presence';
+import {
+  applyMemberUpdate,
+  buildPresenceUrl,
+  parsePresenceEvent,
+  parseVoiceStateEvent,
+  selectServerVoiceRooms,
+  selectVoiceParticipants,
+  voiceStore,
+  type VoiceChange,
+  type VoiceParticipant,
+} from '../services/presence';
 import { ReconnectTracker } from '../services/reconnectPolicy';
 import { SIGNALING_BASE_URL } from '../services/webrtcConfig';
 import type { Member } from '../types/api';
@@ -67,10 +77,17 @@ export function usePresence(): boolean {
         setConnected(true);
         // Quem entrou ou saiu enquanto estava fora do ar não chegou por evento.
         void queryClient.invalidateQueries({ queryKey: ['members'] });
+        // Ocupação de voz: o servidor manda um snapshot logo após conectar.
+        voiceStore.reset();
       };
 
       ws.onmessage = (message: MessageEvent<unknown>) => {
         if (socket !== ws || typeof message.data !== 'string') return;
+        const voice = parseVoiceStateEvent(message.data);
+        if (voice) {
+          voiceStore.apply(voice);
+          return;
+        }
         const event = parsePresenceEvent(message.data);
         if (!event) return;
         // Só atualiza listas já carregadas: as outras são buscadas inteiras ao abrir.
@@ -108,8 +125,56 @@ export function usePresence(): boolean {
         ws.close();
       }
       setConnected(false);
+      // Logout ou troca de conta: a ocupação de outra sessão não vale mais.
+      voiceStore.reset();
     };
   }, [token, queryClient, logout]);
 
   return connected;
+}
+
+// ---------------------------------------------------------------------------
+// Ocupação das salas de voz (protocol.md, "voice_state"). Fonte ÚNICA para o
+// contador "X / 6" dos cards de sala e para avisos de entrada em chamada de
+// quem está fora dela. Alimentada por usePresence (precisa estar montado).
+// ---------------------------------------------------------------------------
+
+/**
+ * Quem está agora na sala de voz `channelId` do servidor `serverId`.
+ * Lista vazia (referência estável) se ninguém, ou se algum id faltar.
+ * Inclui você quando você está na sala.
+ */
+export function useVoiceParticipants(
+  serverId: string | undefined,
+  channelId: string | undefined,
+): readonly VoiceParticipant[] {
+  const getSnapshot = useCallback(
+    () => selectVoiceParticipants(voiceStore.getSnapshot(), serverId, channelId),
+    [serverId, channelId],
+  );
+  return useSyncExternalStore(voiceStore.subscribe, getSnapshot, getSnapshot);
+}
+
+/** Salas de voz ocupadas do servidor: channelId → participantes (salas vazias não aparecem). */
+export function useServerVoiceRooms(
+  serverId: string | undefined,
+): Readonly<Record<string, readonly VoiceParticipant[]>> {
+  const getSnapshot = useCallback(
+    () => selectServerVoiceRooms(voiceStore.getSnapshot(), serverId),
+    [serverId],
+  );
+  return useSyncExternalStore(voiceStore.subscribe, getSnapshot, getSnapshot);
+}
+
+/**
+ * Chama `listener` a cada mudança numa sala de voz (quem entrou/saiu).
+ * Ignore `change.snapshot === true` para avisos/sons: é o estado inicial da
+ * conexão, não uma entrada ao vivo. O listener mais recente é sempre usado.
+ */
+export function useVoiceChanges(listener: (change: VoiceChange) => void): void {
+  const ref = useRef(listener);
+  useEffect(() => {
+    ref.current = listener;
+  }, [listener]);
+  useEffect(() => voiceStore.onChange((change) => ref.current(change)), []);
 }

@@ -334,8 +334,25 @@ Presença por servidor, separada da sinalização: `/ws` só existe dentro de um
 ```
 
 - `member_update` vai para todas as conexões de membros do servidor quando a conta passa a ter alguma conexão (`online`) ou perde a última (`offline`). Várias abas da mesma conta contam como uma presença. Quando alguém entra pelo convite, os membros online recebem o `online` dele com `role: member`.
-- O estado fica em memória do processo (uma instância). Ao conectar não há snapshot: o cliente busca `GET /api/servers/{id}/members` e refaz a busca a cada reconexão.
+- O estado fica em memória do processo (uma instância). Ao conectar não há snapshot de `member_update`: o cliente busca `GET /api/servers/{id}/members` e refaz a busca a cada reconexão. (Para as salas de voz há snapshot: ver `voice_state` abaixo.)
 - Os eventos só chegam para servidores de que a conta era membro ao conectar, mais os que ela entrar depois pelo convite.
+
+### `voice_state` (ocupação das salas de voz)
+
+Quem está em qual sala de voz do servidor, para quem está fora da chamada (contador do card da sala, aviso de "fulano entrou na chamada"). A fonte é o hub de sinalização (`/ws`): o evento sai no mesmo instante em que a sala muda, na mesma seção crítica que gera `user-joined`/`user-left`/`channel_switch`.
+
+```json
+{ "type": "voice_state", "serverId": "uuid", "channelId": "uuid", "participants": [ { "userId": "uuid", "username": "string" } ], "snapshot": true }
+```
+
+- `participants` é a lista COMPLETA da sala depois da mudança (não é um delta). Lista vazia = sala vazia. A ordem é por `userId` e não tem significado. O cliente substitui o que tinha para esse `channelId`; para notificar entradas e saídas, compara com a lista anterior.
+- Enviado a todas as conexões de presença do servidor dono do canal sempre que alguém entra na sala, sai (inclusive por queda, detectada em até 25 s), troca de sala (`channel_switch` gera um evento para cada uma das duas salas) ou é substituído por outra conexão da mesma conta (a lista não muda, mas o evento pode se repetir).
+- **Snapshot:** ao conectar em `/ws/presence`, logo depois de se inscrever em cada servidor, a conexão recebe um `voice_state` com `"snapshot": true` para cada sala de voz ocupada desse servidor. Salas vazias não aparecem no snapshot. O mesmo vale para um servidor em que a conta entra pelo convite com a conexão aberta. Eventos ao vivo não têm o campo `snapshot` (ou vêm com `false`): o cliente não deve tocar som nem mostrar aviso para um snapshot.
+- Garantia de ordem: para uma mesma conexão de presença, os eventos de uma sala chegam na ordem em que as mudanças aconteceram, e o snapshot chega antes de qualquer evento ao vivo desse servidor. Ao reconectar, o cliente descarta o que tinha e espera o snapshot novo.
+- `username` é o nome da conta (o mesmo do `user-joined` com token). Uma conta com duas abas em salas diferentes aparece nas duas.
+- Só salas de voz de servidores (a sala do `/ws` cujo nome é o `id` de um canal de voz) geram `voice_state`. O servidor descobre o servidor dono do canal no banco ao entrar na sala; se a consulta falhar, a chamada funciona normalmente, mas essa sala não aparece na ocupação. Sem contas (modo anônimo) não há `voice_state`.
+- Limitação (a mesma da sinalização, "Autenticação"): o `/ws` ainda não confere se quem entra é membro do servidor, então alguém que conheça o `id` do canal aparece na ocupação. Salas com senha também aparecem (a senha protege a chamada, não a lista de quem está nela).
+- Clientes antigos ignoram `type` desconhecido.
 
 ## HTTP: mensagens dos canais de texto
 
