@@ -23,6 +23,11 @@ export interface AuthContextValue {
   login: (email: string, password: string) => Promise<void>;
   register: (username: string, email: string, password: string, termsVersion?: string) => Promise<void>;
   logout: () => void;
+  /**
+   * Atualiza os dados da conta logada (ex.: avatarUrl depois do upload) sem
+   * trocar o token. Salva na sessão: outras abas acompanham. Sem login, não faz nada.
+   */
+  updateUser: (patch: Partial<Pick<AuthUser, 'username' | 'avatarUrl'>>) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -92,9 +97,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('storage', onStorage);
   }, [queryClient]);
 
+  const updateUser = useCallback((patch: Partial<Pick<AuthUser, 'username' | 'avatarUrl'>>): void => {
+    setSession((current) => {
+      if (!current) return current;
+      const next: Session = { ...current, user: { ...current.user, ...patch } };
+      saveSession(browserSessionStorage(), next);
+      return next;
+    });
+  }, []);
+
   const value = useMemo<AuthContextValue>(
-    () => ({ user: session?.user ?? null, token, login, register, logout }),
-    [session, token, login, register, logout],
+    () => ({ user: session?.user ?? null, token, login, register, logout, updateUser }),
+    [session, token, login, register, logout, updateUser],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
