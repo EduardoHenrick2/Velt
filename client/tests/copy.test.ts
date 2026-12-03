@@ -138,8 +138,8 @@ test('erros: sala cheia e avatar usam os limites passados', () => {
   assert.match(errors.roomFull(6), /máximo de 6 pessoas/);
   assert.match(errors.avatarTooLarge(), /5 MB/);
   assert.match(errors.avatarTooLarge(2), /2 MB/);
-  assert.equal(errors.ERRORS.avatarHint, 'PNG, JPG ou WebP, até 5 MB.');
-  assert.match(errors.ERRORS.avatarInvalidType, /PNG, JPG ou WebP\.$/);
+  assert.equal(errors.ERRORS.avatarHint, 'PNG, JPG ou GIF, até 5 MB.');
+  assert.match(errors.ERRORS.avatarInvalidType, /PNG, JPG ou GIF\.$/);
 });
 
 // --- T21: tooltips ----------------------------------------------------------
@@ -289,4 +289,11 @@ test('index reexporta todos os módulos sem colisão de nomes', async () => {
   for (const f of files) assert.ok(src.includes(`export * from './${f}';`), f);
   const names = [emptyStates, errors, tooltips, onboarding, labels].flatMap((m) => Object.keys(m));
   assert.equal(new Set(names).size, names.length, 'nomes exportados repetidos entre módulos');
+});
+
+test('aviso de chat salvo (T7) e o de chat não salvo coexistem', () => {
+  assert.match(labels.CALL_CHAT_SAVED_NOTICE, /ficam salvas/);
+  assert.match(labels.CALL_CHAT_SAVED_NOTICE, /membros/);
+  assert.equal(sentenceCount(labels.CALL_CHAT_SAVED_NOTICE), 1);
+  assert.notEqual(labels.CALL_CHAT_SAVED_NOTICE, labels.CALL_CHAT_NOTICE);
 });

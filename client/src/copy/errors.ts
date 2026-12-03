@@ -14,7 +14,7 @@ export const RECONNECT_MAX_ATTEMPTS = 5;
 
 /** Limite e formatos aceitos no upload de avatar (alinhar com o backend do T4). */
 export const AVATAR_MAX_MB = 5;
-export const AVATAR_FORMATS = ['PNG', 'JPG', 'WebP'] as const;
+export const AVATAR_FORMATS = ['PNG', 'JPG', 'GIF'] as const;
 
 export const ERRORS = {
   // --- Conexão (bugfixer T2 / ui-cleaner T15) --------------------------------

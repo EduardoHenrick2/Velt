@@ -126,10 +126,14 @@ export function roleBadge(role: ServerRole): string {
   return ROLE_BADGE[role];
 }
 
-// --- Chat da chamada não é salvo (T24, enquanto T7 não sai) -----------------
-// Aviso FIXO no topo do painel de chat da chamada (RoomView.tsx:1110-1125),
-// substituindo o texto escondido em ChatMessageList.tsx:125.
+// --- Aviso fixo no topo do painel de chat da chamada (T24/T7) ---------------
+// RoomView.tsx:1110-1125, substituindo o texto escondido em ChatMessageList.tsx:125.
+
+// Modo anônimo/sem conta: o chat da chamada não é salvo.
 export const CALL_CHAT_NOTICE = 'As mensagens desta chamada não são salvas e somem quando você sai.';
+
+// T7 aprovado: com conta, o chat da chamada fica salvo no servidor.
+export const CALL_CHAT_SAVED_NOTICE = 'As mensagens desta chamada ficam salvas e os membros do servidor podem ver.';
 
 // --- Avisos de entrada/saída na chamada (T24; usados pelo T5) ---------------
 // Toast/CallStatusBar — substitui as linhas "X entrou na sala." no chat
