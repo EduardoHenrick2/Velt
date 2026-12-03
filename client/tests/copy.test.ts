@@ -23,6 +23,7 @@ const JARGON = [
   /\bpeers?\b/i,
   /\btl;dr\b/i,
   /ef[êe]mer[ao]/i,
+  /datachannel/i,
 ];
 
 /**
@@ -351,4 +352,44 @@ test('T25: erros de renomear e do chat salvo da chamada', () => {
     assert.ok(e.action.length > 0);
   }
   assert.equal(errors.ERRORS.callChatSendFailed.action, 'Reenviar');
+});
+
+// --- T25: jargão restante nos componentes corrigidos ------------------------
+
+test('T25: textos novos sem jargão', () => {
+  assertNoJargon('labels (T25)', {
+    a: labels.SETTINGS_COPY, b: labels.SUMMARY_COPY, c: labels.COLLAB_COPY,
+    d: labels.bitratePerPerson(4), e: labels.assistantsCount(5), f: labels.collabConnected(2, 3),
+    g: labels.peopleCount(1), h: labels.peopleCount(4),
+  });
+  assert.equal(labels.bitratePerPerson(4), '4 Mbps por pessoa');
+  assert.equal(labels.assistantsCount(5), 'Assistentes do Velt (5)');
+  assert.equal(labels.collabConnected(2, 3), '2/3 conectados');
+  assert.equal(labels.peopleCount(1), '1 pessoa');
+  assert.equal(labels.peopleCount(4), '4 pessoas');
+});
+
+test('T25: componentes corrigidos não mostram P2P/Swarm/TL;DR/DataChannel/peers em texto', async () => {
+  const { readFileSync } = await import('node:fs');
+  const files = [
+    'SettingsModal.tsx', 'layout/TextChannelView.tsx', 'layout/FriendsView.tsx',
+    'QualityIndicator.tsx', 'CollabWorkspace.tsx',
+  ];
+  // Texto de usuário = literal entre aspas/crases, texto JSX entre > e < (inclusive
+  // ao redor de {expressões}) ou linha só de texto JSX quebrada em várias linhas.
+  const literal = /(['"`])((?:(?!\1).)*)\1|>([^<>]+)<|^([^=(){};<>'"`]+)$/g;
+  const bad = /\b(P2P|Swarm|TL;DR|DataChannel|WebRTC|peers?|mesh)\b|Ef[êe]mer/i;
+  for (const f of files) {
+    const src = readFileSync(new URL(`../src/components/${f}`, import.meta.url), 'utf8');
+    src.split(/\r?\n/).forEach((line, i) => {
+      const code = line.trim();
+      if (/^(\/\/|\*|\/\*|\{\/\*|import\b|\} from)/.test(code)) return;
+      for (const m of code.matchAll(literal)) {
+        const text = (m[2] ?? m[3] ?? m[4] ?? '').replace(/\{[^}]*\}/g, ' ').trim();
+        // Ignora chaves/ids técnicos (sem espaço e só minúsculas/hífen), ex.: 'swarm', 'velt-collab'.
+        if (/^[a-z0-9_.:\/-]*$/.test(text)) continue;
+        assert.doesNotMatch(text, bad, `${f}:${i + 1}: "${text}"`);
+      }
+    });
+  }
 });

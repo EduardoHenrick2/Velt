@@ -52,7 +52,13 @@ import { ChannelMessageItem, PendingMessageItem } from '../chat/ChannelMessageIt
 import { Button } from '../ui/Button';
 import { Tooltip } from '../ui/Tooltip';
 import { TOOLTIPS } from '../../copy/tooltips';
-import { onlineInServerCount } from '../../copy/labels';
+import {
+  createTemporaryRoomFor,
+  joinedTemporaryRoom,
+  onlineInServerCount,
+  SUMMARY_COPY,
+  temporaryRoomCreated,
+} from '../../copy/labels';
 import { ERRORS } from '../../copy/errors';
 
 export interface TextChannelViewProps {
@@ -306,7 +312,7 @@ function TextChannelWorkspace({
         messages: recentTopicMessages,
         creatorUserId: user?.id,
       });
-      notify(`Sala efêmera "${created.title}" criada!`);
+      notify(temporaryRoomCreated(created.title));
       return;
     }
 
@@ -324,7 +330,7 @@ function TextChannelWorkspace({
     if (primaryVoiceChannel) {
       onEnterVoice(primaryVoiceChannel);
     } else {
-      notify(`Você entrou na sala efêmera "${activeContextRoom.title}".`);
+      notify(joinedTemporaryRoom(activeContextRoom.title));
     }
   };
 
@@ -348,7 +354,7 @@ function TextChannelWorkspace({
       if (primaryVoiceChannel) {
         onEnterVoice(primaryVoiceChannel);
       } else {
-        notify(`Você entrou na sala efêmera "${rec.label}".`);
+        notify(joinedTemporaryRoom(rec.label));
       }
     }
   };
@@ -417,8 +423,8 @@ function TextChannelWorkspace({
             aria-expanded={showTldrCard}
             title={
               tldr
-                ? 'Mostrar ou ocultar TL;DR gerado pelo Swarm'
-                : 'TL;DR Swarm (disponível a partir de 3 mensagens)'
+                ? SUMMARY_COPY.toggle
+                : SUMMARY_COPY.unavailable
             }
             className={cn(
               'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition',
@@ -428,7 +434,7 @@ function TextChannelWorkspace({
             )}
           >
             <FileText className="h-3.5 w-3.5 text-[#06d6f0]" aria-hidden="true" />
-            <span>TL;DR</span>
+            <span>{SUMMARY_COPY.button}</span>
             {tldrPinned && <Pin className="h-3 w-3 text-[#06d6f0]" aria-hidden="true" />}
           </button>
 
@@ -963,7 +969,7 @@ function ChannelChatArea({
                     {!activeContextRoomTopic ? (
                       <>
                         <Plus className="h-3 w-3" aria-hidden="true" />
-                        <span>Criar Sala Efêmera: {hotTopic.title}</span>
+                        <span>{createTemporaryRoomFor(hotTopic.title)}</span>
                       </>
                     ) : activeContextRoomTopic !== hotTopic.topic ? (
                       <>
@@ -1032,13 +1038,13 @@ function ChannelChatArea({
             {/* Curadoria Automática — TL;DR gerado pelo Swarm (Feature 2) */}
             {showTldrCard && (
               <section
-                aria-label="TL;DR gerado pelo Swarm"
+                aria-label={SUMMARY_COPY.title}
                 className="space-y-1.5 rounded-xl border border-[#06d6f0]/35 bg-[#0a1622] p-2.5 sm:space-y-2 sm:p-3"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-semibold text-[#06d6f0]">
                     <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>TL;DR gerado pelo Swarm</span>
+                    <span>{SUMMARY_COPY.title}</span>
                     {tldr && (
                       <span className="rounded-full bg-[#06d6f0]/12 px-2 py-0.5 font-mono text-[10px] text-[#7fe7f6]">
                         {tldr.messageCount} msgs
@@ -1112,7 +1118,7 @@ function ChannelChatArea({
                   </>
                 ) : (
                   <p className="text-xs text-[#8ba1b8]">
-                    O Swarm precisa de pelo menos 3 mensagens carregadas neste canal para gerar um resumo automático.
+                    {SUMMARY_COPY.needsMessages}
                   </p>
                 )}
               </section>

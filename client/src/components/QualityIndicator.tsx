@@ -2,6 +2,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import { cn, formatBitrate, formatLatency } from '../lib/utils';
+import { LABELS } from '../copy/labels';
 import type { ConnectionQuality, WebRTCStats } from '../hooks/useWebRTCStats';
 
 export interface QualityIndicatorProps {
@@ -54,7 +55,7 @@ export const QualityIndicator = memo(function QualityIndicator({
   stats,
   showDetails = false,
   variant = 'default',
-  networkLabel = 'P2P',
+  networkLabel = LABELS.directShort,
   className,
 }: QualityIndicatorProps) {
   const hasLatency = stats.latency > 0;

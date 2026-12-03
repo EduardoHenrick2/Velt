@@ -35,7 +35,7 @@ import {
 } from 'lucide-react';
 import { initialsFor } from '../../lib/avatar';
 import { cn } from '../../lib/utils';
-import { LABELS } from '../../copy/labels';
+import { LABELS, peopleCount } from '../../copy/labels';
 import {
   friendFromMember,
   getPresenceStatusMeta,
@@ -1402,7 +1402,7 @@ export function FriendsView({
                   </div>
                 </div>
                 <span className="rounded-full border border-velt-accent/25 bg-velt-accent/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-velt-accent">
-                  Semanal • {serendipity.randomCoffee.participants.length} peers
+                  Semanal • {peopleCount(serendipity.randomCoffee.participants.length)}
                 </span>
               </div>
 
@@ -1713,7 +1713,7 @@ export function FriendsView({
                     Inicie uma conversa direta com{' '}
                     <strong className="text-velt-text-primary">{selectedSummary.username}</strong>{' '}
                     ou clique em <strong className="text-velt-accent">Ligar</strong> para abrir uma
-                    chamada P2P.
+                    chamada.
                   </div>
                 ) : (
                   selectedMessages.map((m) => (

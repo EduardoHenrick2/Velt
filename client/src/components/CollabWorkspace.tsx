@@ -43,6 +43,7 @@ import {
 } from 'lucide-react';
 
 import { cn } from '../lib/utils';
+import { COLLAB_COPY, collabConnected } from '../copy/labels';
 import {
   COLLAB_COLORS,
   COLLAB_LANGUAGES,
@@ -804,7 +805,7 @@ export function CollabWorkspace({
 
   return (
     <section
-      aria-label="Workspace colaborativo P2P"
+      aria-label={COLLAB_COPY.region}
       className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-[#192b3d] bg-[#070b10] text-[#e6f1f8]"
     >
       {/* Header do Workspace Colaborativo: Abas, Presença DataChannel, Qualidade Adaptativa e Replay */}
@@ -854,15 +855,15 @@ export function CollabWorkspace({
                 ? 'border-[#10b981]/40 bg-[#10b981]/10 text-[#34d399]'
                 : 'border-[#1e3145] bg-[#0c131d] text-[#8ba1b8]',
             )}
-            title="Transporte direto via WebRTC DataChannel (velt-collab)"
+            title={COLLAB_COPY.syncTooltip}
           >
             <Radio className="h-3 w-3 shrink-0" aria-hidden="true" />
             <span>
               {dataChannelOpenCount > 0
-                ? `DataChannel ${dataChannelOpenCount}/${Math.max(1, peerCount)} P2P`
+                ? collabConnected(dataChannelOpenCount, Math.max(1, peerCount))
                 : peerCount > 0
-                  ? 'DataChannel sincronizando...'
-                  : 'DataChannel pronto'}
+                  ? COLLAB_COPY.syncing
+                  : COLLAB_COPY.ready}
             </span>
           </span>
 

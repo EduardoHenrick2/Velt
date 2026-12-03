@@ -247,3 +247,85 @@ export const RENAME_SERVER = {
 export function serverRenamed(newName: string): string {
   return `Agora o servidor se chama "${newName}".`;
 }
+
+// --- T25: textos que ainda tinham jargão ------------------------------------
+
+export const SETTINGS_COPY = {
+  // SettingsModal.tsx:80 — aba (era "Integrações & Swarm")
+  tabIntegrations: 'Integrações e assistentes',
+  // SettingsModal.tsx:114 — qualidade "Auto" (era "Adapta pela malha P2P")
+  qualityAutoHint: 'Ajusta sozinho conforme a conexão de quem está na chamada',
+  // SettingsModal.tsx:175-176 — simulação de cenários (era "Squad 3 peers", "Grupo 5 peers")
+  scenarioSmallGroup: 'Grupo pequeno, 3 pessoas (55ms)',
+  scenarioGroup: 'Grupo, 5 pessoas (110ms)',
+  // SettingsModal.tsx:444/454 (era "Squad (3 peers)", "Grupo (5 peers)")
+  smallGroup: 'Grupo pequeno (3 pessoas)',
+  group: 'Grupo (5 pessoas)',
+  // SettingsModal.tsx:490 — subtítulo sem status (era "Painel contextual Velt Swarm")
+  profileSubtitle: 'Seu perfil e preferências',
+  // SettingsModal.tsx:933 — economia de dados (era "...por peer...")
+  dataSaverHint: 'Limita o vídeo a 480p para gastar menos internet e processador.',
+  // SettingsModal.tsx:1307 (era "Swarm Audit Log")
+  activityLog: 'Registro de atividades',
+} as const;
+
+/** SettingsModal.tsx:957 — "4 Mbps por pessoa" (era "Mbps/peer"). */
+export function bitratePerPerson(mbps: number | string): string {
+  return `${mbps} Mbps por pessoa`;
+}
+
+/** SettingsModal.tsx:1616 — "Assistentes do Velt (5)" (era "Velt Swarm (N Agentes)"). */
+export function assistantsCount(n: number): string {
+  return `Assistentes do Velt (${n})`;
+}
+
+export const SUMMARY_COPY = {
+  // TextChannelView.tsx:420 (era "Mostrar ou ocultar TL;DR gerado pelo Swarm")
+  toggle: 'Mostrar ou esconder o resumo da conversa',
+  // TextChannelView.tsx:421 (era "TL;DR Swarm (disponível a partir de 3 mensagens)")
+  unavailable: 'Resumo disponível a partir de 3 mensagens',
+  // TextChannelView.tsx:431 (botão, era "TL;DR")
+  button: 'Resumo',
+  // TextChannelView.tsx:1035/1041 (era "TL;DR gerado pelo Swarm")
+  title: 'Resumo automático',
+  // TextChannelView.tsx:1059 (X do painel)
+  hide: 'Esconder resumo',
+  // TextChannelView.tsx:1115 (era "O Swarm precisa de pelo menos 3 mensagens...")
+  needsMessages: 'O resumo aparece quando o canal tiver pelo menos 3 mensagens.',
+} as const;
+
+export const COLLAB_COPY = {
+  // CollabWorkspace.tsx:807 (era "Workspace colaborativo P2P")
+  region: 'Área de trabalho compartilhada',
+  // CollabWorkspace.tsx:857 (era "Transporte direto via WebRTC DataChannel (velt-collab)")
+  syncTooltip: 'As mudanças vão direto para quem está na chamada',
+  // CollabWorkspace.tsx:864 (era "DataChannel sincronizando...")
+  syncing: 'Sincronizando…',
+  // CollabWorkspace.tsx:865 (era "DataChannel pronto")
+  ready: 'Pronto para editar junto',
+} as const;
+
+/** CollabWorkspace.tsx:862 — "2/3 conectados" (era "DataChannel 2/3 P2P"). */
+export function collabConnected(open: number, total: number): string {
+  return `${open}/${total} conectados`;
+}
+
+/** FriendsView.tsx:1405 — "4 pessoas" (era "N peers"). */
+export function peopleCount(n: number): string {
+  return `${n} ${n === 1 ? 'pessoa' : 'pessoas'}`;
+}
+
+// TextChannelView.tsx:309 — toast (era 'Sala efêmera "X" criada!')
+export function temporaryRoomCreated(title: string): string {
+  return `Sala temporária "${title}" criada!`;
+}
+
+// TextChannelView.tsx:327/:351 — toast (era 'Você entrou na sala efêmera "X".')
+export function joinedTemporaryRoom(title: string): string {
+  return `Você entrou na sala temporária "${title}".`;
+}
+
+// TextChannelView.tsx:966 — botão da sugestão (era "Criar Sala Efêmera: X")
+export function createTemporaryRoomFor(topic: string): string {
+  return `Criar sala temporária: ${topic}`;
+}
