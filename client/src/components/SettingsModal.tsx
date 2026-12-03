@@ -35,7 +35,9 @@ import {
   User,
   X,
 } from 'lucide-react';
+import { useAuth } from '../hooks/useAuth';
 import { useMediaDevices } from '../hooks/useMediaDevices';
+import { api } from '../services/api';
 import { cn } from '../lib/utils';
 import { A11Y_TEXT_SCALES, DEFAULT_A11Y_PREFS } from '../services/a11yPrefs';
 import type { A11yPrefs } from '../services/a11yPrefs';
@@ -60,6 +62,7 @@ import {
 import type { AuthUser } from '../types/api';
 import { SUPPORTS_AUDIO_OUTPUT } from './DeviceSelector';
 import type { LobbyDeviceKind } from './PreCallLobby';
+import { AvatarUploader } from './AvatarUploader';
 import { PushToTalkSettings } from './PushToTalkSettings';
 import { Avatar } from './ui/Avatar';
 import { Button } from './ui/Button';
@@ -299,6 +302,13 @@ export function SettingsModal({
   const [shieldKeywordInput, setShieldKeywordInput] = useState('');
   const tabBaseId = useId();
   const devices = useMediaDevices(open, stream);
+  const { token, updateUser } = useAuth();
+  // Envia a foto (PUT /api/me/avatar) e atualiza a conta logada sem relogar.
+  const uploadAvatar = async (file: File): Promise<string> => {
+    const { user: updated } = await api.uploadAvatar(token ?? '', file);
+    updateUser({ username: updated.username, avatarUrl: updated.avatarUrl });
+    return updated.avatarUrl ?? '';
+  };
 
   const {
     profile,
@@ -534,8 +544,8 @@ export function SettingsModal({
             {tab === 'identity' && (
               <div className="space-y-5">
                 <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#15212e] bg-[#0c131d] p-4">
-                  <div className="flex min-w-0 items-center gap-3.5">
-                    <Avatar name={user.username} size={64} src={user.avatarUrl} decorative />
+                  <div className="flex min-w-0 flex-wrap items-center gap-3.5">
+                    <AvatarUploader name={user.username} currentSrc={user.avatarUrl} upload={uploadAvatar} />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="truncate font-display text-xl font-bold text-velt-text-primary">

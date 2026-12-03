@@ -115,6 +115,11 @@ export interface RoomViewProps {
   focusMode?: boolean;
   /** Voltar à tela do servidor mantendo a chamada ativa em segundo plano. */
   onBack?: () => void;
+  /**
+   * Foto de cada conta (userId → avatarUrl), da lista de membros. Com conta, o
+   * userId da sinalização é o da conta; anônimos ficam com as iniciais.
+   */
+  memberAvatars?: ReadonlyMap<string, string | null>;
 }
 
 interface RemotePeer {
@@ -352,6 +357,7 @@ export function RoomView({
   ptt,
   focusMode = false,
   onBack,
+  memberAvatars,
 }: RoomViewProps) {
   const [peers, setPeers] = useState<Map<string, RemotePeer>>(new Map());
   const peersRef = useRef(peers);
@@ -1150,7 +1156,13 @@ export function RoomView({
                     className="flex items-center justify-between gap-2 rounded-xl border border-[#152232] bg-[#0f1924] px-2.5 py-2"
                   >
                     <div className="flex min-w-0 items-center gap-2">
-                      <Avatar name={p.nickname} size={24} decorative className="border-[#0f1924]" />
+                      <Avatar
+                        name={p.nickname}
+                        size={24}
+                        src={memberAvatars?.get(p.userId) ?? null}
+                        decorative
+                        className="border-[#0f1924]"
+                      />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <span className="truncate font-medium text-[#e6f1f8]">

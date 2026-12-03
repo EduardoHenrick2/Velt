@@ -148,6 +148,8 @@ export function App() {
   const [prefs, setPrefs] = useState<LobbyPrefs>(() => loadLobbyPrefs(browserStorage()));
   const [session, setSession] = useState<Session | null>(null);
   const [callExpanded, setCallExpanded] = useState(false);
+  // Membros do servidor DA CHAMADA (pode não ser o aberto na tela): fotos na lista de participantes.
+  const callMembersQuery = useMembers(session?.serverId);
   // "Fulano começou uma chamada" para quem está fora dela (voice_state → CallToast).
   useVoiceStateNotices({
     selfId: user?.id ?? '',
@@ -663,6 +665,7 @@ export function App() {
                   micAvailable={media.micAvailable}
                   ptt={pttControls}
                   focusMode={a11y.focusMode}
+                  memberAvatars={new Map((callMembersQuery.data ?? []).map((m) => [m.userId, m.avatarUrl]))}
                 />
                 <DeviceSelector
                   open={devicesOpen}
