@@ -323,3 +323,36 @@ export function createScreenShare<S extends CaptureStream>(host: ScreenShareHost
     },
   };
 }
+
+// --- Avisos para quem compartilha e para os outros (T37) ---------------------
+
+export type ShareNotice = 'cancelled' | 'audio-unsupported' | 'audio-not-captured';
+
+/**
+ * Aviso depois de tentar compartilhar:
+ * - cancelou o seletor: lembrete curto (nada foi compartilhado);
+ * - navegador sem áudio de tela (Firefox, Safari): "só a imagem";
+ * - navegador com áudio, mas a captura veio sem (não marcou a opção, ou
+ *   escolheu uma janela, que nunca tem áudio): como ligar o áudio.
+ * Sem nada a dizer: null. Não bloqueia nada.
+ */
+export function shareNoticeAfterStart(
+  result: StartResult,
+  capability: AudioCapability,
+  hasAudio: boolean,
+): ShareNotice | null {
+  if (result === 'cancelled') return 'cancelled';
+  if (result !== 'started' && result !== 'replaced') return null;
+  if (capability === 'none') return 'audio-unsupported';
+  if (!hasAudio) return 'audio-not-captured';
+  return null;
+}
+
+/** Faixa no cabeçalho da sala: você compartilhando (com "Parar") ou quem está compartilhando. */
+export type ShareBanner = { kind: 'self' } | { kind: 'remote'; names: string[] } | null;
+
+export function shareBanner(localSharing: boolean, remoteSharers: readonly string[]): ShareBanner {
+  if (localSharing) return { kind: 'self' };
+  if (remoteSharers.length > 0) return { kind: 'remote', names: [...remoteSharers] };
+  return null;
+}

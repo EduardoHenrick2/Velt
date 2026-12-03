@@ -11,6 +11,8 @@ import {
   createScreenShare,
   displayMediaOptions,
   isScreenShareSupported,
+  shareBanner,
+  shareNoticeAfterStart,
   surfaceLabel,
   type CaptureStream,
   type CaptureTrack,
@@ -344,4 +346,22 @@ test('sem screen ou com screen inválido = não está compartilhando (mensagem s
 
 test('campos extras dentro de screen não passam adiante', () => {
   assert.deepEqual(sdpPayload('v=0', { streamId: 's', extra: 1 }), { sdp: 'v=0', screen: { streamId: 's' } });
+});
+
+// --- Avisos (T37) -------------------------------------------------------------
+
+test('aviso depois de compartilhar: cancelar, navegador sem áudio, áudio não marcado', () => {
+  assert.equal(shareNoticeAfterStart('cancelled', 'system', false), 'cancelled');
+  assert.equal(shareNoticeAfterStart('started', 'none', false), 'audio-unsupported', 'Firefox/Safari');
+  assert.equal(shareNoticeAfterStart('started', 'system', false), 'audio-not-captured', 'não marcou o áudio');
+  assert.equal(shareNoticeAfterStart('replaced', 'tab', false), 'audio-not-captured', 'janela no Mac/Linux');
+  assert.equal(shareNoticeAfterStart('started', 'system', true), null);
+  assert.equal(shareNoticeAfterStart('failed', 'system', false), null, 'erro tem aviso próprio');
+  assert.equal(shareNoticeAfterStart('busy', 'none', false), null);
+});
+
+test('faixa do cabeçalho: você compartilhando tem prioridade; senão quem compartilha', () => {
+  assert.deepEqual(shareBanner(true, ['Ana']), { kind: 'self' });
+  assert.deepEqual(shareBanner(false, ['Ana', 'Bia']), { kind: 'remote', names: ['Ana', 'Bia'] });
+  assert.equal(shareBanner(false, []), null);
 });

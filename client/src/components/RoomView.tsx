@@ -40,7 +40,7 @@ import {
   type CollabStroke,
 } from '../services/peerMesh';
 import { MAX_ROOM_USERS, shouldShowLargeCallNotice } from '../services/roomLimits';
-import { audioHint } from '../services/screenShare';
+import { audioHint, shareBanner } from '../services/screenShare';
 import { iceLoadOptions, loadIceServers } from '../services/webrtcConfig';
 import { useVeltCallStore } from '../store/useVeltCallStore';
 import { veltSwarmBus } from '../swarm';
@@ -56,7 +56,7 @@ import { Avatar } from './ui/Avatar';
 import { Button } from './ui/Button';
 import { Tooltip } from './ui/Tooltip';
 import { peerMuted, TOOLTIPS } from '../copy/tooltips';
-import { CALL_CHAT_NOTICE, CALL_CHAT_SAVED_NOTICE, LARGE_CALL_NOTICE, inCallCount, inCallCountAria, LABELS } from '../copy/labels';
+import { CALL_CHAT_NOTICE, CALL_CHAT_SAVED_NOTICE, LARGE_CALL_NOTICE, SCREEN_SHARE_COPY, inCallCount, inCallCountAria, LABELS } from '../copy/labels';
 import { ERRORS, roomFull } from '../copy/errors';
 import type { GridParticipant } from './VideoGrid';
 
@@ -517,7 +517,13 @@ export function RoomView({
     return () => window.clearTimeout(timer);
   }, [movedNotice]);
 
-  const { dismiss: dismissShareNotice } = share;
+  const { dismiss: dismissShareNotice, notice: shareNotice, dismissNotice: dismissShareStartNotice } = share;
+  // Aviso depois de tentar compartilhar (cancelou, navegador sem áudio, áudio não marcado): some sozinho.
+  useEffect(() => {
+    if (shareNotice === null) return;
+    const timer = window.setTimeout(dismissShareStartNotice, ENDED_NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [shareNotice, dismissShareStartNotice]);
   const endedBySystem = share.state.endedBy === 'ended';
   useEffect(() => {
     if (!endedBySystem) return;
@@ -982,6 +988,60 @@ export function RoomView({
           <Button size="sm" onClick={onLeave}>
             Voltar
           </Button>
+        </div>
+      )}
+
+      {/* Quem está compartilhando a tela (T37): você, com "Parar", ou os outros. */}
+      {(() => {
+        const banner = shareBanner(
+          isSharing,
+          participants.filter((p) => p.userId !== userId && p.screenStream).map((p) => p.nickname),
+        );
+        if (!banner) return null;
+        return (
+          <div
+            role="status"
+            className={cn(
+              'mx-4 mt-2.5 flex items-center gap-3 rounded-xl border px-4 py-2 text-xs',
+              banner.kind === 'self'
+                ? 'border-velt-live/60 bg-velt-live/10 text-[#fdba74]'
+                : 'border-[#1d3347] bg-[#0c131d] text-[#9db2c7]',
+            )}
+          >
+            <MonitorUp className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate">
+              {banner.kind === 'self'
+                ? SCREEN_SHARE_COPY.youAreSharing
+                : banner.names.map((name) => SCREEN_SHARE_COPY.someoneSharing(name)).join(' · ')}
+            </span>
+            {banner.kind === 'self' && (
+              <Button size="sm" variant="danger" onClick={share.stop}>
+                <MonitorOff className="h-3.5 w-3.5" aria-hidden="true" />
+                {SCREEN_SHARE_COPY.stop}
+              </Button>
+            )}
+          </div>
+        );
+      })()}
+
+      {shareNotice && (
+        <div
+          role="status"
+          className="mx-4 mt-2.5 flex items-center gap-3 rounded-xl border border-[#192b3d] bg-[#0c131d] px-4 py-2 text-xs text-[#9db2c7]"
+        >
+          <Info className="h-4 w-4 shrink-0 text-[#06d6f0]" aria-hidden="true" />
+          <span className="flex-1">
+            {shareNotice === 'cancelled'
+              ? SCREEN_SHARE_COPY.pickerCancelled
+              : shareNotice === 'audio-unsupported'
+                ? SCREEN_SHARE_COPY.systemAudioUnsupported
+                : audioHint(share.audio)}
+          </span>
+          <Tooltip content={TOOLTIPS.dismissNotice}>
+            <button type="button" onClick={dismissShareStartNotice} aria-label={TOOLTIPS.dismissNotice} className="rounded p-1 hover:bg-white/5">
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
       )}
 
