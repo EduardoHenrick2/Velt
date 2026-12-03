@@ -2,7 +2,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import { cn, formatBitrate, formatLatency } from '../lib/utils';
-import { LABELS } from '../copy/labels';
+import { jitterLabel, LABELS, QUALITY_COPY } from '../copy/labels';
 import type { ConnectionQuality, WebRTCStats } from '../hooks/useWebRTCStats';
 
 export interface QualityIndicatorProps {
@@ -19,9 +19,8 @@ export interface QualityIndicatorProps {
   className?: string;
 }
 
-// TODO(copy): rótulo "Medindo…" (qualidade ainda sem dados) e "variação" (jitter) no tooltip.
 const QUALITY: Record<ConnectionQuality, { label: string; dot: string; text: string; bars: number }> = {
-  unknown: { label: 'Medindo…', dot: 'bg-[#5c7288]', text: 'text-[#8ba1b8]', bars: 0 },
+  unknown: { label: QUALITY_COPY.measuring, dot: 'bg-[#5c7288]', text: 'text-[#8ba1b8]', bars: 0 },
   excellent: { label: 'Excelente', dot: 'bg-velt-success', text: 'text-[#4ade80]', bars: 4 },
   good: { label: 'Boa', dot: 'bg-[#06d6f0]', text: 'text-[#06d6f0]', bars: 3 },
   medium: { label: 'Média', dot: 'bg-velt-warning', text: 'text-[#facc15]', bars: 2 },
@@ -121,7 +120,7 @@ export const QualityIndicator = memo(function QualityIndicator({
               {hasLatency ? formatLatency(stats.latency) : QUALITY.unknown.label}
               {stats.fps > 0 ? ` · ${Math.round(stats.fps)} fps` : ''}
               {stats.packetLoss > 0 ? ` · ${stats.packetLoss.toFixed(1)}% perda` : ''}
-              {stats.jitter > 0 ? ` · variação ${Math.round(stats.jitter)} ms` : ''}
+              {stats.jitter > 0 ? ` · ${jitterLabel(stats.jitter)}` : ''}
             </span>
             <TooltipPrimitive.Arrow className="fill-[#0a111a]" />
           </TooltipPrimitive.Content>
