@@ -149,7 +149,10 @@ Com `DATABASE_URL` e `JWT_SECRET` configurados, o servidor tem contas persistent
 
 Regras:
 
-- O servidor faz o upgrade e SÓ DEPOIS valida. Se a validação falhar, fecha a conexão com um código da seção "Error Codes" (o cliente consegue ler o código; um HTTP 400 seria opaco no navegador).
+- Recusas **definitivas** (token, parâmetros, senha, `userId` repetido, sala cheia) usam o upgrade seguido do fechamento com um código da seção "Error Codes": o cliente consegue ler o código (um HTTP 400 seria opaco no navegador) e não deve reconectar.
+- Recusas **temporárias** (limite de salas, limite de senhas erradas por IP, capacidade de hash esgotada, falha interna) são respondidas ANTES do upgrade com HTTP 503 e o header `Retry-After` (segundos). No navegador isso aparece como falha de conexão (`onerror` e `onclose` com 1006, sem `onopen`), então o backoff do cliente continua crescendo em vez de recomeçar. Antes, essas recusas faziam o upgrade e fechavam com 1013/1011; como o `onopen` disparava, o cliente zerava o backoff e reconectava a cada 1 s para sempre.
+- Para decidir a entrada antes do upgrade, o servidor confere primeiro `Origin` (403) e se o pedido é mesmo um upgrade WebSocket (400). Só depois disso a conexão entra na sala; se o upgrade ainda assim falhar, ela sai na hora (os demais recebem `user-left`).
+- Não há encerramento por inatividade de aplicação: numa chamada estabelecida a sinalização fica em silêncio (a mídia vai P2P), então "5 min sem mensagem" derrubaria chamadas saudáveis. Conexões mortas são detectadas pelo ping/pong abaixo.
 - Ao entrar, o servidor envia `user-joined` aos demais participantes e, ao novo usuário, um `user-joined` para cada participante já presente (ver "Connection Handshake & State Sync").
 - Ao sair (ou cair), o servidor envia `user-left` aos demais.
 - Os campos `room` e `sender` de toda mensagem recebida são SOBRESCRITOS pelo servidor com a identidade da conexão. O cliente ainda deve enviá-los preenchidos (são obrigatórios), mas o valor enviado é ignorado.
@@ -205,9 +208,10 @@ Proteção contra abuso, configurável no servidor (`server/.env.example`). Não
 | --- | --- | --- |
 | Muitas tentativas de conexão do mesmo IP | HTTP 429 antes do upgrade | Falha de conexão comum: reconectar com backoff |
 | Limite total de conexões ou por IP atingido | HTTP 503 antes do upgrade | Idem |
-| Limite de salas simultâneas atingido (só ao criar sala nova) | Upgrade e fechamento com código padrão 1013 (Try Again Later) | Idem (1013 não é fatal) |
-| Muitas senhas erradas do mesmo IP (5 fichas; cada senha errada gasta uma; volta 1 a cada 30 s) | Entradas COM senha: upgrade e fechamento com 1013, antes de conferir a senha. Cada entrada com senha ocupa uma ficha durante a verificação e a devolve se a senha estiver certa, então mais de 5 entradas simultâneas com senha do mesmo IP também podem receber 1013. Entradas sem senha não são afetadas | Idem: reconectar com backoff; entra quando o limite libera |
-| Capacidade de cálculo de hash esgotada (espera > 5 s) | Upgrade e fechamento com 1013 | Idem |
+| Limite de salas simultâneas atingido (só ao criar sala nova) | HTTP 503 antes do upgrade, `Retry-After: 5` | Idem (falha de conexão comum: o backoff continua crescendo) |
+| Muitas senhas erradas do mesmo IP (5 fichas; cada senha errada gasta uma; volta 1 a cada 30 s) | Entradas COM senha: HTTP 503 antes do upgrade, `Retry-After: 30`, antes de conferir a senha. Cada entrada com senha ocupa uma ficha durante a verificação e a devolve se a senha estiver certa, então mais de 5 entradas simultâneas com senha do mesmo IP também podem receber 503. Entradas sem senha não são afetadas | Idem: reconectar com backoff; entra quando o limite libera |
+| Capacidade de cálculo de hash esgotada (espera > 5 s) ou falha interna ao entrar | HTTP 503 antes do upgrade, `Retry-After: 5` | Idem |
+| Troca de canal (`channel_switch`) recusada por limite ou capacidade | A conexão já está aberta: fechamento com 1013 | Reconectar com backoff. O cliente deve zerar o backoff só depois de a conexão ficar estável por alguns segundos, não no `onopen` |
 | `Origin` fora de `ALLOWED_ORIGINS` | HTTP 403 antes do upgrade | Erro de configuração, não de rede |
 | Mensagens acima da taxa por conexão | Mensagem descartada em silêncio, conexão mantida | Nenhum (limites bem acima do uso real) |
 
@@ -322,6 +326,7 @@ O nome da sala de um canal de voz no `/ws` é o `id` do canal.
 Presença por servidor, separada da sinalização: `/ws` só existe dentro de uma chamada, e quem está online precisa aparecer também fora dela. O app abre uma conexão `/ws/presence?token=<jwt>` ao entrar e a mantém aberta. Só existe com contas ligadas.
 
 - Autenticação, `Origin`, limites por IP, ping de 10 s e pong de 25 s: iguais ao `/ws`. Token ausente ou inválido: fechamento 4005.
+- Falha ao carregar o perfil ou os servidores da conta no banco: HTTP 503 com `Retry-After: 5` ANTES do upgrade (antes era upgrade e fechamento com 1011, o que fazia o cliente reconectar a cada 1 s enquanto o banco estivesse fora).
 - O cliente não envia nada. O servidor envia JSON de texto:
 
 ```json

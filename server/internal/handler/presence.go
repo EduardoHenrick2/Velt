@@ -79,8 +79,16 @@ func (p *Presence) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		defer p.conns.Release(ip)
 	}
-	conn, err := p.upgrader.Upgrade(w, r, nil)
-	if err != nil {
+	// Everything that can fail temporarily (the database reads) is decided
+	// before the upgrade and answered with 503: a browser then sees a failed
+	// handshake and keeps backing off. A close with 1011 after the upgrade made
+	// onopen fire and reset the client's backoff (1 s reconnect loop).
+	if !websocket.IsWebSocketUpgrade(r) {
+		http.Error(w, "websocket upgrade required", http.StatusBadRequest)
+		return
+	}
+	if !p.upgrader.CheckOrigin(r) {
+		http.Error(w, "origin not allowed", http.StatusForbidden)
 		return
 	}
 
@@ -90,20 +98,20 @@ func (p *Presence) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	claims, err := p.tokens.Parse(raw)
 	if err != nil {
-		closeWith(conn, models.CloseUnauthorized, "unauthorized")
+		p.refuse(w, r, models.CloseUnauthorized, "unauthorized")
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), presenceLoadTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), presenceLoadTimeout)
 	defer cancel()
 	profile, ok, err := p.store.Profile(ctx, claims.UserID)
 	if err != nil {
 		log.Printf("presence: load profile user=%q: %v", claims.UserID, err)
-		closeWith(conn, websocket.CloseInternalServerErr, "internal error")
+		refuseTemporarily(w, busyRetryAfter)
 		return
 	}
 	if !ok {
-		closeWith(conn, models.CloseUnauthorized, "unauthorized") // account deleted
+		p.refuse(w, r, models.CloseUnauthorized, "unauthorized") // account deleted
 		return
 	}
 
@@ -116,11 +124,17 @@ func (p *Presence) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("presence: load memberships user=%q: %v", claims.UserID, err)
 		p.hub.Unregister(client)
-		closeWith(conn, websocket.CloseInternalServerErr, "internal error")
+		refuseTemporarily(w, busyRetryAfter)
 		return
 	}
 	for serverID, role := range roles {
 		p.hub.Subscribe(client, serverID, role)
+	}
+
+	conn, err := p.upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		p.hub.Unregister(client) // Upgrade already replied with an HTTP error.
+		return
 	}
 
 	writerDone := make(chan struct{})
@@ -131,6 +145,15 @@ func (p *Presence) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.readPump(conn)
 	p.hub.Unregister(client) // closes client.Send, which ends writePump
 	<-writerDone
+}
+
+// refuse upgrades only to close with a final code the client can read.
+func (p *Presence) refuse(w http.ResponseWriter, r *http.Request, code int, reason string) {
+	conn, err := p.upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	closeWith(conn, code, reason)
 }
 
 // readPump only keeps the connection alive: the client sends nothing, and

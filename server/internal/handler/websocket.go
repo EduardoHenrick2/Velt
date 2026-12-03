@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -82,12 +83,17 @@ func NewWebSocket(h *hub.Hub, allowedOrigins []string, opts ...Option) *WebSocke
 	return s
 }
 
-// ServeHTTP upgrades the connection, joins the room and runs the read and
-// write loops until the client disconnects.
+// ServeHTTP decides the room entry, upgrades the connection and runs the read
+// and write loops until the client disconnects.
 //
-// Capacity limits are checked before the upgrade and answered with plain HTTP
-// (429 or 503): the client sees a failed connection and retries with backoff,
-// which is the right behavior for a temporary condition.
+// Temporary refusals (capacity limits, rate limits, a busy or failing join)
+// are answered with plain HTTP before the upgrade (429 or 503 + Retry-After).
+// A browser sees a failed handshake (close 1006, no onopen), so its backoff
+// keeps growing. Closing after the upgrade with 1013/1011 instead made onopen
+// fire, which reset the client's backoff and produced a 1 s reconnect loop.
+//
+// Final refusals (4001-4005) still upgrade and close with the code, because
+// that is the only way a browser can read why it was refused.
 func (s *WebSocket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ip := limit.ClientIP(r, s.limits.TrustProxy)
 	if !s.limits.JoinRate.Allow(ip, time.Now()) {
@@ -102,9 +108,15 @@ func (s *WebSocket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		defer s.limits.Conns.Release(ip)
 	}
 
-	conn, err := s.upgrader.Upgrade(w, r, nil)
-	if err != nil {
-		return // Upgrade already replied with an HTTP error.
+	// The join below happens before the upgrade, so a request that could never
+	// be upgraded must be refused first: it must not show up in a room.
+	if !websocket.IsWebSocketUpgrade(r) {
+		http.Error(w, "websocket upgrade required", http.StatusBadRequest)
+		return
+	}
+	if !s.upgrader.CheckOrigin(r) {
+		http.Error(w, "origin not allowed", http.StatusForbidden)
+		return
 	}
 
 	// Token first: without a valid one nothing else about the request is trusted.
@@ -112,7 +124,7 @@ func (s *WebSocket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.tokens != nil {
 		claims, err := s.authenticate(r)
 		if err != nil {
-			closeWith(conn, models.CloseUnauthorized, "unauthorized")
+			s.refuse(w, r, models.CloseUnauthorized, "unauthorized")
 			return
 		}
 		account = &claims
@@ -120,7 +132,7 @@ func (s *WebSocket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	room, userID, nickname, password, ok := parseQuery(r, account)
 	if !ok {
-		closeWith(conn, models.CloseInvalidProtocol, "invalid connection parameters")
+		s.refuse(w, r, models.CloseInvalidProtocol, "invalid connection parameters")
 		return
 	}
 
@@ -128,14 +140,29 @@ func (s *WebSocket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// The id is the account id: a newer connection of the same account takes
 	// the seat instead of failing with 4002 (reconnects, second device).
 	client.Replace = account != nil
-	// admit applies the password brute-force limit (1013 is not fatal: a
-	// legitimate client retries with backoff and gets in once a token is back).
-	err = s.admit(ip, room, userID, password, func(ctx context.Context) error {
+	// admit applies the password brute-force limit. Its refusal is temporary:
+	// a legitimate client retries with backoff and gets in once a token is back.
+	err := s.admit(ip, room, userID, password, func(ctx context.Context) error {
 		return s.hub.JoinWithPassword(ctx, client, password)
 	})
 	if err != nil {
+		if retryAfter, temporary := entryRetryAfter(err); temporary {
+			if !isKnownEntryError(err) {
+				log.Printf("join error room=%q user=%q: %v", room, userID, err)
+			}
+			refuseTemporarily(w, retryAfter)
+			return
+		}
 		code, reason := entryCloseCode(err)
-		closeWith(conn, code, reason)
+		s.refuse(w, r, code, reason)
+		return
+	}
+
+	conn, err := s.upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		// Upgrade already replied with an HTTP error. The client was seated
+		// already: take it out, which tells the room it left.
+		s.hub.Leave(client)
 		return
 	}
 	log.Printf("join room=%q user=%q protected=%t account=%t", room, userID, password != "", account != nil)
@@ -175,7 +202,8 @@ func (s *WebSocket) admit(ip, room, userID, password string, enter func(ctx cont
 		}
 		reserved = true
 	}
-	// Own context: after the upgrade (hijack) r.Context() no longer follows the connection.
+	// Own context: admit also runs for channel_switch, after the upgrade
+	// (hijack), when r.Context() no longer follows the connection.
 	ctx, cancel := context.WithTimeout(context.Background(), passwordCheckTimeout)
 	err := enter(ctx)
 	cancel()
@@ -208,6 +236,59 @@ func entryCloseCode(err error) (int, string) {
 	default:
 		return websocket.CloseInternalServerErr, "internal error"
 	}
+}
+
+// Retry-After hints for temporary refusals. Browsers cannot read the header
+// from a WebSocket handshake; it is there for native clients and proxies.
+const (
+	busyRetryAfter = 5 * time.Second
+	// The password budget gives one token back per PasswordFailureInterval.
+	passwordRetryAfter = models.PasswordFailureInterval
+)
+
+// entryRetryAfter tells whether a refused entry is temporary (the same request
+// may succeed later) and how long the client should wait. Temporary refusals
+// are answered before the upgrade (see ServeHTTP); final ones get a close code.
+func entryRetryAfter(err error) (time.Duration, bool) {
+	switch {
+	case errors.Is(err, hub.ErrWrongPassword), errors.Is(err, hub.ErrRoomFull), errors.Is(err, hub.ErrDuplicateUser):
+		return 0, false
+	case errors.Is(err, errPasswordBudget):
+		return passwordRetryAfter, true
+	default: // ErrTooManyRooms, ErrBusy, or an unexpected failure
+		return busyRetryAfter, true
+	}
+}
+
+// isKnownEntryError reports whether err is one of the documented refusals
+// (anything else is logged as an internal error).
+func isKnownEntryError(err error) bool {
+	for _, known := range []error{
+		hub.ErrWrongPassword, hub.ErrRoomFull, hub.ErrDuplicateUser,
+		hub.ErrTooManyRooms, hub.ErrBusy, errPasswordBudget,
+	} {
+		if errors.Is(err, known) {
+			return true
+		}
+	}
+	return false
+}
+
+// refuseTemporarily answers a temporary refusal with HTTP 503 and Retry-After,
+// without upgrading (protocol.md, "Limites operacionais").
+func refuseTemporarily(w http.ResponseWriter, retryAfter time.Duration) {
+	w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter/time.Second)))
+	http.Error(w, "servidor ocupado, tente novamente em instantes", http.StatusServiceUnavailable)
+}
+
+// refuse upgrades only to close with a final code the client can read
+// (protocol.md, "Error Codes"). A failed upgrade has already been answered.
+func (s *WebSocket) refuse(w http.ResponseWriter, r *http.Request, code int, reason string) {
+	conn, err := s.upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	closeWith(conn, code, reason)
 }
 
 // passwordCheckTimeout bounds the wait for a password-hashing slot. Past it the
