@@ -136,10 +136,10 @@ func expectCloseAfterMessages(t *testing.T, c *websocket.Conn, code int) {
 }
 
 func mustIssue(t *testing.T, tokens *auth.Tokens, id, username string) string {
-t.Helper()
-raw, err := tokens.Issue(id, username)
-if err != nil {
-t.Fatal(err)
-}
-return raw
+	t.Helper()
+	raw, err := tokens.Issue(id, username)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
 }

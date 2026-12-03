@@ -64,26 +64,26 @@ func TestBadDatabaseURLDoesNotEchoThePassword(t *testing.T) {
 }
 
 func TestAppURL(t *testing.T) {
-cfg, err := Load(env(nil))
-if err != nil || cfg.AppURL != "http://localhost:5173" {
-t.Fatalf("default AppURL = %q, %v", cfg.AppURL, err)
-}
-cfg, err = Load(env(map[string]string{"APP_URL": "https://velt.example.com/"}))
-if err != nil || cfg.AppURL != "https://velt.example.com" {
-t.Fatalf("trailing slash must go: %q, %v", cfg.AppURL, err)
-}
-if _, err = Load(env(map[string]string{"APP_URL": "velt.example.com"})); err == nil {
-t.Fatal("APP_URL without scheme accepted")
-}
-prod := map[string]string{
-"VELT_ENV": "production", "ALLOWED_ORIGINS": "https://velt.example.com",
-"DATABASE_URL": testDB, "JWT_SECRET": testSecret,
-}
-if _, err = Load(env(prod)); err == nil || !strings.Contains(err.Error(), "APP_URL is required") {
-t.Fatalf("production with accounts must require APP_URL, got %v", err)
-}
-prod["APP_URL"] = "https://velt.example.com"
-if _, err = Load(env(prod)); err != nil {
-t.Fatalf("valid production config rejected: %v", err)
-}
+	cfg, err := Load(env(nil))
+	if err != nil || cfg.AppURL != "http://localhost:5173" {
+		t.Fatalf("default AppURL = %q, %v", cfg.AppURL, err)
+	}
+	cfg, err = Load(env(map[string]string{"APP_URL": "https://velt.example.com/"}))
+	if err != nil || cfg.AppURL != "https://velt.example.com" {
+		t.Fatalf("trailing slash must go: %q, %v", cfg.AppURL, err)
+	}
+	if _, err = Load(env(map[string]string{"APP_URL": "velt.example.com"})); err == nil {
+		t.Fatal("APP_URL without scheme accepted")
+	}
+	prod := map[string]string{
+		"VELT_ENV": "production", "ALLOWED_ORIGINS": "https://velt.example.com",
+		"DATABASE_URL": testDB, "JWT_SECRET": testSecret,
+	}
+	if _, err = Load(env(prod)); err == nil || !strings.Contains(err.Error(), "APP_URL is required") {
+		t.Fatalf("production with accounts must require APP_URL, got %v", err)
+	}
+	prod["APP_URL"] = "https://velt.example.com"
+	if _, err = Load(env(prod)); err != nil {
+		t.Fatalf("valid production config rejected: %v", err)
+	}
 }

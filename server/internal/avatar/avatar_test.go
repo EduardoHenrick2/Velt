@@ -219,16 +219,16 @@ func TestVersionURLAndETag(t *testing.T) {
 
 func TestValidGooglePicture(t *testing.T) {
 	for raw, want := range map[string]bool{
-		"https://lh3.googleusercontent.com/a/abc=s96-c":       true,
-		"https://googleusercontent.com/x":                     true,
-		"http://lh3.googleusercontent.com/a/abc":              false,
-		"https://evil.com/lh3.googleusercontent.com":          false,
-		"https://googleusercontent.com.evil.com/a":            false,
-		"https://user:pw@lh3.googleusercontent.com/a":         false,
-		"https://lh3.googleusercontent.com:8443/a":            false,
-		"javascript:alert(1)":                                 false,
-		"data:image/png;base64,AAAA":                          false,
-		"":                                                    false,
+		"https://lh3.googleusercontent.com/a/abc=s96-c":                  true,
+		"https://googleusercontent.com/x":                                true,
+		"http://lh3.googleusercontent.com/a/abc":                         false,
+		"https://evil.com/lh3.googleusercontent.com":                     false,
+		"https://googleusercontent.com.evil.com/a":                       false,
+		"https://user:pw@lh3.googleusercontent.com/a":                    false,
+		"https://lh3.googleusercontent.com:8443/a":                       false,
+		"javascript:alert(1)":                                            false,
+		"data:image/png;base64,AAAA":                                     false,
+		"":                                                               false,
 		"https://lh3.googleusercontent.com/" + strings.Repeat("a", 2100): false,
 	} {
 		if got := ValidGooglePicture(raw); got != want {
