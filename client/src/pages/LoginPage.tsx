@@ -48,7 +48,7 @@ export function LoginPage() {
       footer={
         <>
           Ainda não tem conta?{' '}
-          <Link to="/register" state={location.state} className="font-semibold text-velt-accent underline-offset-2 hover:underline">
+          <Link to="/register" state={location.state} className="font-semibold text-[var(--ds-primary)] underline-offset-2 hover:underline">
             Criar conta
           </Link>
         </>
@@ -57,9 +57,9 @@ export function LoginPage() {
       <div className="flex flex-col gap-4">
         <GooglePlaceholderButton label="Continuar com Google" />
         <div className="flex items-center gap-3">
-          <span className="h-px flex-1 bg-velt-border" aria-hidden="true" />
-          <span className="text-xs text-velt-text-secondary">ou com e-mail</span>
-          <span className="h-px flex-1 bg-velt-border" aria-hidden="true" />
+          <span className="h-px flex-1 bg-[var(--ds-border)]" aria-hidden="true" />
+          <span className="text-xs text-[var(--ds-text-muted)]">ou com e-mail</span>
+          <span className="h-px flex-1 bg-[var(--ds-border)]" aria-hidden="true" />
         </div>
         <form onSubmit={(event) => void handleSubmit(event)} noValidate className="flex flex-col gap-4">
           <Field

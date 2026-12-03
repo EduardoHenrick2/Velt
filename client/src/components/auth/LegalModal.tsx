@@ -1,5 +1,5 @@
 // client/src/components/auth/LegalModal.tsx
-import { Button } from '../ui/Button';
+import { Button } from '../../ui';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/Dialog';
 
 export type LegalDoc = 'terms' | 'privacy' | null;
@@ -65,7 +65,7 @@ export function LegalModal({
         )}
 
         <div className="mt-5 flex justify-end">
-          <Button variant="primary" size="control-sm" shape="cut" onClick={onClose}>
+          <Button variant="primary" size="sm" onClick={onClose}>
             Entendi
           </Button>
         </div>

@@ -12,7 +12,7 @@ import { Check, MoreHorizontal } from 'lucide-react';
 
 import { cn } from '../lib/utils';
 import { menuKeyAction, menuLeft, triggerKeyOpensAt } from '../lib/callControls';
-import { Tooltip } from './ui/Tooltip';
+import { Tooltip } from '../ui';
 
 export interface MoreMenuItem {
   id: string;
@@ -141,7 +141,7 @@ export function MoreMenu({ label, caption, items, buttonClassName, captionClassN
           aria-controls={open ? menuId : undefined}
           onClick={() => (open ? close(false) : openAt(0))}
           onKeyDown={onTriggerKeyDown}
-          className={cn(buttonClassName, open && 'border-[#06d6f0] text-[#06d6f0]')}
+          className={cn(buttonClassName, open && 'border-[var(--ds-primary)] text-[var(--ds-primary)]')}
         >
           <MoreHorizontal className="h-[18px] w-[18px]" aria-hidden="true" />
         </button>
@@ -165,7 +165,7 @@ export function MoreMenu({ label, caption, items, buttonClassName, captionClassN
             exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
             transition={{ duration: reduceMotion ? 0 : 0.2, ease: 'easeOut' }}
             style={menuPos ? { left: menuPos.left, bottom: menuPos.bottom } : { visibility: 'hidden' }}
-            className="fixed z-50 w-64 max-w-[calc(100vw-1rem)] rounded-xl border border-[#223449] bg-[#0c131d] p-1 shadow-2xl"
+            className="fixed z-50 w-64 max-w-[calc(100vw-1rem)] rounded-[var(--ds-radius-lg)] border border-[var(--ds-border)] bg-[var(--ds-surface)] p-1 shadow-2xl"
           >
             {items.map((item, i) => {
               const isCheckbox = item.checked !== undefined;

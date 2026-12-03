@@ -3,7 +3,7 @@ import type { Ref } from 'react';
 import { MessageSquare } from 'lucide-react';
 
 import { cn } from '../../lib/utils';
-import { Button } from '../ui/Button';
+import { Button } from '../../ui';
 
 export interface ChatToggleButtonProps {
   open: boolean;
@@ -30,7 +30,7 @@ export function ChatToggleButton({ open, unread, onToggle, panelId, ref }: ChatT
       aria-label={label}
       aria-expanded={open}
       aria-controls={panelId}
-      className={cn('relative', open && 'bg-velt-accent-glow text-velt-accent')}
+      className={cn('relative', open && 'bg-[var(--ds-primary-soft)] text-[var(--ds-primary)]')}
     >
       <MessageSquare className="h-4 w-4" aria-hidden="true" />
       <span className="hidden sm:inline">Chat</span>
@@ -38,7 +38,7 @@ export function ChatToggleButton({ open, unread, onToggle, panelId, ref }: ChatT
         <span
           aria-hidden="true"
           data-testid="chat-unread"
-          className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-velt-accent px-1 font-mono text-[10px] font-semibold tabular-nums text-velt-bg-primary"
+          className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[var(--ds-primary)] px-1 font-mono text-[10px] font-semibold tabular-nums text-[var(--ds-bg)]"
         >
           {unread > 99 ? '99+' : unread}
         </span>

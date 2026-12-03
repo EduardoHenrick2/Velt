@@ -14,7 +14,7 @@ import { Link2, Pencil, Settings, Trash2 } from 'lucide-react';
 import { DELETE_SERVER, LABELS, TOOLTIPS } from '@/copy';
 import { serverMenuItems, type ServerMenuItem, type ServerRoleLike } from '../../lib/serverActions';
 import { cn } from '../../lib/utils';
-import { Tooltip } from '../ui/Tooltip';
+import { Button, Tooltip } from '../../ui';
 import { DeleteServerDialog } from './DeleteServerDialog';
 import { RenameServerDialog } from './RenameServerDialog';
 
@@ -111,21 +111,23 @@ export function ServerActionsMenu({
     <div className={contextMode ? 'contents' : 'relative'}>
       {!contextMode && (
         <Tooltip content={TOOLTIPS.serverSettings}>
-        <button
+        <Button
           ref={triggerRef}
           type="button"
+          variant="secondary"
+          size="icon"
           aria-haspopup="menu"
           aria-expanded={open}
           aria-controls={open ? menuId : undefined}
           aria-label={TOOLTIPS.serverSettings}
           onClick={() => setButtonOpen((v) => !v)}
           className={cn(
-            'inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#22384f] bg-[#0f1b28] text-velt-text-secondary transition hover:border-velt-accent/50 hover:text-velt-text-primary',
+            'h-8 w-8 min-h-[32px] min-w-[32px] rounded-[var(--ds-radius-lg)]',
             className,
           )}
         >
           <Settings className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
+        </Button>
         </Tooltip>
       )}
 
@@ -137,7 +139,7 @@ export function ServerActionsMenu({
           aria-label={server.name}
           onKeyDown={onMenuKeyDown}
           className={cn(
-            'z-50 min-w-48 rounded-xl border border-[#22384f] bg-[#0c131d] p-1 shadow-lg',
+            'z-50 min-w-48 rounded-[var(--ds-radius-lg)] border border-[var(--ds-border)] bg-[var(--ds-surface)] p-1 shadow-lg',
             contextMode ? 'fixed' : 'absolute right-0 mt-2',
           )}
           style={contextMode && contextPosition ? { left: contextPosition.x, top: contextPosition.y } : undefined}

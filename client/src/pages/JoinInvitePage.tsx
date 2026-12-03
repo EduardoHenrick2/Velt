@@ -7,7 +7,7 @@ import type { FormEvent } from 'react';
 import { ClipboardPaste } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AuthShell, Field, FormError, SubmitButton } from '../components/auth/AuthShell';
-import { Button } from '../components/ui/Button';
+import { Button } from '../ui';
 import { parseInviteInput, INVITE_CODE_LENGTH } from '../services/inviteCode';
 
 export function JoinInvitePage() {
@@ -44,13 +44,13 @@ export function JoinInvitePage() {
       title="Entrar com convite"
       subtitle="Se você colar o link inteiro, achamos o código sozinhos."
       footer={
-        <Link to="/app" className="font-semibold text-velt-accent underline-offset-2 hover:underline">
+        <Link to="/app" className="font-semibold text-[var(--ds-primary)] underline-offset-2 hover:underline">
           Voltar ao Velt
         </Link>
       }
     >
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
-        <div className="flex items-end gap-2">
+        <div className="flex flex-wrap items-end gap-2">
           <div className="min-w-0 flex-1">
             <Field
               label="Código ou link do convite"
@@ -66,9 +66,8 @@ export function JoinInvitePage() {
           </div>
           {typeof navigator !== 'undefined' && 'clipboard' in navigator && (
             <Button
-              variant="outline"
-              size="control"
-              shape="cut"
+              variant="secondary"
+              size="md"
               onClick={() => void handlePaste()}
               className="mb-5 shrink-0"
               aria-label="Colar da área de transferência"

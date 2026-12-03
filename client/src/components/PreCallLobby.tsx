@@ -22,8 +22,7 @@ import type { MediaInputKind, MediaIssue } from '../services/mediaAccess';
 import { MAX_PASSWORD_BYTES } from '../services/signalingUrl';
 import { SUPPORTS_AUDIO_OUTPUT } from './DeviceSelector';
 import { Avatar } from './ui/Avatar';
-import { Button } from './ui/Button';
-import { Chip } from './ui/Chip';
+import { Badge, Button, Input } from '../ui';
 import { VeltLogo } from './ui/VeltLogo';
 
 export type LobbyDeviceKind = MediaInputKind | 'audiooutput';
@@ -66,13 +65,9 @@ export interface PreCallLobbyProps {
 
 const MAX_FIELD_LENGTH = 64; // protocol.md, Connection Handshake
 
-const inputClass =
-  'h-control w-full rounded-sm border border-velt-text-muted bg-velt-bg-primary px-3 text-velt-body text-velt-text-primary ' +
-  'placeholder:text-velt-text-secondary transition-colors duration-150 focus:border-velt-accent';
-
 const selectClass =
-  'h-control w-full appearance-none truncate rounded-sm border border-velt-text-muted bg-velt-bg-primary px-3 pr-8 text-velt-body sm:text-sm ' +
-  'text-velt-text-primary transition-colors duration-150 hover:border-velt-accent focus:border-velt-accent ' +
+  'h-11 min-h-[44px] w-full appearance-none truncate rounded-[var(--ds-radius-md)] border border-[var(--ds-border)] bg-[var(--ds-bg)] px-3 pr-8 text-sm ' +
+  'text-[var(--ds-text)] transition-colors duration-150 hover:border-[var(--ds-primary)] focus:border-[var(--ds-primary)] ' +
   'disabled:cursor-not-allowed disabled:opacity-60';
 
 const KIND_UI: Record<LobbyDeviceKind, { label: string; fallback: string; Icon: typeof Mic; feminine: boolean }> = {
@@ -110,11 +105,11 @@ export function deviceStatus(
   }
 }
 
-const TONE_CLASS: Record<Tone, string> = {
-  on: 'velt-badge-success',
-  off: 'velt-badge border border-velt-border text-velt-text-muted',
-  pending: 'velt-badge-accent',
-  problem: 'velt-badge-error',
+const TONE_BADGE: Record<Tone, 'success' | 'neutral' | 'primary' | 'danger'> = {
+  on: 'success',
+  off: 'neutral',
+  pending: 'primary',
+  problem: 'danger',
 };
 
 /** Preview espelhado da câmera. Reanexa quando o stream muda de identidade (troca de dispositivo). */
@@ -175,10 +170,10 @@ function DeviceRow({ kind, list, value, onChange, status, disabled = false, acti
           {label}
         </label>
         {status && (
-          <span className={cn(TONE_CLASS[status.tone], 'font-mono text-[11px]')} data-device-status={kind}>
+          <Badge variant={TONE_BADGE[status.tone]} className="font-mono text-[11px]" data-device-status={kind}>
             {status.tone === 'pending' && <LoaderCircle className="mr-1 h-3 w-3 animate-spin" aria-hidden="true" />}
             {status.text}
-          </span>
+          </Badge>
         )}
       </div>
       <div className="flex gap-2">
@@ -235,17 +230,17 @@ function ToggleButton({
   return (
     <Button
       size="icon"
-      variant={on ? 'secondary' : 'off'}
+      variant={on ? 'secondary' : 'danger'}
       aria-label={label}
       aria-pressed={on}
       aria-busy={pending || undefined}
       onClick={onClick}
       disabled={pending}
-      className={cn('relative h-12 w-12 rounded-full sm:h-12 sm:w-12', on && 'text-velt-accent')}
+      className={cn('relative h-12 w-12 rounded-full', on && 'text-[var(--ds-primary)]')}
     >
       {pending ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Icon aria-hidden="true" />}
       {problem && !pending && (
-        <span className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full border-2 border-velt-bg-secondary bg-velt-warning" aria-hidden="true" />
+        <span className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full border-2 border-[var(--ds-surface)] bg-[var(--ds-warning)]" aria-hidden="true" />
       )}
     </Button>
   );
@@ -320,11 +315,11 @@ export function PreCallLobby({
         onSubmit={handleSubmit}
         aria-label="Entrar numa sala"
         aria-describedby={error ? errorId : undefined}
-        className="velt-glass velt-cut velt-cut-lg velt-cut-outline grid w-full max-w-4xl gap-6 p-4 [--velt-cut-edge:var(--velt-border)] sm:p-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]"
+        className="grid w-full max-w-4xl gap-6 rounded-[var(--ds-radius-lg)] border border-[var(--ds-border)] bg-[var(--ds-surface)] p-4 shadow-2xl sm:p-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]"
       >
         {/* ---------------- preview e dispositivos ---------------- */}
         <section aria-label="Câmera, microfone e áudio" className="flex min-w-0 flex-col gap-4">
-          <div className="velt-cut velt-cut-lg velt-cut-outline relative aspect-video w-full overflow-hidden bg-velt-bg-primary [--velt-cut-edge:var(--velt-text-muted)]">
+          <div className="relative aspect-video w-full overflow-hidden rounded-[var(--ds-radius-lg)] border border-[var(--ds-border)] bg-[var(--ds-bg)]">
             {/* Colchetes de visor v4 */}
             <span aria-hidden="true" className="pointer-events-none absolute left-3 top-3 z-10 h-4 w-4 border-l-2 border-t-2 border-white/30" />
             <span aria-hidden="true" className="pointer-events-none absolute bottom-3 left-3 z-10 h-4 w-4 border-b-2 border-l-2 border-white/30" />
@@ -337,11 +332,11 @@ export function PreCallLobby({
                   name={nickname || '?'}
                   size={64}
                   decorative
-                  className={cn(pending.videoinput && 'ring-2 ring-velt-accent animate-pulse-ciano')}
+                  className={cn(pending.videoinput && 'ring-2 ring-[var(--ds-primary)] animate-pulse-ciano')}
                 />
-                <span className="flex items-center gap-2 text-sm text-velt-text-secondary" role="status">
+                <span className="flex items-center gap-2 text-sm text-[var(--ds-text-muted)]" role="status">
                   {pending.videoinput ? (
-                    <LoaderCircle className="h-4 w-4 animate-spin text-velt-accent" aria-hidden="true" />
+                    <LoaderCircle className="h-4 w-4 animate-spin text-[var(--ds-primary)]" aria-hidden="true" />
                   ) : (
                     <VideoOff className="h-4 w-4" aria-hidden="true" />
                   )}
@@ -350,10 +345,10 @@ export function PreCallLobby({
               </div>
             )}
 
-            <Chip variant={micOn ? 'ok' : 'error'} size="sm" className="absolute left-5 top-4 z-10 bg-velt-bg-primary/85 backdrop-blur">
+            <Badge variant={micOn ? 'success' : 'danger'} className="absolute left-5 top-4 z-10 bg-[var(--ds-bg)]/85 backdrop-blur">
               {micOn ? <AudioLines className="h-3 w-3" aria-hidden="true" /> : <MicOff className="h-3 w-3" aria-hidden="true" />}
               {micOn ? 'MIC LIGADO' : 'MIC DESLIGADO'}
-            </Chip>
+            </Badge>
 
             <div className="absolute inset-x-0 bottom-0 flex justify-center gap-3 bg-gradient-to-t from-black/75 to-transparent pb-3.5 pt-8">
               <ToggleButton
@@ -437,7 +432,7 @@ export function PreCallLobby({
           </div>
 
           {onOpenAudioTest && (
-            <Button variant="outline" size="control-sm" shape="cut" onClick={onOpenAudioTest} className="self-start">
+            <Button variant="secondary" size="sm" onClick={onOpenAudioTest} className="self-start">
               <AudioLines className="h-4 w-4" aria-hidden="true" />
               Testar microfone e som
             </Button>
@@ -449,88 +444,78 @@ export function PreCallLobby({
           <header className="flex flex-col gap-1">
             <div className="flex items-center gap-2.5">
               <VeltLogo size={30} decorative />
-              <h1 className="font-display text-velt-card text-velt-text-primary">
+              <h1 className="font-display text-velt-card text-[var(--ds-text)]">
                 {channel ? channel.channelName : 'Velt'}
               </h1>
             </div>
-            <p className="text-velt-support text-velt-text-secondary">
+            <p className="text-velt-support text-[var(--ds-text-muted)]">
               {channel ? `${channel.serverName} · confira seus dispositivos antes de entrar.` : 'Confira seus dispositivos antes de entrar.'}
             </p>
           </header>
 
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor={roomId} className="text-velt-support font-semibold text-velt-text-primary">
-              Sala
-            </label>
-            <input
-              id={roomId}
-              className={inputClass}
-              value={channel ? `${channel.serverName} / ${channel.channelName}` : room}
-              maxLength={MAX_FIELD_LENGTH}
-              autoComplete="off"
-              spellCheck={false}
-              required
-              readOnly={channel !== undefined}
-              onChange={(e) => onRoomChange(e.target.value)}
-            />
-          </div>
+          <Input
+            id={roomId}
+            label="Sala"
+            value={channel ? `${channel.serverName} / ${channel.channelName}` : room}
+            maxLength={MAX_FIELD_LENGTH}
+            autoComplete="off"
+            spellCheck={false}
+            required
+            readOnly={channel !== undefined}
+            onChange={(e) => onRoomChange(e.target.value)}
+          />
 
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor={nicknameId} className="text-velt-support font-semibold text-velt-text-primary">
-              Apelido
-            </label>
-            <input
-              id={nicknameId}
-              className={inputClass}
-              value={nickname}
-              maxLength={MAX_FIELD_LENGTH}
-              placeholder="Como os outros vão te ver"
-              autoComplete="nickname"
-              readOnly={channel !== undefined}
-              onChange={(e) => onNicknameChange(e.target.value)}
-            />
-          </div>
+          <Input
+            id={nicknameId}
+            label="Apelido"
+            value={nickname}
+            maxLength={MAX_FIELD_LENGTH}
+            placeholder="Como os outros vão te ver"
+            autoComplete="nickname"
+            readOnly={channel !== undefined}
+            onChange={(e) => onNicknameChange(e.target.value)}
+          />
 
           {channel === undefined && (
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor={passwordId} className="text-velt-support font-semibold text-velt-text-primary">
-                Senha da sala <span className="font-normal text-velt-text-secondary">(opcional)</span>
-              </label>
-              <div className="relative">
-                <input
-                  id={passwordId}
-                  type={showPassword ? 'text' : 'password'}
-                  className={`${inputClass} pr-10`}
-                  value={password}
-                  maxLength={MAX_PASSWORD_BYTES}
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-describedby={passwordHintId}
-                  aria-invalid={error !== null && password !== '' ? true : undefined}
-                  onChange={(e) => onPasswordChange(e.target.value)}
-                />
+            <Input
+              id={passwordId}
+              label={
+                <>
+                  Senha da sala <span className="font-normal text-[var(--ds-text-muted)]">(opcional)</span>
+                </>
+              }
+              type={showPassword ? 'text' : 'password'}
+              value={password}
+              maxLength={MAX_PASSWORD_BYTES}
+              autoComplete="off"
+              spellCheck={false}
+              aria-describedby={passwordHintId}
+              hint={
+                <span id={passwordHintId}>
+                  Quem cria a sala define a senha. Para entrar numa sala sem senha, deixe em branco.
+                </span>
+              }
+              endAdornment={
                 <button
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
                   aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
                   aria-pressed={showPassword}
                   aria-controls={passwordId}
-                  className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-sm text-velt-text-secondary transition-colors duration-150 hover:text-velt-text-primary focus-visible:text-velt-accent"
+                  className="flex h-8 w-8 items-center justify-center rounded-[var(--ds-radius-sm)] text-[var(--ds-text-muted)] transition-colors duration-150 hover:text-[var(--ds-text)] focus-visible:text-[var(--ds-primary)]"
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
                 </button>
-              </div>
-              <p id={passwordHintId} className="text-xs text-velt-text-secondary">
-                Quem cria a sala define a senha. Para entrar numa sala sem senha, deixe em branco.
-              </p>
-            </div>
+              }
+              onChange={(e) => onPasswordChange(e.target.value)}
+            />
           )}
 
           {error && (
             <p
               id={errorId}
               role="alert"
-              className="flex items-start gap-2 rounded-sm border border-velt-error/40 bg-velt-error/10 px-3 py-2 text-sm text-velt-error"
+              className="flex items-start gap-2 rounded-[var(--ds-radius-md)] border border-[var(--ds-danger)]/40 bg-[var(--ds-danger-soft)] px-3 py-2 text-sm text-[var(--ds-danger)]"
             >
               <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               {error}
@@ -538,19 +523,17 @@ export function PreCallLobby({
           )}
 
           <div className="mt-auto flex flex-col gap-2.5 pt-2">
-            <p id={summaryId} className="text-xs text-velt-text-secondary" aria-live="polite">
+            <p id={summaryId} className="text-xs text-[var(--ds-text-muted)]" aria-live="polite">
               {summary}
             </p>
             <Button
               type="submit"
               variant="primary"
-              size="control"
-              shape="cut"
-              disabled={isJoining}
+              size="md"
+              loading={isJoining}
               aria-describedby={summaryId}
-              className="w-full disabled:cursor-wait"
+              className="w-full"
             >
-              {isJoining && <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />}
               {isJoining ? 'Entrando...' : 'Entrar na sala'}
             </Button>
           </div>

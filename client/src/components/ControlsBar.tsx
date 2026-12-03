@@ -18,10 +18,10 @@ import {
 
 import { cn } from '../lib/utils';
 import type { MicMode, PttSource, PttVisualState } from '../services/pushToTalk';
-import { Tooltip, TooltipProvider } from './ui/Tooltip';
+import { Badge, Button, Tooltip, TooltipProvider } from '../ui';
 import { MoreMenu } from './MoreMenu';
 import type { MoreMenuItem } from './MoreMenu';
-import { layoutCallControls, micBadgeText, MUTED_BADGE } from '../lib/callControls';
+import { layoutCallControls, micBadgeText } from '../lib/callControls';
 import { cameraTooltip, chatTooltip, micTooltip, TOOLTIPS, withShortcut } from '../copy/tooltips';
 import { LABELS } from '../copy/labels';
 
@@ -117,16 +117,20 @@ function PttTalkButton({ ptt }: { ptt: PttControls }) {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 4 }}
             transition={{ duration: 0.1 }}
-            className="pointer-events-none absolute -top-6 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-[#06d6f0]/40 bg-[#06d6f0]/15 px-2 py-0.5 font-mono text-[10px] font-bold text-[#06d6f0]"
+            className="pointer-events-none absolute -top-6 left-1/2 -translate-x-1/2"
             aria-hidden="true"
           >
-            NO AR
+            <Badge variant="primary" className="rounded-full font-mono text-[10px] font-bold">
+              NO AR
+            </Badge>
           </motion.span>
         )}
       </AnimatePresence>
       <Tooltip content={<ShortcutHint label={ui.hint} windowKey={keyLabel} />}>
-        <button
+        <Button
           type="button"
+          size="sm"
+          variant={transmitting ? 'primary' : 'secondary'}
           aria-label={`${ui.hint} (${keyLabel})`}
           aria-pressed={transmitting}
           aria-disabled={unusable || undefined}
@@ -140,12 +144,12 @@ function PttTalkButton({ ptt }: { ptt: PttControls }) {
           onBlur={() => onRelease('button-key')}
           onContextMenu={(event) => event.preventDefault()}
           className={cn(
-            'inline-flex h-9 touch-none select-none items-center justify-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors sm:h-11 sm:px-3.5',
+            'h-9 min-h-[36px] touch-none gap-1.5 rounded-full px-2.5 sm:h-11 sm:min-h-[44px] sm:px-3.5',
             transmitting
-              ? 'border-[#06d6f0] bg-[#06d6f0] text-[#041016] shadow-[0_0_16px_rgba(6,214,240,0.35)]'
+              ? 'shadow-[0_0_16px_rgba(6,182,212,0.35)]'
               : unusable
-                ? 'border-[#ef4444]/40 bg-[#ef4444]/15 text-[#f87171]'
-                : 'border-[#223449] bg-[#121d2b] text-[#06d6f0] hover:border-[#06d6f0]',
+                ? 'border-[var(--ds-danger)]/40 bg-[var(--ds-danger-soft)] text-[var(--ds-danger)] hover:border-[var(--ds-danger)] hover:bg-[var(--ds-danger-soft)]'
+                : 'text-[var(--ds-primary)]',
           )}
         >
           {state === 'unavailable' || state === 'blocked' ? (
@@ -157,7 +161,7 @@ function PttTalkButton({ ptt }: { ptt: PttControls }) {
           <span className="hidden sm:inline">
             <Kbd>{keyLabel}</Kbd>
           </span>
-        </button>
+        </Button>
       </Tooltip>
     </div>
   );
@@ -174,7 +178,7 @@ function keyshortcuts(windowKey: string, global: string | undefined): string {
 
 function Kbd({ children }: { children: string }) {
   return (
-    <kbd className="ml-1 rounded border border-[#223449] bg-[#070b10] px-1 font-mono text-[10px] text-[#9db2c7]">
+    <kbd className="ml-1 rounded border border-[var(--ds-border)] bg-[var(--ds-bg)] px-1 font-mono text-[10px] text-[var(--ds-text-muted)]">
       {children}
     </kbd>
   );
@@ -192,7 +196,7 @@ function ShortcutHint({ label, windowKey, global }: { label: string; windowKey: 
 
 
 /** Legenda curta embaixo de cada botão (some no celular, onde só o tooltip/aria-label fala). */
-const CAPTION = 'hidden text-[11px] font-medium leading-none text-[#9db2c7] sm:block';
+const CAPTION = 'hidden text-[11px] font-medium leading-none text-[var(--ds-text-muted)] sm:block';
 
 /** Coluna "botão + legenda" da barra. */
 function Slot({ children, caption }: { children: ReactNode; caption?: ReactNode }) {
@@ -296,16 +300,16 @@ export function ControlsBar({
   });
 
   const circleBase =
-    'relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-all duration-200 ease-out motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#06d6f0] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a1017] sm:h-11 sm:w-11';
+    'relative h-9 w-9 min-h-[36px] min-w-[36px] rounded-full motion-reduce:transition-none sm:h-11 sm:w-11 sm:min-h-[44px] sm:min-w-[44px]';
   const neutral =
-    'border-[#223449] bg-[#121d2b] text-[#e6f1f8] hover:border-[#06d6f0]/60 hover:text-[#06d6f0]';
+    'border-[var(--ds-border)] bg-[var(--ds-surface)] text-[var(--ds-text)] hover:border-[var(--ds-primary)]/60 hover:text-[var(--ds-primary)]';
 
   return (
     <TooltipProvider delayDuration={300}>
       {/* Larguras abaixo de sm conferidas em lib/callControls.ts (DOCK_MOBILE/dockFits): cabem em 320 px. */}
       <footer
         className={cn(
-          'relative z-30 flex shrink-0 items-center justify-center border-t border-[#15212e] bg-[#0a1017] px-2 pt-2.5 sm:px-4',
+          'relative z-30 flex shrink-0 items-center justify-center border-t border-[var(--ds-border)] bg-[var(--ds-bg)] px-2 pt-2.5 sm:px-4',
           // Abaixo de sm o badge MUTADO fica por baixo do mic, fora do fluxo: reserva a altura dele.
           micBadge ? 'pb-[max(2rem,env(safe-area-inset-bottom))] sm:pb-2.5' : 'pb-[max(0.625rem,env(safe-area-inset-bottom))]',
         )}
@@ -322,24 +326,23 @@ export function ControlsBar({
             caption={
               micBadge ? (
                 <span className="absolute left-0 top-full mt-1 sm:static sm:mt-0">
-                <motion.span
-                  key={micBadge}
-                  initial={reduceMotion ? false : { opacity: 0, y: -2 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.2, ease: 'easeOut' }}
-                  data-testid="mic-badge"
-                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-semibold uppercase leading-none tracking-wide"
-                  style={{
-                    backgroundColor: MUTED_BADGE.background,
-                    color: MUTED_BADGE.text,
-                    borderColor: '#f87171',
-                    fontSize: `${MUTED_BADGE.fontSizePx}px`,
-                  }}
-                  aria-hidden="true"
-                >
-                  <MicOff className="h-3 w-3" aria-hidden="true" />
-                  {micBadge}
-                </motion.span>
+                  <motion.span
+                    key={micBadge}
+                    initial={reduceMotion ? false : { opacity: 0, y: -2 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.2, ease: 'easeOut' }}
+                    className="inline-flex"
+                  >
+                    <Badge
+                      variant="danger"
+                      data-testid="mic-badge"
+                      aria-hidden="true"
+                      className="rounded-full uppercase leading-none"
+                    >
+                      <MicOff className="h-3 w-3" aria-hidden="true" />
+                      {micBadge}
+                    </Badge>
+                  </motion.span>
                 </span>
               ) : (
                 <span aria-hidden="true" className={CAPTION}>
@@ -357,17 +360,17 @@ export function ControlsBar({
                 )
               }
             >
-              <button
+              <Button
                 type="button"
+                size="icon"
+                variant={isMuted || micUnavailable ? 'danger' : 'primary'}
                 aria-label={micUnavailable ? TOOLTIPS.micUnavailable : withShortcut(micLabel, 'M')}
                 aria-pressed={isMuted}
                 aria-keyshortcuts={keyshortcuts('M', globalShortcuts.mute)}
                 onClick={onToggleMute}
                 className={cn(
                   circleBase,
-                  isMuted || micUnavailable
-                    ? 'border-[#ef4444] bg-[#ef4444] text-white hover:bg-[#dc2626]'
-                    : 'border-[#06d6f0] bg-[#06d6f0] text-[#041016] shadow-[0_0_16px_rgba(6,214,240,0.3)] hover:brightness-110',
+                  !(isMuted || micUnavailable) && 'shadow-[0_0_16px_rgba(6,182,212,0.3)]',
                 )}
               >
                 {isMuted || micUnavailable ? (
@@ -375,7 +378,7 @@ export function ControlsBar({
                 ) : (
                   <Mic className="h-[18px] w-[18px]" aria-hidden="true" />
                 )}
-              </button>
+              </Button>
             </Tooltip>
           </Slot>
 
@@ -389,8 +392,10 @@ export function ControlsBar({
           {/* Câmera */}
           <Slot caption={<span aria-hidden="true" className={CAPTION}>{LABELS.dockCamera}</span>}>
             <Tooltip content={<ShortcutHint label={camLabel} windowKey="C" global={globalShortcuts.camera} />}>
-              <button
+              <Button
                 type="button"
+                size="icon"
+                variant="secondary"
                 aria-label={withShortcut(camLabel, 'C')}
                 aria-pressed={isCameraOff}
                 aria-keyshortcuts={keyshortcuts('C', globalShortcuts.camera)}
@@ -398,8 +403,8 @@ export function ControlsBar({
                 className={cn(
                   circleBase,
                   isCameraOff
-                    ? 'border-[#223449] bg-[#121d2b] text-[#9db2c7] hover:border-[#06d6f0]/60 hover:text-[#e6f1f8]'
-                    : 'border-[#06d6f0] bg-[#06d6f0]/15 text-[#06d6f0] hover:bg-[#06d6f0]/25',
+                    ? 'text-[var(--ds-text-muted)] hover:text-[var(--ds-text)]'
+                    : 'border-[var(--ds-primary)] bg-[var(--ds-primary-soft)] text-[var(--ds-primary)] hover:bg-[var(--ds-primary-soft)]',
                 )}
               >
                 {isCameraOff ? (
@@ -407,7 +412,7 @@ export function ControlsBar({
                 ) : (
                   <Video className="h-[18px] w-[18px]" aria-hidden="true" />
                 )}
-              </button>
+              </Button>
             </Tooltip>
           </Slot>
 
@@ -421,13 +426,15 @@ export function ControlsBar({
                   ) : (
                     <span className="flex max-w-[16rem] flex-col gap-0.5">
                       <span>{TOOLTIPS.screenShareStart}</span>
-                      {screenShareHint && <span className="text-xs text-[#9db2c7]">{screenShareHint}</span>}
+                      {screenShareHint && <span className="text-xs text-[var(--ds-text-muted)]">{screenShareHint}</span>}
                     </span>
                   )
                 }
               >
-                <button
+                <Button
                   type="button"
+                  size="icon"
+                  variant={isScreenSharing ? 'primary' : 'secondary'}
                   aria-label={isScreenSharing ? TOOLTIPS.screenShareStop : TOOLTIPS.screenShareStart}
                   aria-pressed={isScreenSharing}
                   aria-busy={screenSharePicking || undefined}
@@ -435,9 +442,8 @@ export function ControlsBar({
                   onClick={onToggleScreenShare}
                   className={cn(
                     circleBase,
-                    'disabled:opacity-50',
                     isScreenSharing
-                      ? 'border-[#06d6f0] bg-[#06d6f0] text-[#041016] shadow-[0_0_16px_rgba(6,214,240,0.3)] hover:brightness-110'
+                      ? 'shadow-[0_0_16px_rgba(6,182,212,0.3)]'
                       : neutral,
                   )}
                 >
@@ -446,7 +452,7 @@ export function ControlsBar({
                   ) : (
                     <MonitorUp className="h-[18px] w-[18px]" aria-hidden="true" />
                   )}
-                </button>
+                </Button>
               </Tooltip>
             </Slot>
           )}
@@ -455,16 +461,20 @@ export function ControlsBar({
           {onToggleChat && visible.has('chat') && (
             <Slot caption={<span aria-hidden="true" className={CAPTION}>{LABELS.dockChat}</span>}>
               <Tooltip content={chatLabel}>
-                <button
+                <Button
                   ref={chatToggleRef}
                   type="button"
+                  size="icon"
+                  variant="secondary"
                   aria-label={chatLabel}
                   aria-expanded={chatOpen}
                   aria-controls={chatPanelId}
                   onClick={onToggleChat}
                   className={cn(
                     circleBase,
-                    chatOpen ? 'border-[#06d6f0] bg-[#06d6f0]/15 text-[#06d6f0]' : neutral,
+                    chatOpen
+                      ? 'border-[var(--ds-primary)] bg-[var(--ds-primary-soft)] text-[var(--ds-primary)]'
+                      : neutral,
                   )}
                 >
                   <MessageSquare className="h-[18px] w-[18px]" aria-hidden="true" />
@@ -472,12 +482,12 @@ export function ControlsBar({
                     <span
                       aria-hidden="true"
                       data-testid="chat-unread"
-                      className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#06d6f0] px-1 font-mono text-[10px] font-bold tabular-nums text-[#041016]"
+                      className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[var(--ds-primary)] px-1 font-mono text-[10px] font-bold tabular-nums text-[var(--ds-bg)]"
                     >
                       {chatUnread > 99 ? '99+' : chatUnread}
                     </span>
                   )}
-                </button>
+                </Button>
               </Tooltip>
             </Slot>
           )}
@@ -488,22 +498,28 @@ export function ControlsBar({
               label={TOOLTIPS.moreOptions}
               caption={LABELS.dockMore}
               items={menuItems}
-              buttonClassName={cn(circleBase, neutral)}
+              buttonClassName={cn(
+                'relative flex shrink-0 items-center justify-center border transition-all duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--ds-bg)]',
+                circleBase,
+                neutral,
+              )}
               captionClassName={cn(CAPTION, 'mt-1')}
             />
           )}
 
           {/* Sair: vermelho, com texto, sempre visível */}
           <Tooltip content={TOOLTIPS.leaveCall}>
-            <button
+            <Button
               type="button"
+              variant="danger"
+              size="md"
               aria-label={TOOLTIPS.leaveCall}
               onClick={onLeave}
-              className="ml-1 inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-[#dc2626] px-4 text-sm font-bold text-white shadow-[0_0_16px_rgba(239,68,68,0.28)] transition-colors duration-200 hover:bg-[#b91c1c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f87171] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a1017] motion-reduce:transition-none sm:ml-1.5 sm:h-11 sm:px-5"
+              className="ml-1 h-9 min-h-[36px] rounded-full px-4 font-bold shadow-[0_0_16px_rgba(248,113,113,0.28)] sm:ml-1.5 sm:h-11 sm:min-h-[44px] sm:px-5"
             >
               <PhoneOff className="h-4 w-4" aria-hidden="true" />
               <span>Sair</span>
-            </button>
+            </Button>
           </Tooltip>
         </div>
       </footer>

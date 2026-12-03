@@ -4,13 +4,12 @@
 // para liberar o botão. A exclusão em si entra por prop (`onDelete`, a mutation
 // do backend); 404 conta como excluído, 403 mostra que só o dono pode.
 import { useEffect, useState } from 'react';
-import { LoaderCircle, Trash2 } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 
 import { DELETE_SERVER, ERRORS, deleteServerConfirmPrompt, deleteServerTitle } from '@/copy';
 import { canConfirmDelete, deleteOutcome } from '../../lib/serverActions';
-import { Button } from '../ui/Button';
+import { Button, Input } from '../../ui';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/Dialog';
-import { TextField } from '../ui/TextField';
 
 export interface DeleteServerDialogProps {
   open: boolean;
@@ -75,7 +74,7 @@ export function DeleteServerDialog({ open, onOpenChange, serverName, onDelete, o
             void handleDelete();
           }}
         >
-          <TextField
+          <Input
             label={deleteServerConfirmPrompt(serverName)}
             placeholder={DELETE_SERVER.inputPlaceholder}
             value={typed}
@@ -89,12 +88,8 @@ export function DeleteServerDialog({ open, onOpenChange, serverName, onDelete, o
             <Button type="button" variant="ghost" disabled={deleting} onClick={() => onOpenChange(false)}>
               {DELETE_SERVER.cancel}
             </Button>
-            <Button type="submit" variant="danger" disabled={!confirmed || deleting}>
-              {deleting ? (
-                <LoaderCircle className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-              ) : (
-                <Trash2 className="h-4 w-4" aria-hidden="true" />
-              )}
+            <Button type="submit" variant="danger" loading={deleting} disabled={!confirmed}>
+              {!deleting && <Trash2 className="h-4 w-4" aria-hidden="true" />}
               {deleting ? DELETE_SERVER.deleting : DELETE_SERVER.confirm}
             </Button>
           </div>
