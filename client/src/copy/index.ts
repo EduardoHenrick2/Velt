@@ -3,3 +3,4 @@
 // Os testes importam cada arquivo direto (node --test não resolve import sem extensão).
 export * from './emptyStates';
 export * from './errors';
+export * from './tooltips';

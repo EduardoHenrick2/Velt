@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as emptyStates from '../src/copy/emptyStates.ts';
 import * as errors from '../src/copy/errors.ts';
+import * as tooltips from '../src/copy/tooltips.ts';
 
 /** Palavras técnicas que nunca devem aparecer para o usuário. */
 const JARGON = [
@@ -130,4 +131,44 @@ test('erros: sala cheia e avatar usam os limites passados', () => {
   assert.match(errors.avatarTooLarge(2), /2 MB/);
   assert.equal(errors.ERRORS.avatarHint, 'PNG, JPG ou WebP, até 5 MB.');
   assert.match(errors.ERRORS.avatarInvalidType, /PNG, JPG ou WebP\.$/);
+});
+
+// --- T21: tooltips ----------------------------------------------------------
+
+test('tooltips: sem jargão', () => {
+  assertNoJargon('tooltips', tooltips);
+});
+
+test('tooltips: 1 frase, sem ponto final, curtos', () => {
+  const texts = collectStrings(tooltips);
+  for (const text of texts) {
+    assert.equal(sentenceCount(text), 1, `mais de uma frase: "${text}"`);
+    assert.doesNotMatch(text, /[.…]$/, `tooltip termina com ponto: "${text}"`);
+    assert.doesNotMatch(text, /\.\./, `ponto duplo: "${text}"`);
+    assert.ok(text.length <= 60, `tooltip longo demais: "${text}"`);
+    assert.match(text, /^[A-ZÀ-Ú0-9]/, `começa com maiúscula: "${text}"`);
+  }
+});
+
+test('tooltips: cobrem os botões pedidos', () => {
+  const required = [
+    'micMute', 'micUnmute', 'cameraOn', 'cameraOff', 'screenShareStart', 'screenShareStop',
+    'leaveCall', 'settings', 'fullscreenEnter', 'fullscreenExit', 'chatOpen', 'chatClose',
+    'reconnect', 'pushToTalkEnable', 'pushToTalkDisable', 'moreOptions',
+  ];
+  for (const key of required) assert.ok(key in tooltips.TOOLTIPS, key);
+});
+
+test('tooltips: funções com estado e variáveis', () => {
+  assert.equal(tooltips.micTooltip(true), 'Ativar microfone');
+  assert.equal(tooltips.micTooltip(false), 'Desativar microfone');
+  assert.equal(tooltips.cameraTooltip(true), 'Ligar câmera');
+  assert.equal(tooltips.cameraTooltip(false), 'Desligar câmera');
+  assert.equal(tooltips.withShortcut('Desativar microfone', 'M'), 'Desativar microfone (M)');
+  assert.equal(tooltips.chatTooltip(true, 3), 'Fechar chat');
+  assert.equal(tooltips.chatTooltip(false, 0), 'Abrir chat e participantes');
+  assert.equal(tooltips.chatTooltip(false, 1), 'Abrir chat (1 mensagem nova)');
+  assert.equal(tooltips.chatTooltip(false, 4), 'Abrir chat (4 mensagens novas)');
+  assert.equal(tooltips.presenceModeTooltip('Ausente'), 'Seu status: Ausente (clique para mudar)');
+  assert.equal(tooltips.peerMuted('Ana'), 'Ana está com o microfone desligado');
 });
