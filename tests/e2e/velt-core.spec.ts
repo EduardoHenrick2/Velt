@@ -11,33 +11,23 @@
 // teste não quebrar quando só o texto muda.
 import { deflateSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
 
-import { CALL_CHAT_SAVED_NOTICE, LABELS, inCallCount } from '../../client/src/copy/labels';
+import { CALL_CHAT_SAVED_NOTICE, LABELS } from '../../client/src/copy/labels';
 import { TOOLTIPS, cameraTooltip, micTooltip, withShortcut } from '../../client/src/copy/tooltips';
-import { ONBOARDING_STORAGE_KEY } from '../../client/src/components/onboarding/tourMachine';
-import { MAX_ROOM_USERS } from '../../client/src/services/roomLimits';
-
-// Nomes que o servidor dá aos canais de um servidor novo
-// (server/internal/api/server_handlers.go:87-88).
-const DEFAULT_TEXT_CHANNEL = 'geral';
-const DEFAULT_VOICE_CHANNEL = 'Sala de voz';
-
-interface TestUser {
-  username: string;
-  email: string;
-  password: string;
-}
-
-function uniqueUser(prefix: string): TestUser {
-  const suffix = `${Date.now().toString(36)}${Math.random().toString(16).slice(2, 6)}`;
-  return {
-    // authValidation.ts: 3 a 32 caracteres, [A-Za-z0-9_.-]
-    username: `${prefix}_${suffix}`.slice(0, 32),
-    email: `${prefix}_${suffix}@velt.test`,
-    password: 'SenhaForteE2E!123',
-  };
-}
+import {
+  DEFAULT_TEXT_CHANNEL,
+  callControls,
+  createServer,
+  enterVoiceButton,
+  joinVoiceRoom,
+  leaveVoiceRoom,
+  login,
+  logout,
+  register,
+  serverHeading,
+  skipOnboarding,
+  uniqueUser,
+} from './helpers';
 
 // --- PNG gerado no teste (sem arquivo no repositório) ------------------------
 
@@ -87,82 +77,11 @@ function solidPng(size: number, rgb: [number, number, number]): Buffer {
   ]);
 }
 
-// --- Passos comuns -------------------------------------------------------------
-
-async function register(page: Page, user: TestUser): Promise<void> {
-  await page.goto('/register');
-  // Rótulos e botão em client/src/pages/RegisterPage.tsx (não estão em copy/).
-  await page.getByLabel('Nome de usuário').fill(user.username);
-  await page.getByLabel('E-mail').fill(user.email);
-  await page.getByLabel('Senha', { exact: true }).fill(user.password);
-  // Único checkbox da página: "Li e aceito os Termos de Uso e a Política de Privacidade".
-  await page.getByRole('checkbox').check();
-  await page.getByRole('button', { name: 'Criar conta' }).click();
-  await expect(page).toHaveURL(/\/app/);
-}
-
-async function login(page: Page, user: TestUser): Promise<void> {
-  await page.goto('/login');
-  // client/src/pages/LoginPage.tsx
-  await page.getByLabel('E-mail').fill(user.email);
-  await page.getByLabel('Senha', { exact: true }).fill(user.password);
-  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
-  await expect(page).toHaveURL(/\/app/);
-}
-
-/** Cria um servidor e espera o hub dele abrir. Devolve o id (da URL). */
-async function createServer(page: Page, name: string): Promise<string> {
-  // Barra lateral (aria-label) e estado vazio têm "Criar servidor"; os dois abrem o mesmo diálogo.
-  await page.getByRole('button', { name: 'Criar servidor' }).first().click();
-  const dialog = page.getByRole('dialog');
-  // client/src/components/layout/CreateServerDialog.tsx
-  await dialog.getByLabel('Nome do servidor').fill(name);
-  await dialog.getByRole('button', { name: 'Criar servidor' }).click();
-  await expect(dialog).toBeHidden();
-  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
-  await expect(page).toHaveURL(/\/app\/[0-9a-f-]{36}/i);
-  const match = /\/app\/([0-9a-f-]{36})/i.exec(page.url());
-  expect(match).not.toBeNull();
-  return match![1];
-}
-
-function voiceRoomsRegion(page: Page) {
-  return page.getByRole('region', { name: LABELS.voiceRooms });
-}
-
-/** Botão "Entrar" do RoomCard (aria-label `Entrar em <sala>`, RoomCard.tsx). */
-function enterVoiceButton(page: Page) {
-  return voiceRoomsRegion(page).getByRole('button', { name: `Entrar em ${DEFAULT_VOICE_CHANNEL}` });
-}
-
-function leaveCallButton(page: Page) {
-  return page.getByRole('toolbar', { name: 'Controles da chamada' }).getByRole('button', { name: TOOLTIPS.leaveCall, exact: true });
-}
-
-async function joinVoiceRoom(page: Page): Promise<void> {
-  await enterVoiceButton(page).click();
-  await expect(page.getByText(inCallCount(1, MAX_ROOM_USERS), { exact: true })).toBeVisible();
-}
-
-async function leaveVoiceRoom(page: Page, serverName: string): Promise<void> {
-  await leaveCallButton(page).click();
-  await expect(leaveCallButton(page)).toHaveCount(0);
-  await expect(page.getByRole('heading', { level: 1, name: serverName })).toBeVisible();
-  await expect(enterVoiceButton(page)).toBeVisible();
-}
-
 // --- Testes --------------------------------------------------------------------
 
 test.describe('Velt: fluxos principais (T34)', () => {
   test.beforeEach(async ({ page }) => {
-    // Pula o tour de boas-vindas (T26): o balão fica por cima dos botões.
-    await page.addInitScript((key) => {
-      try {
-        window.localStorage.setItem(key, 'done');
-      } catch {
-        // storage indisponível: o tour aparece, mas não deve quebrar o teste
-      }
-    }, ONBOARDING_STORAGE_KEY);
+    await skipOnboarding(page);
   });
 
   test('registro, login, criar servidor, entrar e sair da sala de voz', async ({ page }) => {
@@ -172,8 +91,7 @@ test.describe('Velt: fluxos principais (T34)', () => {
     await register(page, user);
 
     // Sai e entra de novo com a conta recém-criada.
-    await page.getByRole('button', { name: TOOLTIPS.logout, exact: true }).first().click();
-    await expect(page).toHaveURL(/\/login/);
+    await logout(page);
     await login(page, user);
 
     await createServer(page, serverName);
@@ -187,8 +105,7 @@ test.describe('Velt: fluxos principais (T34)', () => {
     ).toBeVisible({ timeout: 30_000 });
 
     // Controles da chamada: microfone, câmera e sair.
-    // ControlsBar.tsx: role="toolbar" aria-label="Controles da chamada" (texto local, não está em copy/).
-    const controls = page.getByRole('toolbar', { name: 'Controles da chamada' });
+    const controls = callControls(page);
     await expect(controls).toBeVisible();
 
     // Rótulo muda com o estado: "Desativar microfone (M)" ↔ "Ativar microfone (M)".
@@ -255,7 +172,7 @@ test.describe('Velt: fluxos principais (T34)', () => {
 
     await leaveVoiceRoom(page, serverName);
     await page.reload();
-    await expect(page.getByRole('heading', { level: 1, name: serverName })).toBeVisible();
+    await expect(serverHeading(page, serverName)).toBeVisible();
     await joinVoiceRoom(page);
     await expect(
       page.getByLabel('Painel lateral da chamada').getByRole('log', { name: 'Mensagens do chat' }),
