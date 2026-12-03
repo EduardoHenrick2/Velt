@@ -220,7 +220,9 @@ test.describe('Velt: fluxos principais (T34)', () => {
 
     // O mesmo <img> serve para o uploader (aria-hidden) e para o cartão de perfil.
     const avatarImgs = page.locator(`img[src*="/api/users/${userId}/avatar"]`);
-    await expect(settings.locator(`img[src*="/api/users/${userId}/avatar"]`)).toBeVisible();
+    // O diálogo mostra a foto no cabeçalho e no painel Identidade; confere a do uploader.
+    const identityPanel = settings.getByRole('tabpanel', { name: 'Identidade' });
+    await expect(identityPanel.locator(`img[src*="/api/users/${userId}/avatar"]`)).toBeVisible();
     await expect(settings.getByRole('button', { name: LABELS.changePhoto })).toBeEnabled();
     // Carregou de verdade (Avatar.tsx tira o <img> e volta às iniciais se falhar).
     await expect
