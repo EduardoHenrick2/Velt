@@ -226,6 +226,17 @@ export interface ChatSessionOptions {
   clock?: ChatClock;
   /** Nome exibido nas mensagens próprias. Padrão: "Você". */
   selfLabel?: string;
+  /**
+   * Alguém entrou ou saiu DEPOIS da sua entrada (não dispara para quem já
+   * estava na sala). Para avisos fora do painel de chat (toast, som).
+   */
+  onParticipantEvent?: (event: ParticipantEvent) => void;
+}
+
+export interface ParticipantEvent {
+  kind: 'joined' | 'left';
+  userId: string;
+  name: string;
 }
 
 type TimerName = 'syncTimer' | 'flushTimer' | 'expiryTimer';
@@ -246,6 +257,7 @@ export class ChatSession {
   private readonly transport: ChatTransport;
   private readonly clock: ChatClock;
   private readonly selfLabel: string;
+  private readonly onParticipantEvent: ((event: ParticipantEvent) => void) | undefined;
   private readonly bucket: TokenBucket;
 
   private entries: ChatEntry[] = [];
@@ -267,10 +279,11 @@ export class ChatSession {
   private snapshot: ChatSnapshot;
   private readonly listeners = new Set<() => void>();
 
-  constructor({ transport, clock = realClock, selfLabel = 'Você' }: ChatSessionOptions) {
+  constructor({ transport, clock = realClock, selfLabel = 'Você', onParticipantEvent }: ChatSessionOptions) {
     this.transport = transport;
     this.clock = clock;
     this.selfLabel = selfLabel;
+    this.onParticipantEvent = onParticipantEvent;
     this.bucket = new TokenBucket(CHAT_RATE_PER_SECOND, CHAT_RATE_BURST, clock.now());
     this.snapshot = this.buildSnapshot();
   }
@@ -365,7 +378,10 @@ export class ChatSession {
       return;
     }
     this.pushSystem(`${name} entrou na sala.`, 'info');
+    // Conta como não lida: o badge do chat acende quando alguém chega.
+    if (!this.viewing) this.unread += 1;
     this.emit();
+    this.notifyParticipant({ kind: 'joined', userId, name });
   }
 
   handleUserLeft(userId: string): void {
@@ -374,6 +390,16 @@ export class ChatSession {
     this.nicknames.delete(userId);
     this.pushSystem(`${name} saiu da sala.`, 'info');
     this.emit();
+    this.notifyParticipant({ kind: 'left', userId, name });
+  }
+
+  private notifyParticipant(event: ParticipantEvent): void {
+    if (this.closed || !this.onParticipantEvent) return;
+    try {
+      this.onParticipantEvent(event);
+    } catch (error) {
+      console.error('[Velt] erro no aviso de entrada/saída:', error);
+    }
   }
 
   handleChat(senderId: string, message: string): void {

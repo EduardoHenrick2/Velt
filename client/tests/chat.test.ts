@@ -455,6 +455,62 @@ test('não lidas contam só mensagens dos outros fora da vista e zeram ao ver', 
   assert.equal(ana.session.getSnapshot().unread, 1);
 });
 
+test('entrada de alguém conta como não lida com o painel fechado (e não com ele aberto)', () => {
+  const clock = new FakeClock();
+  const room = new FakeRoom(clock);
+  const ana = participant(room, 'a', 'Ana');
+  ana.connect();
+  clock.advance(CHAT_SYNC_WINDOW_MS);
+
+  participant(room, 'b', 'Bia').connect();
+  assert.equal(ana.session.getSnapshot().unread, 1);
+
+  ana.session.setViewing(true);
+  participant(room, 'c', 'Caio').connect();
+  assert.equal(ana.session.getSnapshot().unread, 0);
+});
+
+test('entrada durante a sincronização inicial não conta nem dispara aviso; depois, dispara entrada e saída', () => {
+  const clock = new FakeClock();
+  const events: string[] = [];
+  const session = new ChatSession({
+    clock,
+    transport: { send: () => true },
+    onParticipantEvent: (e) => events.push(`${e.kind}:${e.userId}:${e.name}`),
+  });
+  session.handleOpen();
+  session.handleUserJoined('b', 'Bia'); // já estava na sala
+  assert.equal(session.getSnapshot().unread, 0);
+  assert.deepEqual(events, []);
+
+  clock.advance(CHAT_SYNC_WINDOW_MS);
+  session.handleUserJoined('c', 'Caio');
+  session.handleUserLeft('b');
+  session.handleUserLeft('desconhecido'); // nunca visto: nada
+  assert.deepEqual(events, ['joined:c:Caio', 'left:b:Bia']);
+});
+
+test('um onParticipantEvent que lança erro não quebra o chat', () => {
+  const clock = new FakeClock();
+  const session = new ChatSession({
+    clock,
+    transport: { send: () => true },
+    onParticipantEvent: () => {
+      throw new Error('boom');
+    },
+  });
+  session.handleOpen();
+  clock.advance(CHAT_SYNC_WINDOW_MS);
+  const original = console.error;
+  console.error = () => undefined;
+  try {
+    session.handleUserJoined('c', 'Caio');
+  } finally {
+    console.error = original;
+  }
+  assert.ok(systems(session.getSnapshot().entries).includes('Caio entrou na sala.'));
+});
+
 test('histórico da sessão: preservado na reconexão e limitado em memória', () => {
   const clock = new FakeClock();
   const room = new FakeRoom(clock);

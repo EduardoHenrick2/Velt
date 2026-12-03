@@ -2,10 +2,34 @@
 // Rodar: npm run test:unit  (node --test, TypeScript nativo do Node >= 23.6)
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { IDLE_CONNECTION, useVeltCallStore } from '../src/store/useVeltCallStore.ts';
+import { registerHooks } from 'node:module';
+
+// O store importa services/callNotices sem extensão (padrão do Vite): o Node precisa do `.ts`.
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (
+      context.parentURL?.includes('/client/src/') &&
+      (specifier.startsWith('./') || specifier.startsWith('../')) &&
+      !specifier.endsWith('.ts')
+    ) {
+      return nextResolve(`${specifier}.ts`, context);
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+const { EMPTY_QUEUE, IDLE_CONNECTION, useVeltCallStore } = await import('../src/store/useVeltCallStore.ts').then(
+  async (store) => ({ ...store, ...(await import('../src/services/callNotices.ts')) }),
+);
 
 beforeEach(() => {
-  useVeltCallStore.setState({ transition: null, lastSwitchMs: null, connection: IDLE_CONNECTION, reconnectNonce: 0 });
+  useVeltCallStore.setState({
+    transition: null,
+    lastSwitchMs: null,
+    connection: IDLE_CONNECTION,
+    reconnectNonce: 0,
+    noticeQueue: EMPTY_QUEUE,
+  });
 });
 
 test('começa sem troca e sem medição', () => {
@@ -70,4 +94,32 @@ test('reset limpa o estado da conexão', () => {
   useVeltCallStore.getState().setConnection({ status: 'failed', attempt: 5, maxAttempts: 5, nextRetryAt: null });
   useVeltCallStore.getState().reset();
   assert.deepEqual(useVeltCallStore.getState().connection, IDLE_CONNECTION);
+});
+
+test('pushCallNotice enfileira com id único e respeita o limite de 3', () => {
+  const store = useVeltCallStore.getState();
+  for (let i = 0; i < 4; i++) store.pushCallNotice({ kind: 'joined', userId: `u${i}`, name: `P${i}`, channelId: null }, i);
+  const notices = useVeltCallStore.getState().noticeQueue.notices;
+  assert.equal(notices.length, 3);
+  assert.equal(new Set(notices.map((n) => n.id)).size, 3);
+  assert.deepEqual(notices.map((n) => n.name), ['P1', 'P2', 'P3']);
+});
+
+test('saída + entrada do mesmo nome em menos de 5s não gera aviso no store', () => {
+  const store = useVeltCallStore.getState();
+  store.pushCallNotice({ kind: 'left', userId: 'a1', name: 'Ana', channelId: null }, 1_000);
+  store.pushCallNotice({ kind: 'joined', userId: 'a2', name: 'Ana', channelId: null }, 2_000);
+  assert.deepEqual(useVeltCallStore.getState().noticeQueue.notices, []);
+});
+
+test('dismissNotice remove; reset tira os avisos da sala e mantém "começou uma chamada"', () => {
+  const store = useVeltCallStore.getState();
+  store.pushCallNotice({ kind: 'joined', userId: 'a', name: 'Ana', channelId: null }, 0);
+  store.pushCallNotice({ kind: 'joined', userId: 'b', name: 'Bia', channelId: null }, 0);
+  store.pushCallNotice({ kind: 'call-started', userId: 'c', name: 'Caio', channelId: 'sala-2' }, 0);
+  const first = useVeltCallStore.getState().noticeQueue.notices[0]!;
+  store.dismissNotice(first.id);
+  assert.equal(useVeltCallStore.getState().noticeQueue.notices.length, 2);
+  store.reset();
+  assert.deepEqual(useVeltCallStore.getState().noticeQueue.notices.map((n) => n.kind), ['call-started']);
 });

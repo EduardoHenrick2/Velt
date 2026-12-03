@@ -1,6 +1,14 @@
 // client/src/store/useVeltCallStore.ts
 import { create } from 'zustand';
 
+import {
+  EMPTY_QUEUE,
+  dismissNotice as dropNotice,
+  enqueueNotice,
+  type CallNoticeInput,
+  type NoticeQueue,
+} from '../services/callNotices';
+
 /** Troca de canal em andamento: do clique até a mídia do canal novo fluir. */
 export interface CallTransition {
   channelId: string;
@@ -35,13 +43,18 @@ interface CallState {
   connection: CallConnection;
   /** Muda a cada pedido de "Reconectar"; o useSignaling observa. */
   reconnectNonce: number;
+  /** Avisos de entrada/saída e de chamada começando (CallToast). */
+  noticeQueue: NoticeQueue;
   beginTransition: (channelId: string, channelName: string, now?: number) => void;
   /** Encerra a troca e retorna quanto ela durou (null se não havia uma). */
   endTransition: (now?: number) => number | null;
   setConnection: (connection: CallConnection) => void;
   /** Botão "Reconectar": recomeça as tentativas já. */
   requestReconnect: () => void;
-  /** A chamada acabou: nada de troca pendente nem estado de conexão. */
+  /** Enfileira um aviso (reconexões em até 5 s são ignoradas; no máximo 3). */
+  pushCallNotice: (notice: CallNoticeInput, now?: number) => void;
+  dismissNotice: (id: string) => void;
+  /** A chamada acabou: nada de troca pendente, estado de conexão nem avisos da sala. */
   reset: () => void;
 }
 
@@ -50,11 +63,14 @@ interface CallState {
  * "migrando"), a sala (que sabe quando a mídia voltou a fluir) e o App (que
  * decide a troca). Não é persistido: some com a aba.
  */
+let noticeSeq = 0;
+
 export const useVeltCallStore = create<CallState>()((set, get) => ({
   transition: null,
   lastSwitchMs: null,
   connection: IDLE_CONNECTION,
   reconnectNonce: 0,
+  noticeQueue: EMPTY_QUEUE,
   beginTransition: (channelId, channelName, now = performance.now()) =>
     set({ transition: { channelId, channelName, startedAt: now } }),
   endTransition: (now = performance.now()) => {
@@ -66,5 +82,19 @@ export const useVeltCallStore = create<CallState>()((set, get) => ({
   },
   setConnection: (connection) => set({ connection }),
   requestReconnect: () => set((state) => ({ reconnectNonce: state.reconnectNonce + 1 })),
-  reset: () => set({ transition: null, connection: IDLE_CONNECTION }),
+  pushCallNotice: (notice, now = Date.now()) => {
+    noticeSeq += 1;
+    set((state) => ({ noticeQueue: enqueueNotice(state.noticeQueue, notice, `notice-${noticeSeq}`, now) }));
+  },
+  dismissNotice: (id) => set((state) => ({ noticeQueue: dropNotice(state.noticeQueue, id) })),
+  // Avisos de "começou uma chamada" continuam úteis fora da chamada: só os da sala saem.
+  reset: () =>
+    set((state) => ({
+      transition: null,
+      connection: IDLE_CONNECTION,
+      noticeQueue: {
+        ...state.noticeQueue,
+        notices: state.noticeQueue.notices.filter((n) => n.kind === 'call-started'),
+      },
+    })),
 }));
