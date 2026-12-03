@@ -17,7 +17,6 @@ import {
 } from 'lucide-react';
 
 import { cn } from '../lib/utils';
-import type { SignalingStatus } from '../hooks/useSignaling';
 import type { MicMode, PttSource, PttVisualState } from '../services/pushToTalk';
 import { Tooltip, TooltipProvider } from './ui/Tooltip';
 import { MoreMenu } from './MoreMenu';
@@ -46,7 +45,6 @@ export interface ControlsBarProps {
   onToggleCamera: () => void;
   onLeave: () => void;
   onOpenDevices: () => void;
-  connectionStatus: SignalingStatus;
   /** Compartilhamento de tela. Sem `onToggleScreenShare` o botão não aparece (ex.: celular). */
   isScreenSharing?: boolean;
   onToggleScreenShare?: () => void;
@@ -162,14 +160,6 @@ function PttTalkButton({ ptt }: { ptt: PttControls }) {
   );
 }
 
-const STATUS_UI: Record<SignalingStatus, { label: string; dot: string; text: string }> = {
-  connecting: { label: 'Conectando...', dot: 'velt-status-connecting', text: 'text-[#06d6f0]' },
-  reconnecting: { label: 'Reconectando...', dot: 'velt-status-connecting', text: 'text-[#06d6f0]' },
-  connected: { label: 'Conectado', dot: 'velt-status-connected', text: 'text-[#8ba1b8]' },
-  closed: { label: 'Desconectado', dot: 'velt-status-disconnected', text: 'text-[#f87171]' },
-  rejected: { label: 'Recusado', dot: 'velt-status-disconnected', text: 'text-[#f87171]' },
-};
-
 /** 'Ctrl+Shift+M' -> 'Control+Shift+M' (formato de aria-keyshortcuts). */
 function ariaShortcut(label: string): string {
   return label.replace(/\bCtrl\b/g, 'Control');
@@ -224,7 +214,6 @@ export function ControlsBar({
   onToggleCamera,
   onLeave,
   onOpenDevices,
-  connectionStatus,
   isScreenSharing = false,
   onToggleScreenShare,
   onReplaceScreenShare,
@@ -241,7 +230,6 @@ export function ControlsBar({
   chatToggleRef,
 }: ControlsBarProps) {
   const reduceMotion = useReducedMotion();
-  const status = STATUS_UI[connectionStatus];
   const micLabel = micTooltip(isMuted);
   const camLabel = cameraTooltip(isCameraOff);
   const pttOn = ptt?.mode === 'ptt';
@@ -312,18 +300,7 @@ export function ControlsBar({
   return (
     <TooltipProvider delayDuration={300}>
       <footer className="relative z-30 flex shrink-0 items-center justify-center border-t border-[#15212e] bg-[#0a1017] px-3 py-2.5 sm:px-4">
-        {/* Status discreto à esquerda em telas largas */}
-        <span
-          className={cn(
-            'absolute left-4 hidden items-center gap-1.5 rounded-full border border-[#172433] bg-[#0c131d] px-2.5 py-1 text-[11px] font-medium xl:inline-flex',
-            status.text,
-          )}
-          role="status"
-        >
-          <span className={cn(status.dot, 'shrink-0')} aria-hidden="true" />
-          <span className="truncate">{status.label}</span>
-        </span>
-
+        {/* Status da conexão fica no cabeçalho da sala (ConnectionStatus, T15). */}
         <div
           role="toolbar"
           aria-label="Controles da chamada"

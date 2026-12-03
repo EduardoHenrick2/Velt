@@ -53,6 +53,7 @@ import { Button } from '../ui/Button';
 import { Tooltip } from '../ui/Tooltip';
 import { TOOLTIPS } from '../../copy/tooltips';
 import { onlineInServerCount } from '../../copy/labels';
+import { ERRORS } from '../../copy/errors';
 
 export interface TextChannelViewProps {
   channel: Channel;
@@ -1455,7 +1456,7 @@ function ConnectionBanner({ status }: { status: ChatSocketStatus }) {
         className="flex shrink-0 items-center gap-2 border-b border-velt-warning/30 bg-velt-warning/10 px-4 py-1.5 text-xs text-velt-warning"
       >
         <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
-        Reconectando... as mensagens novas podem demorar a aparecer.
+        {ERRORS.textChatReconnecting}
       </p>
     );
   }

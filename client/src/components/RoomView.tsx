@@ -4,6 +4,7 @@ import type { KeyboardEvent } from 'react';
 import {
   ArrowLeft,
   Code2,
+  Info,
   LoaderCircle,
   Maximize2,
   Mic,
@@ -46,6 +47,7 @@ import { veltSwarmBus } from '../swarm';
 import { CloseCode } from '../types/protocol';
 import { ChatComposer } from './chat/ChatComposer';
 import { ChatMessageList } from './chat/ChatMessageList';
+import { CallConnectionStatus } from './ConnectionStatus';
 import { ControlsBar } from './ControlsBar';
 import type { PttControls } from './ControlsBar';
 import { ParticipantVolume } from './ParticipantVolume';
@@ -54,7 +56,7 @@ import { Avatar } from './ui/Avatar';
 import { Button } from './ui/Button';
 import { Tooltip } from './ui/Tooltip';
 import { peerMuted, TOOLTIPS } from '../copy/tooltips';
-import { inCallCount, inCallCountAria, LABELS } from '../copy/labels';
+import { CALL_CHAT_NOTICE, inCallCount, inCallCountAria, LABELS } from '../copy/labels';
 import { ERRORS, roomFull } from '../copy/errors';
 import type { GridParticipant } from './VideoGrid';
 
@@ -795,13 +797,6 @@ export function RoomView({
           )}
 
           <div className="flex min-w-0 items-center gap-2 text-sm font-semibold">
-            <span
-              aria-hidden="true"
-              className={cn(
-                'h-2.5 w-2.5 shrink-0 rounded-full',
-                isLiveConnected ? 'bg-[#f97316] shadow-[0_0_8px_rgba(249,115,22,0.7)]' : 'animate-pulse bg-[#06d6f0]',
-              )}
-            />
             <span className="truncate" title={roomLabel ?? room}>
               {roomLabel ?? room}
             </span>
@@ -813,6 +808,8 @@ export function RoomView({
                 {inCallCount(participants.length, MAX_ROOM_USERS)}
               </span>
             )}
+            {/* T15: status da conexão (verde/amarelo/vermelho + Reconectar) no lugar dos avisos no chat */}
+            <CallConnectionStatus mediaReady={iceReady} className="font-normal" />
           </div>
         </div>
 
@@ -1118,6 +1115,11 @@ export function RoomView({
 
           {/* Conteúdo da aba Chat (mantido montado para preservar rascunho/scroll) */}
           <div className={cn('min-h-0 flex-1 flex-col', sideTab === 'chat' ? 'flex' : 'hidden')}>
+            {/* Aviso fixo (T15/T24). Quando o T7 ligar o chat persistido, trocar por CALL_CHAT_SAVED_NOTICE. */}
+            <p className="flex shrink-0 items-start gap-2 border-b border-[#172433] bg-[#0c131d] px-3 py-2 text-[11px] leading-snug text-[#9db2c7]">
+              <Info className="mt-px h-3.5 w-3.5 shrink-0 text-[#06d6f0]" aria-hidden="true" />
+              <span>{CALL_CHAT_NOTICE}</span>
+            </p>
             <ChatMessageList
               entries={chat.entries}
               unread={chat.unread}
@@ -1188,7 +1190,6 @@ export function RoomView({
         onToggleCamera={onToggleCamera}
         onOpenDevices={onOpenDevices}
         onLeave={onLeave}
-        connectionStatus={iceReady ? signaling.connectionStatus : 'connecting'}
         globalShortcuts={globalShortcuts}
         onHideToTray={onHideToTray}
         ptt={ptt}

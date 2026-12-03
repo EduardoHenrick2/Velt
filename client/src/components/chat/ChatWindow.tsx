@@ -20,6 +20,7 @@ import type { ChatSocket, ChatSocketStatus } from '../../services/chatSocket';
 import { CHAT_LIMITS } from '../../types/channelChat';
 import type { Channel } from '../../types/api';
 import { cn } from '../../lib/utils';
+import { ERRORS } from '../../copy/errors';
 import { Button } from '../ui/Button';
 import { ChannelMessageItem, PendingMessageItem } from './ChannelMessageItem';
 
@@ -372,7 +373,7 @@ function ConnectionBanner({ status }: { status: ChatSocketStatus }) {
         className="flex shrink-0 items-center gap-2 border-b border-velt-warning/30 bg-velt-warning/10 px-4 py-1.5 text-xs text-velt-warning"
       >
         <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
-        Reconectando... as mensagens novas podem demorar a aparecer.
+        {ERRORS.textChatReconnecting}
       </p>
     );
   }

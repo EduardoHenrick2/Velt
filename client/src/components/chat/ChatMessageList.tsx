@@ -3,6 +3,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 
 import { AlertCircle, ArrowDown, Check, Clock } from 'lucide-react';
 
 import { cn } from '../../lib/utils';
+import { EMPTY_STATES } from '../../copy/emptyStates';
 import { formatChatTime, type ChatEntry, type ChatMessageEntry } from '../../services/chat';
 
 /** Distância do fim (px) que ainda conta como "no fim". */
@@ -121,9 +122,10 @@ export function ChatMessageList({ entries, unread, active, onAtBottomChange, onR
         className="h-full overflow-y-auto overscroll-contain px-3 py-3 [overflow-anchor:auto] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#06d6f0]/50"
       >
         {entries.length === 0 ? (
-          <p className="mx-auto mt-6 max-w-[16rem] text-center text-xs text-[#6d849b]">
-            Nenhuma mensagem ainda. As mensagens ficam só enquanto você estiver na sala.
-          </p>
+          <div className="mx-auto mt-6 max-w-[16rem] text-center text-xs">
+            <p className="font-semibold text-[#c7d6e4]">{EMPTY_STATES.callChatEmpty.title}</p>
+            <p className="mt-1 text-[#8ba1b8]">{EMPTY_STATES.callChatEmpty.body}</p>
+          </div>
         ) : (
           <ol className="flex flex-col">
             {entries.map((entry, i) =>
