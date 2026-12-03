@@ -24,7 +24,6 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
-  Settings,
   Sparkles,
   UserRound,
   Utensils,
@@ -55,6 +54,7 @@ import type { Channel, Member, ServerSummary } from '../../types/api';
 import { Avatar } from '../ui/Avatar';
 import { Tooltip } from '../ui/Tooltip';
 import { TOOLTIPS } from '../../copy/tooltips';
+import { ServerActionsMenu } from '../server/ServerActionsMenu';
 import { MemberList } from './MemberList';
 import { RoomCard } from './RoomCard';
 import { serverInitials } from './ServerSidebar';
@@ -117,8 +117,11 @@ export interface ServerHubViewProps {
   onEnterVoiceDirect: (channel: Channel) => void;
   onOpenTextChannel: (channel: Channel) => void;
   onOpenAudioTest?: () => void;
-  onOpenSettings: () => void;
   onInvite?: () => void;
+  /** Exclui o servidor (só dono; mutation useDeleteServer). */
+  onDeleteServer: () => Promise<void>;
+  /** Depois de excluir: encerrar a chamada deste servidor e sair da tela. */
+  onServerDeleted?: () => void;
 }
 
 export function ServerHubView({
@@ -142,8 +145,9 @@ export function ServerHubView({
   onEnterVoiceDirect,
   onOpenTextChannel,
   onOpenAudioTest,
-  onOpenSettings,
   onInvite,
+  onDeleteServer,
+  onServerDeleted,
 }: ServerHubViewProps) {
   const [membersOpen, setMembersOpen] = useState(false);
   const membersRef = useRef<HTMLDivElement>(null);
@@ -373,16 +377,14 @@ export function ServerHubView({
                 </button>
               </Tooltip>
             )}
-            <Tooltip content={TOOLTIPS.settings}>
-              <button
-                type="button"
-                onClick={onOpenSettings}
-                aria-label={TOOLTIPS.settings}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#22384f] bg-[#0f1b28] text-velt-text-secondary transition hover:border-velt-accent/50 hover:text-velt-text-primary"
-              >
-                <Settings className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            </Tooltip>
+            {/* Engrenagem = configurações DESTE servidor (as do usuário ficam na barra do topo e na lateral). */}
+            <ServerActionsMenu
+              server={server}
+              canInvite={canInvite}
+              onInvite={onInvite}
+              onDelete={onDeleteServer}
+              onDeleted={onServerDeleted}
+            />
           </div>
         </header>
 

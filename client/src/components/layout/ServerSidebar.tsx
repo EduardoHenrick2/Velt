@@ -9,7 +9,7 @@
 //   • Hover Preview desktop com saúde, canais ativos e entrada rápida
 // - Rodapé com Perfil Expandível (useProfileEngine) que abre o Drawer direito
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { DragEvent, FocusEvent, KeyboardEvent } from 'react';
+import type { DragEvent, FocusEvent, KeyboardEvent, MouseEvent } from 'react';
 import {
   Activity,
   ArrowDown,
@@ -50,6 +50,8 @@ import {
 import type { AuthUser, Channel, ServerRole, ServerSummary } from '../../types/api';
 import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
+import { canDeleteServer } from '../../lib/serverActions';
+import { ServerActionsMenu } from '../server/ServerActionsMenu';
 import type { TopViewMode } from './TopNavBar';
 
 export interface ServerSidebarProps {
@@ -68,6 +70,10 @@ export interface ServerSidebarProps {
   onSelect: (serverId: string) => void;
   onCreate: () => void;
   onOpenSettings: () => void;
+  /** Exclui um servidor (só dono). Ausente = sem menu de contexto. */
+  onDeleteServer?: (serverId: string) => Promise<void>;
+  /** Depois de excluir: encerrar a chamada do servidor e sair da tela dele. */
+  onServerDeleted?: (serverId: string) => void;
   /** Canais do servidor atualmente selecionado para prévia contextual no tile/hover. */
   selectedServerChannels?: Channel[];
   /** Quantidade de membros online no servidor selecionado. */
@@ -183,6 +189,8 @@ export function ServerSidebar({
   onSelect,
   onCreate,
   onOpenSettings,
+  onDeleteServer,
+  onServerDeleted,
   selectedServerChannels,
   serverOnlineCount,
   mobileOpen = false,
@@ -197,6 +205,20 @@ export function ServerSidebar({
     healthScore,
     healthLabel,
   } = useServerHubAgent(servers, callServerId, presenceConnected);
+
+  // Menu de contexto (clique direito ou tecla de menu) no servidor: "Excluir servidor" para o dono.
+  // O servidor fica guardado depois de o menu fechar: a confirmação de exclusão vive dentro dele.
+  const [menuServer, setMenuServer] = useState<ServerSummary | null>(null);
+  const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
+  const openServerMenu = (event: MouseEvent<HTMLElement>, server: ServerSummary): void => {
+    if (!onDeleteServer || !canDeleteServer(server)) return;
+    event.preventDefault();
+    // Pela tecla de menu (Shift+F10) não há posição do mouse: usa a do próprio item.
+    const rect = event.currentTarget.getBoundingClientRect();
+    const fromKeyboard = event.clientX === 0 && event.clientY === 0;
+    setMenuServer(server);
+    setMenuPosition(fromKeyboard ? { x: rect.left + 16, y: rect.bottom } : { x: event.clientX, y: event.clientY });
+  };
 
   const { profile: initialProfile, setPresenceMode } = useProfileEngine();
   const [liveProfile, setLiveProfile] = useState<UserProfilePrefs>(initialProfile);
@@ -577,6 +599,7 @@ export function ServerSidebar({
                     <button
                       type="button"
                       onClick={closeAnd(() => onSelect(server.id))}
+                      onContextMenu={(e) => openServerMenu(e, server)}
                       onKeyDown={(e) => handleTileKeyDown(e, index, server.id)}
                       aria-current={selected ? 'page' : undefined}
                       className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1 py-0.5 text-left focus:outline-none"
@@ -1018,6 +1041,16 @@ export function ServerSidebar({
             className="flex-1 bg-black/60 backdrop-blur-xs"
           />
         </div>
+      )}
+
+      {menuServer && onDeleteServer && (
+        <ServerActionsMenu
+          server={menuServer}
+          onDelete={() => onDeleteServer(menuServer.id)}
+          onDeleted={() => onServerDeleted?.(menuServer.id)}
+          contextPosition={menuPosition}
+          onContextClose={() => setMenuPosition(null)}
+        />
       )}
     </>
   );

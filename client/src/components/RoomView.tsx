@@ -185,6 +185,9 @@ function rejectionMessage(code: number | null): string {
       return ERRORS.sessionExpired;
     case CloseCode.SessionReplaced:
       return ERRORS.sessionReplaced;
+    case CloseCode.ChannelRemoved:
+      // Sala ou servidor excluído durante a chamada.
+      return ERRORS.serverNotFound;
     default:
       return ERRORS.joinRefused;
   }

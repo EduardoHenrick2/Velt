@@ -38,7 +38,8 @@ import { useAuth } from './hooks/useAuth';
 import { usePushToTalk } from './hooks/usePushToTalk';
 import { GLOBAL_SHORTCUT_LABELS, useTauriIntegration } from './hooks/useTauriIntegration';
 import { useMembers, usePresence, useVoiceStateMap } from './hooks/useVeltMembers';
-import { useChannels, useCreateServer, useServers } from './hooks/useVeltServers';
+import { useChannels, useCreateServer, useDeleteServer, useServers } from './hooks/useVeltServers';
+import { callEndsOnServerDelete, callServerGone } from './lib/serverActions';
 import { useVeltMedia } from './hooks/useVeltMedia';
 import { useVoiceStateNotices } from './hooks/useVoiceStateNotices';
 import {
@@ -97,6 +98,7 @@ export function App() {
   const channels = channelsQuery.data;
   const selectedChannel = channels?.find((c) => c.id === channelId) ?? null;
   const createServer = useCreateServer();
+  const deleteServer = useDeleteServer();
 
   const [createOpen, setCreateOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -338,6 +340,21 @@ export function App() {
     logout();
   };
 
+  // Servidor excluído por você: a chamada nele termina e a tela sai dele.
+  // (O redirecionamento da URL também acontece sozinho quando ele some da lista.)
+  const handleServerDeleted = useCallback(
+    (deletedId: string): void => {
+      if (callEndsOnServerDelete(session, deletedId)) handleLeave();
+      if (serverId === deletedId) navigate('/app', { replace: true });
+    },
+    [session, handleLeave, serverId, navigate],
+  );
+
+  // Servidor excluído por outra pessoa (ou você saiu dele): a chamada nele termina.
+  useEffect(() => {
+    if (serversLoaded && callServerGone(session, servers)) handleLeave();
+  }, [serversLoaded, session, servers, handleLeave]);
+
   const handleDeviceChange = useCallback(
     async (kind: DeviceKind, deviceId: string): Promise<void> => {
       updatePrefs({ [PREF_KEY[kind]]: deviceId });
@@ -489,6 +506,8 @@ export function App() {
               onSelect={handleSelectServer}
               onCreate={() => setCreateOpen(true)}
               onOpenSettings={() => setSettingsOpen(true)}
+              onDeleteServer={(id) => deleteServer.mutateAsync(id)}
+              onServerDeleted={handleServerDeleted}
               mobileOpen={mobileSidebarOpen}
               onCloseMobile={() => setMobileSidebarOpen(false)}
               selectedServerChannels={channels ?? []}
@@ -609,8 +628,9 @@ export function App() {
                     onEnterVoiceDirect={handleEnterVoiceDirect}
                     onOpenTextChannel={handleOpenTextChannel}
                     onOpenAudioTest={!session ? handleOpenAudioTest : undefined}
-                    onOpenSettings={() => setSettingsOpen(true)}
                     onInvite={canInvite ? () => setInviteOpen(true) : undefined}
+                    onDeleteServer={() => deleteServer.mutateAsync(selectedServer.id)}
+                    onServerDeleted={() => handleServerDeleted(selectedServer.id)}
                   />
                 )}
               </>

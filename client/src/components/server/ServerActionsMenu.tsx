@@ -13,6 +13,7 @@ import { Link2, Settings, Trash2 } from 'lucide-react';
 import { DELETE_SERVER, TOOLTIPS } from '@/copy';
 import { serverMenuItems, type ServerMenuItem, type ServerRoleLike } from '../../lib/serverActions';
 import { cn } from '../../lib/utils';
+import { Tooltip } from '../ui/Tooltip';
 import { DeleteServerDialog } from './DeleteServerDialog';
 
 // TODO(copy): "Convidar pessoas" existe só como ação de estado vazio (EMPTY_STATES); falta um rótulo de menu.
@@ -101,8 +102,9 @@ export function ServerActionsMenu({
   if (items.length === 0 && !contextMode) return null;
 
   return (
-    <>
+    <div className={contextMode ? 'contents' : 'relative'}>
       {!contextMode && (
+        <Tooltip content={TOOLTIPS.serverSettings}>
         <button
           ref={triggerRef}
           type="button"
@@ -110,7 +112,6 @@ export function ServerActionsMenu({
           aria-expanded={open}
           aria-controls={open ? menuId : undefined}
           aria-label={TOOLTIPS.serverSettings}
-          title={TOOLTIPS.serverSettings}
           onClick={() => setButtonOpen((v) => !v)}
           className={cn(
             'inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#22384f] bg-[#0f1b28] text-velt-text-secondary transition hover:border-velt-accent/50 hover:text-velt-text-primary',
@@ -119,6 +120,7 @@ export function ServerActionsMenu({
         >
           <Settings className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
+        </Tooltip>
       )}
 
       {open && items.length > 0 && (
@@ -166,6 +168,6 @@ export function ServerActionsMenu({
         onDelete={onDelete}
         onDeleted={onDeleted}
       />
-    </>
+    </div>
   );
 }
