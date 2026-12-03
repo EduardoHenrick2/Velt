@@ -83,6 +83,10 @@ export const ERRORS = {
   deleteServerForbidden: 'Só o dono do servidor pode excluí-lo.',
   // HTTP 404 — servidor sumiu (excluído por outra pessoa).
   serverNotFound: 'Esse servidor não existe mais. Talvez ele tenha sido excluído.',
+  // RenameServerDialog — validação do nome (1 a 64 caracteres; ver serverNameTooLong)
+  serverNameEmpty: 'Digite um nome para o servidor.',
+  // `max` = SERVER_NAME_MAX (lib/serverActions.ts:10)
+  serverNameTooLong: (max: number = 64): string => `O nome pode ter até ${max} caracteres.`,
   renameServerFailed: {
     title: 'Não foi possível renomear o servidor',
     body: 'O nome continua o mesmo. Tente de novo em instantes.',
@@ -118,3 +122,4 @@ export function roomFull(max: number): string {
 export function avatarTooLarge(maxMb: number = AVATAR_MAX_MB): string {
   return `A imagem passou de ${maxMb} MB. Escolha uma imagem menor.`;
 }
+

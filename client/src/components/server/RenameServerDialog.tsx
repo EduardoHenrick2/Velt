@@ -12,11 +12,10 @@ import { Button } from '../ui/Button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/Dialog';
 import { TextField } from '../ui/TextField';
 
-// TODO(copy): dica e erros de validação do nome ainda não têm chave em client/src/copy/.
 const VALIDATION = {
-  hint: `De 1 a ${SERVER_NAME_MAX} caracteres.`,
-  empty: 'Digite um nome para o servidor.',
-  tooLong: `O nome pode ter até ${SERVER_NAME_MAX} caracteres.`,
+  hint: RENAME_SERVER.hint,
+  empty: ERRORS.serverNameEmpty,
+  tooLong: ERRORS.serverNameTooLong(SERVER_NAME_MAX),
 };
 const FAILED = `${ERRORS.renameServerFailed.title}. ${ERRORS.renameServerFailed.body}`;
 

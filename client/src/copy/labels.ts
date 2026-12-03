@@ -241,6 +241,7 @@ export const RENAME_SERVER = {
   save: 'Salvar',
   cancel: 'Cancelar',
   saving: 'Salvando…',
+  hint: 'De 1 a 64 caracteres.',
 } as const;
 
 /** Toast depois de renomear: 'Agora o servidor se chama "Galera".' */
@@ -328,4 +329,21 @@ export function joinedTemporaryRoom(title: string): string {
 // TextChannelView.tsx:966 — botão da sugestão (era "Criar Sala Efêmera: X")
 export function createTemporaryRoomFor(topic: string): string {
   return `Criar sala temporária: ${topic}`;
+}
+
+// CollabWorkspace.tsx:831/846 — abas (eram "Whiteboard" / "Live Code")
+export const COLLAB_TABS = {
+  whiteboard: 'Quadro',
+  code: 'Código ao vivo',
+} as const;
+
+// QualityIndicator.tsx — qualidade da conexão na chamada
+export const QUALITY_COPY = {
+  // sem dados ainda (ConnectionQuality 'unknown')
+  measuring: 'Medindo…',
+} as const;
+
+/** QualityIndicator.tsx (tooltip) — "variação 12 ms" (jitter, sem o termo técnico). */
+export function jitterLabel(ms: number): string {
+  return `variação ${Math.round(ms)} ms`;
 }

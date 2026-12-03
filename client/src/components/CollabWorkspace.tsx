@@ -43,7 +43,7 @@ import {
 } from 'lucide-react';
 
 import { cn } from '../lib/utils';
-import { COLLAB_COPY, collabConnected } from '../copy/labels';
+import { COLLAB_COPY, COLLAB_TABS, collabConnected } from '../copy/labels';
 import {
   COLLAB_COLORS,
   COLLAB_LANGUAGES,
@@ -829,7 +829,7 @@ export function CollabWorkspace({
               )}
             >
               <PenTool className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Whiteboard</span>
+              <span>{COLLAB_TABS.whiteboard}</span>
             </button>
             <button
               type="button"
@@ -844,7 +844,7 @@ export function CollabWorkspace({
               )}
             >
               <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Live Code</span>
+              <span>{COLLAB_TABS.code}</span>
             </button>
           </div>
 

@@ -393,3 +393,19 @@ test('T25: componentes corrigidos não mostram P2P/Swarm/TL;DR/DataChannel/peers
     });
   }
 });
+
+// --- T25: TODO(copy) restantes ----------------------------------------------
+
+test('T25: validação do nome do servidor e abas do quadro', () => {
+  assert.equal(labels.RENAME_SERVER.hint, 'De 1 a 64 caracteres.');
+  assert.equal(errors.ERRORS.serverNameEmpty, 'Digite um nome para o servidor.');
+  assert.equal(errors.ERRORS.serverNameTooLong(64), 'O nome pode ter até 64 caracteres.');
+  assert.equal(errors.ERRORS.serverNameTooLong(), 'O nome pode ter até 64 caracteres.');
+  assert.equal(labels.COLLAB_TABS.whiteboard, 'Quadro');
+  assert.equal(labels.COLLAB_TABS.code, 'Código ao vivo');
+});
+
+test('T25: qualidade da conexão', () => {
+  assert.equal(labels.QUALITY_COPY.measuring, 'Medindo…');
+  assert.equal(labels.jitterLabel(12.4), 'variação 12 ms');
+});
