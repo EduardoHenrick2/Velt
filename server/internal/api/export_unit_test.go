@@ -146,7 +146,8 @@ func TestExportMalformedIDNeverReachesTheStore(t *testing.T) {
 
 func TestExportOtherFormatsAreUnsupported(t *testing.T) {
 	a := &API{exports: &fakeExports{name: "geral"}}
-	for _, f := range []string{"pdf", "csv", "JSON", "json;rm -rf"} {
+	// (Um ";" na query faz o Go descartar o par inteiro: format some e vale o padrão json.)
+	for _, f := range []string{"pdf", "csv", "JSON", "json ", "json%00", "../json"} {
 		rec := exportAs(t, a, exportMember, exportChannel, "?format="+strings.ReplaceAll(f, " ", "%20"))
 		var out map[string]string
 		_ = json.Unmarshal(rec.Body.Bytes(), &out)
