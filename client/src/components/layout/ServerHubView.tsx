@@ -2,9 +2,8 @@
 //
 // Tela 1 — Hub do Servidor (wireframe Cyber Ciano):
 // - Banner hero do servidor (ícone, badge verificado/cargo, membros online clicável, descrição, Convidar)
-// - Grid 2 colunas (lg:grid-cols-3):
-//   • Esquerda (2 cols): "Salas de Voz" + "Salas de Contexto Dinâmico" + "Canais de Texto"
-//   • Direita (1 col): Card destaque "Chamadas P2P de baixa latência" com métricas e CTA rápido
+// - Coluna única em largura total: "Salas de voz" (grade de cards, até 3 por linha em telas
+//   largas) + "Salas de Contexto Dinâmico" + "Canais de Texto". Sem card de marketing (T12).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
@@ -32,7 +31,6 @@ import {
   Utensils,
   Volume2,
   X,
-  Zap,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import {
@@ -312,10 +310,6 @@ export function ServerHubView({
                   </div>
                 )}
               </div>
-
-              <p className="mt-1 text-xs text-[#7e97b0]">
-                Salas de voz P2P em baixa latência e canais de texto em tempo real.
-              </p>
             </div>
           </div>
 
@@ -370,9 +364,7 @@ export function ServerHubView({
         )}
 
         {!channelsLoading && !channelsError && (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-            {/* Coluna Esquerda (2/3): Salas de Voz + Canais de Texto */}
-            <div className="space-y-5 lg:col-span-2">
+          <div className="space-y-5">
               {/* Salas de Voz */}
               <section aria-label="Salas de Voz" className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -391,7 +383,7 @@ export function ServerHubView({
                     Este servidor ainda não tem salas de voz.
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                     {voiceChannels.map((ch, idx) => {
                       const isLive = ch.id === callChannelId;
                       const participants = isLive
@@ -625,7 +617,7 @@ export function ServerHubView({
                     Este servidor ainda não tem canais de texto.
                   </div>
                 ) : (
-                  <div className="space-y-2">
+                  <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
                     {textChannels.map((ch) => (
                       <button
                         key={ch.id}
@@ -658,65 +650,6 @@ export function ServerHubView({
                   </div>
                 )}
               </section>
-            </div>
-
-            {/* Coluna Direita (1/3): Card Destaque P2P */}
-            <aside
-              aria-label="Destaque P2P de baixa latência"
-              className="flex flex-col justify-between gap-5 rounded-2xl border border-[#182b3d] p-5"
-              style={{
-                background: 'linear-gradient(180deg, #0c1926 0%, #08111a 100%)',
-              }}
-            >
-              <div className="space-y-3">
-                <div
-                  className="flex h-11 w-11 items-center justify-center rounded-2xl bg-velt-accent/14 text-velt-accent"
-                  aria-hidden="true"
-                >
-                  <Zap className="h-5 w-5" />
-                </div>
-
-                <h3 className="text-base font-bold leading-snug text-velt-text-primary">
-                  Chamadas P2P de baixa latência
-                </h3>
-
-                <p className="text-xs leading-relaxed text-[#8ba1b8]">
-                  Conexão direta entre amigos sem servidor de mídia no meio. Compartilhe tela em{' '}
-                  <strong className="text-velt-text-primary">1080p60 a 8 Mbps</strong> consumindo
-                  menos de 50 MB de RAM.
-                </p>
-
-                <div className="grid grid-cols-2 gap-2 pt-1">
-                  <div className="rounded-xl border border-[#162535] bg-[#0b141e] p-2.5">
-                    <div className="text-[11px] text-[#6d849b]">Latência média</div>
-                    <div className="mt-0.5 font-mono text-sm font-bold text-[#4ade80]">18–24 ms</div>
-                  </div>
-                  <div className="rounded-xl border border-[#162535] bg-[#0b141e] p-2.5">
-                    <div className="text-[11px] text-[#6d849b]">Stream</div>
-                    <div className="mt-0.5 font-mono text-sm font-bold text-velt-accent">1080p60</div>
-                  </div>
-                </div>
-              </div>
-
-              {primaryVoiceChannel ? (
-                <button
-                  type="button"
-                  onClick={() => onEnterVoiceDirect(primaryVoiceChannel)}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-velt-accent py-2.5 text-xs font-bold text-[#041016] transition hover:brightness-110"
-                >
-                  <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                  <span>
-                    {callChannelId === primaryVoiceChannel.id
-                      ? `Voltar para ${primaryVoiceChannel.name}`
-                      : `Entrar em ${primaryVoiceChannel.name}`}
-                  </span>
-                </button>
-              ) : (
-                <div className="rounded-xl border border-velt-border bg-[#0b141e] px-3 py-2.5 text-center text-xs text-velt-text-secondary">
-                  Nenhuma sala de voz disponível
-                </div>
-              )}
-            </aside>
           </div>
         )}
       </div>
