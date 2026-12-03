@@ -103,7 +103,8 @@ const (
 	defaultJoinRate            = 2
 	defaultJoinBurst           = 30
 	defaultTURNTTL             = 12 * time.Hour
-	defaultJWTTTL              = 7 * 24 * time.Hour
+	// Access token lifetime; sessions renew it with the refresh token.
+	defaultJWTTTL              = 15 * time.Minute
 	defaultAuthRate            = 0.5 // one login/register every 2 s per IP, after the burst
 	defaultAuthBurst           = 10
 	defaultAppURL              = "http://localhost:5173"

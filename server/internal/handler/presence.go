@@ -119,6 +119,7 @@ func (p *Presence) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// reaches this connection through Hub.AddMembership, and Subscribe is
 	// idempotent when the read sees it too.
 	client := presence.NewClient(claims.UserID, profile.Username, profile.AvatarURL)
+	client.SessionID = claims.SessionID
 	p.hub.Register(client)
 	roles, err := p.store.Roles(ctx, claims.UserID)
 	if err != nil {
@@ -183,8 +184,11 @@ func (p *Presence) writePump(conn *websocket.Conn, c *presence.Client) {
 		case data, open := <-c.Send:
 			_ = conn.SetWriteDeadline(time.Now().Add(models.WriteWait))
 			if !open {
-				_ = conn.WriteMessage(websocket.CloseMessage,
-					websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
+				code, reason := websocket.CloseNormalClosure, ""
+				if c.CloseCode() == models.CloseUnauthorized {
+					code, reason = models.CloseUnauthorized, "session revoked"
+				}
+				_ = conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(code, reason))
 				return
 			}
 			if err := conn.WriteMessage(websocket.TextMessage, data); err != nil {

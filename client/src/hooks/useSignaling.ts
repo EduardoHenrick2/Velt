@@ -169,6 +169,14 @@ export function useSignaling({
   const switchListenersRef = useRef<Set<SwitchListener>>(new Set());
   const [isSwitching, setIsSwitching] = useState(false);
 
+  // O token é lido por ref a cada (re)conexão: a renovação da sessão troca o
+  // token a cada ~12 min e não pode derrubar a chamada. Só trocar de conta
+  // (outro `sub`) reconecta. Uma conexão aberta continua valendo depois que o
+  // token vence (o servidor só confere no handshake).
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
+  const account = token !== '' ? (tokenUserId(token) ?? token) : '';
+
   const callbacksRef = useRef({ onMessage, onOpen, onClose, onError });
   useEffect(() => {
     callbacksRef.current = { onMessage, onOpen, onClose, onError };
@@ -267,12 +275,13 @@ export function useSignaling({
       // Anônimo: sessão nova, id novo, antes de qualquer mensagem desta conexão.
       // Com conta: o id é o da conta, o mesmo que o servidor usa como `sender`.
       // Reconectar com ele é seguro: o servidor troca a conexão antiga pela nova.
-      const sessionId = (token !== '' ? tokenUserId(token) : null) ?? newSessionUserId();
+      const currentToken = tokenRef.current;
+      const sessionId = (currentToken !== '' ? tokenUserId(currentToken) : null) ?? newSessionUserId();
       userIdRef.current = sessionId;
       setUserId(sessionId);
 
       // A sala é a mais recente: pode ter mudado desde a última tentativa.
-      const url = buildSignalingUrl(baseUrl, roomRef.current, sessionId, nickname, password, token);
+      const url = buildSignalingUrl(baseUrl, roomRef.current, sessionId, nickname, password, currentToken);
       if (import.meta.env.DEV) {
         debugLog(`[Velt] Signaling: connecting (attempt ${attempt + 1}) ${redactSignalingUrl(url)}`);
       }
@@ -442,7 +451,7 @@ export function useSignaling({
       setReconnectFailed(false);
       useVeltCallStore.getState().setConnection({ status: 'idle', attempt: 0, maxAttempts: 0, nextRetryAt: null });
     };
-  }, [enabled, baseUrl, nickname, password, token, switcher]);
+  }, [enabled, baseUrl, nickname, password, account, switcher]);
 
   // Botão "Reconectar" em qualquer lugar da UI (via store): recomeça as tentativas.
   useEffect(

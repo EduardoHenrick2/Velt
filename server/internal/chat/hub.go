@@ -31,11 +31,14 @@ var ErrTooManySubscriptions = errors.New("too many subscriptions")
 type Client struct {
 	UserID   string
 	Username string
+	// SessionID is the login session (JWT "sid"), "" for tokens without one.
+	SessionID string
 
 	send       chan []byte
 	done       chan struct{}
 	closeOnce  sync.Once
 	overflowed atomic.Bool
+	revoked    atomic.Bool
 
 	subs map[string]struct{} // channel ids; guarded by Hub.mu
 }
@@ -61,6 +64,9 @@ func (c *Client) Done() <-chan struct{} { return c.done }
 // Overflowed reports that Done was closed because the outbound queue filled up.
 func (c *Client) Overflowed() bool { return c.overflowed.Load() }
 
+// Revoked reports that Done was closed because the login session was revoked.
+func (c *Client) Revoked() bool { return c.revoked.Load() }
+
 // Close ends the client. It is safe to call more than once.
 func (c *Client) Close() { c.closeOnce.Do(func() { close(c.done) }) }
 
@@ -82,11 +88,40 @@ func (c *Client) Enqueue(data []byte) {
 type Hub struct {
 	mu       sync.RWMutex
 	channels map[string]map[*Client]struct{} // channel id -> subscribers
+	conns    map[*Client]struct{}            // every open connection (CloseSession)
 }
 
 // New creates an empty hub.
 func New() *Hub {
-	return &Hub{channels: make(map[string]map[*Client]struct{})}
+	return &Hub{channels: make(map[string]map[*Client]struct{}), conns: make(map[*Client]struct{})}
+}
+
+// Register records an open connection, so CloseSession can find it even
+// before it subscribes to anything. Remove forgets it.
+func (h *Hub) Register(c *Client) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.conns[c] = struct{}{}
+}
+
+// CloseSession ends every connection of a revoked login session: Done is
+// closed and the connection closes with 4005 (protocol.md, "Sessão e
+// renovação"). "" matches nothing. It returns how many were closed.
+func (h *Hub) CloseSession(sid string) int {
+	if sid == "" {
+		return 0
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	n := 0
+	for c := range h.conns {
+		if c.SessionID == sid {
+			c.revoked.Store(true)
+			c.Close()
+			n++
+		}
+	}
+	return n
 }
 
 // Subscribe makes c follow the channel. Subscribing twice is harmless. The
@@ -121,6 +156,7 @@ func (h *Hub) Unsubscribe(c *Client, channelID string) {
 func (h *Hub) Remove(c *Client) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	delete(h.conns, c)
 	for channelID := range c.subs {
 		h.removeLocked(c, channelID)
 	}

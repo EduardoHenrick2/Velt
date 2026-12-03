@@ -20,7 +20,7 @@ func TestAccountsDisabledByDefault(t *testing.T) {
 	if cfg.AccountsEnabled() {
 		t.Fatal("accounts must be off without DATABASE_URL and JWT_SECRET")
 	}
-	if cfg.JWTTTL != 7*24*time.Hour {
+	if cfg.JWTTTL != 15*time.Minute {
 		t.Fatalf("JWT TTL default = %v", cfg.JWTTTL)
 	}
 }

@@ -116,3 +116,22 @@ CREATE TABLE IF NOT EXISTS user_avatars (
     sha256       CHAR(64)    NOT NULL,
     updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Sessões de login (T33): refresh tokens rotativos. Só o SHA-256 do token é
+-- guardado. family_id é a sessão (vai no JWT como "sid"); reuso de um token já
+-- usado revoga a família inteira. expires_at = 7 dias sem uso;
+-- absolute_expires_at = 30 dias desde o login.
+CREATE TABLE IF NOT EXISTS refresh_tokens (
+    id                  UUID PRIMARY KEY,
+    user_id             UUID        NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    family_id           UUID        NOT NULL,
+    token_hash          CHAR(64)    NOT NULL UNIQUE,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at          TIMESTAMPTZ NOT NULL,
+    absolute_expires_at TIMESTAMPTZ NOT NULL,
+    used_at             TIMESTAMPTZ,
+    revoked_at          TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS refresh_tokens_family_id_idx ON refresh_tokens (family_id);
+CREATE INDEX IF NOT EXISTS refresh_tokens_user_id_idx ON refresh_tokens (user_id);

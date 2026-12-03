@@ -33,6 +33,17 @@ export class ApiError extends Error {
 let unauthorizedHandler: (() => void) | null = null;
 
 /**
+ * Renova o access token quando uma chamada autenticada recebe 401: recebe o
+ * token recusado e devolve o novo, ou null se a sessão acabou.
+ */
+let tokenRefresher: ((staleToken: string) => Promise<string | null>) | null = null;
+
+/** Registra quem renova a sessão (useAuth). null desliga. */
+export function setTokenRefresher(refresher: ((staleToken: string) => Promise<string | null>) | null): void {
+  tokenRefresher = refresher;
+}
+
+/**
  * Registra o que fazer quando o servidor recusa o token de uma chamada
  * autenticada (vencido, conta apagada, segredo trocado): em geral, sair.
  */
@@ -63,6 +74,34 @@ function errorMessage(body: unknown, status: number): string {
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 async function request<T>(method: HttpMethod, path: string, options: RequestOptions = {}): Promise<T> {
+  try {
+    return await requestOnce<T>(method, path, options);
+  } catch (error) {
+    // 401 numa chamada autenticada: renova UMA vez e repete com o token novo.
+    if (!(error instanceof ApiError) || error.status !== 401 || !options.token || !tokenRefresher) {
+      if (error instanceof ApiError && error.status === 401 && options.token) unauthorizedHandler?.();
+      throw error;
+    }
+    let fresh: string | null = null;
+    try {
+      fresh = await tokenRefresher(options.token);
+    } catch {
+      fresh = null;
+    }
+    if (!fresh || fresh === options.token) {
+      unauthorizedHandler?.();
+      throw error;
+    }
+    try {
+      return await requestOnce<T>(method, path, { ...options, token: fresh });
+    } catch (retryError) {
+      if (retryError instanceof ApiError && retryError.status === 401) unauthorizedHandler?.();
+      throw retryError;
+    }
+  }
+}
+
+async function requestOnce<T>(method: HttpMethod, path: string, options: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (options.token) headers['Authorization'] = `Bearer ${options.token}`;
   if (options.body !== undefined && options.form === undefined) headers['Content-Type'] = 'application/json';
@@ -91,8 +130,7 @@ async function request<T>(method: HttpMethod, path: string, options: RequestOpti
   }
 
   if (!response.ok) {
-    // Só chamadas autenticadas: um 401 no login é "senha errada", não "sessão vencida".
-    if (response.status === 401 && options.token) unauthorizedHandler?.();
+    // 401 em chamada autenticada é tratado em request() (renovação + nova tentativa).
     throw new ApiError(response.status, errorMessage(payload, response.status));
   }
   return payload as T;
@@ -128,6 +166,18 @@ export const api = {
 
   login: (email: string, password: string): Promise<AuthResponse> =>
     authenticate('/api/auth/login', { email, password }),
+
+  /**
+   * POST /api/auth/refresh: troca o refresh token por um par novo (o antigo
+   * deixa de valer). 401 = sessão acabou (vencida, revogada ou reusada).
+   * Chame só por createSessionRefresher, que serializa entre abas.
+   */
+  refresh: (refreshToken: string): Promise<AuthResponse> => authenticate('/api/auth/refresh', { refreshToken }),
+
+  /** POST /api/auth/logout: revoga a sessão no servidor (sempre 204). */
+  logout: async (refreshToken: string): Promise<void> => {
+    await request<null>('POST', '/api/auth/logout', { body: { refreshToken } });
+  },
 
   me: async (token: string, signal?: AbortSignal): Promise<AuthUser> =>
     (await request<{ user: AuthUser }>('GET', '/api/me', { token, signal })).user,

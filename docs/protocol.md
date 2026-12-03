@@ -275,9 +275,11 @@ Limites de taxa (429):
 | Método e caminho | Auth | Corpo | Resposta |
 | --- | --- | --- | --- |
 | `GET /api/terms` | não | | 200 `{"version"}`: versão vigente dos termos de uso e da política de privacidade |
-| `POST /api/auth/register` | não | `{"username","email","password","termsVersion"?}` | 201 `{"token","user"}` |
-| `POST /api/auth/login` | não | `{"email","password"}` | 200 `{"token","user"}` |
-| `POST /api/auth/google` | não | `{"idToken","termsVersion"?}` | 200 `{"token","user"}` (conta existente) ou 201 (conta nova). Só existe com `GOOGLE_CLIENT_ID` configurado; sem ele, 404 |
+| `POST /api/auth/register` | não | `{"username","email","password","termsVersion"?}` | 201 `AuthResponse` |
+| `POST /api/auth/login` | não | `{"email","password"}` | 200 `AuthResponse` |
+| `POST /api/auth/refresh` | não (o refresh token é a credencial) | `{"refreshToken"}` | 200 `AuthResponse` com um par NOVO (ver "Sessão e renovação") |
+| `POST /api/auth/logout` | não | `{"refreshToken"}` | 204 sempre (revoga a sessão se o token for conhecido) |
+| `POST /api/auth/google` | não | `{"idToken","termsVersion"?}` | 200 `AuthResponse` (conta existente) ou 201 (conta nova). Só existe com `GOOGLE_CLIENT_ID` configurado; sem ele, 404 |
 | `GET /api/me` | sim | | 200 `{"user"}` |
 | `PUT /api/me/avatar` | sim | `multipart/form-data`, campo `avatar` (arquivo) | 200 `{"user"}` com o `avatarUrl` novo |
 | `DELETE /api/me/avatar` | sim | | 200 `{"user"}` (volta para a foto do Google, ou `avatarUrl: null`) |
@@ -347,7 +349,25 @@ Regras dos campos:
 - `email`: endereço válido, até 254 caracteres; guardado em minúsculas e único.
 - `password`: 8 a 72 bytes (limite do bcrypt). Guardada só como hash bcrypt.
 - `name` do servidor: 1 a 64 caracteres.
-- `token`: JWT HS256 com `sub` = id da conta (UUID), `username`, `iss` = `velt`, `iat` e `exp` (`JWT_TTL`, padrão 168h).
+- `token`: JWT HS256 com `sub` = id da conta (UUID), `username`, `iss` = `velt`, `sid` = id da sessão, `iat` e `exp` (`JWT_TTL`, padrão 15 min).
+
+```json
+AuthResponse { "token": "jwt", "refreshToken": "string opaca", "expiresAt": "RFC3339 (validade do token)", "user": User }
+```
+
+Sessão e renovação (refresh token rotativo):
+
+- Login, cadastro e login com Google abrem uma **sessão** e devolvem um par: `token` (access token, JWT de 15 min) e `refreshToken` (32 bytes aleatórios em base64url, sem significado; não é JWT). O id da sessão vai no JWT como `sid`.
+- O servidor guarda só o SHA-256 do refresh token (tabela `refresh_tokens`), nunca o valor.
+- `POST /api/auth/refresh` troca um refresh token válido por um par novo e marca o antigo como usado (**rotação**). Cada refresh token vale **uma vez**.
+- Validade: 7 dias sem uso (cada renovação empurra para mais 7 dias) e no máximo 30 dias desde o login. Depois disso, novo login.
+- **Detecção de reuso:** apresentar um refresh token já usado revoga a sessão inteira (todos os tokens da família, inclusive o mais novo, que pode estar com um atacante ou com a vítima) e responde 401. Não há janela de tolerância: duas abas que renovam ao mesmo tempo com o mesmo token derrubam a sessão, então o cliente precisa serializar a renovação entre abas (o app usa Web Locks, `navigator.locks.request('velt-refresh')`, e relê o armazenamento depois de pegar a trava).
+- Recusas (token desconhecido, vencido, revogado, reusado, conta apagada) respondem igual: 401 `sessão expirada, entre de novo`. Corpo inválido: 400. Limite por IP igual ao de login: 429 com `Retry-After`.
+- `POST /api/auth/logout` revoga a sessão do refresh token informado e responde 204 mesmo se ele não existir (não serve de oráculo).
+- **Revogação derruba conexões abertas:** ao revogar uma sessão (logout ou reuso), as conexões `/ws`, `/ws/presence` e `/ws/chat` abertas com um JWT daquela sessão (`sid`) são fechadas com 4005 na hora.
+- **Conexões abertas não caem quando o JWT vence:** o token só é conferido no handshake. Uma chamada aberta continua; só a próxima reconexão precisa de um token válido (o cliente usa o mais recente).
+- O cliente renova sozinho antes de vencer (por volta de 80% da validade, com variação aleatória), ao voltar de segundo plano e, uma única vez, ao receber 401 de uma chamada autenticada ou 4005 num WebSocket; se a renovação falhar, volta para o login.
+- **Compatibilidade:** tokens emitidos antes desta versão (7 dias, sem `sid`) continuam aceitos até vencerem, mas não são revogáveis (logout e reuso não alcançam as conexões abertas com eles). Esses logins antigos não têm refresh token: quando o token vence, a pessoa entra de novo uma vez e passa a ter sessão renovável.
 - Login com e-mail inexistente e com senha errada respondem igual (401 `credenciais inválidas`).
 
 Aceite dos termos (LGPD):

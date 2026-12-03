@@ -1,15 +1,20 @@
 // client/src/hooks/useAuth.tsx
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { api, setUnauthorizedHandler } from '../services/api';
+import { ApiError, api, setTokenRefresher, setUnauthorizedHandler } from '../services/api';
 import {
+  browserLock,
   browserSessionStorage,
   clearSession,
+  createSessionRefresher,
+  isTokenExpired,
   loadSession,
   msUntilExpiry,
+  refreshDelayMs,
   saveSession,
   SESSION_KEY,
+  SessionEndedError,
 } from '../services/authSession';
 import type { Session } from '../services/authSession';
 import type { AuthResponse, AuthUser } from '../types/api';
@@ -23,6 +28,11 @@ export interface AuthContextValue {
   login: (email: string, password: string) => Promise<void>;
   register: (username: string, email: string, password: string, termsVersion?: string) => Promise<void>;
   logout: () => void;
+  /**
+   * Renova a sessão agora (ex.: um WebSocket recebeu 4005). Devolve o access
+   * token novo, ou null se a sessão acabou (nesse caso o app já voltou ao login).
+   */
+  refreshSession: () => Promise<string | null>;
   /**
    * Atualiza os dados da conta logada (ex.: avatarUrl depois do upload) sem
    * trocar o token. Salva na sessão: outras abas acompanham. Sem login, não faz nada.
@@ -43,16 +53,67 @@ const MAX_TIMER_MS = 2_147_483_647;
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [session, setSession] = useState<Session | null>(() => loadSession(browserSessionStorage()));
+  // Sessão mais recente para callbacks que não devem mudar a cada renovação.
+  const sessionRef = useRef<Session | null>(session);
+  sessionRef.current = session;
 
-  const logout = useCallback((): void => {
+  const dropLocal = useCallback((): void => {
     clearSession(browserSessionStorage());
     setSession(null);
     // Os servidores e canais em cache são da conta que saiu.
     queryClient.clear();
   }, [queryClient]);
 
+  const logout = useCallback((): void => {
+    // Revoga no servidor (derruba os sockets desta sessão); sem esperar a resposta.
+    const refreshToken = sessionRef.current?.refreshToken;
+    if (refreshToken) void api.logout(refreshToken).catch(() => undefined);
+    dropLocal();
+  }, [dropLocal]);
+
+  // Renovação serializada entre abas (Web Locks; reserva no localStorage).
+  const refresher = useMemo(() => {
+    const storage = browserSessionStorage();
+    const owner = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Math.random());
+    return createSessionRefresher({
+      lock: browserLock(storage, owner),
+      read: () => loadSession(storage),
+      write: (next) => saveSession(storage, next),
+      clear: () => clearSession(storage),
+      call: async (refreshToken) => {
+        try {
+          const res = await api.refresh(refreshToken);
+          if (!res.refreshToken) throw new SessionEndedError();
+          return { token: res.token, refreshToken: res.refreshToken, user: res.user };
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 401) throw new SessionEndedError();
+          throw error;
+        }
+      },
+    });
+  }, []);
+
+  const refreshSession = useCallback(async (): Promise<string | null> => {
+    const known = sessionRef.current;
+    if (!known?.refreshToken) return null;
+    try {
+      const next = await refresher(known);
+      if (!next) {
+        dropLocal();
+        return null;
+      }
+      setSession(next);
+      return next.token;
+    } catch {
+      // Sem rede: mantém a sessão; tenta de novo no próximo agendamento.
+      return null;
+    }
+  }, [refresher, dropLocal]);
+
   const accept = useCallback((response: AuthResponse): void => {
-    const next: Session = { token: response.token, user: response.user };
+    const next: Session = response.refreshToken
+      ? { token: response.token, user: response.user, refreshToken: response.refreshToken }
+      : { token: response.token, user: response.user };
     saveSession(browserSessionStorage(), next);
     setSession(next);
   }, []);
@@ -71,19 +132,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [accept],
   );
 
-  // O servidor recusou o token em uma chamada autenticada.
+  // O servidor recusou o token mesmo depois de renovar: volta ao login.
   useEffect(() => {
-    setUnauthorizedHandler(logout);
+    setUnauthorizedHandler(dropLocal);
     return () => setUnauthorizedHandler(null);
-  }, [logout]);
+  }, [dropLocal]);
 
-  // Sai sozinho quando o token vence, em vez de esperar o primeiro erro 401.
+  // 401 numa chamada REST: o api.ts pede UMA renovação e repete.
+  useEffect(() => {
+    setTokenRefresher(async (stale) => {
+      const current = sessionRef.current;
+      // Outra renovação já trocou o token: usa o atual.
+      if (current && current.token !== stale && !isTokenExpired(current.token)) return current.token;
+      return refreshSession();
+    });
+    return () => setTokenRefresher(null);
+  }, [refreshSession]);
+
   const token = session?.token ?? null;
+  const hasRefresh = Boolean(session?.refreshToken);
   useEffect(() => {
     if (!token) return;
-    const timer = window.setTimeout(logout, Math.min(msUntilExpiry(token), MAX_TIMER_MS));
-    return () => window.clearTimeout(timer);
-  }, [token, logout]);
+    if (!hasRefresh) {
+      // Login antigo, sem sessão renovável: sai quando o token vence.
+      const timer = window.setTimeout(dropLocal, Math.min(msUntilExpiry(token), MAX_TIMER_MS));
+      return () => window.clearTimeout(timer);
+    }
+    // Renova por volta de 80% da validade (na hora, se já venceu ao abrir o app).
+    const timer = window.setTimeout(() => void refreshSession(), Math.min(refreshDelayMs(token), MAX_TIMER_MS));
+    // Ao voltar de segundo plano (timers podem ter atrasado), confere de novo.
+    const onVisible = (): void => {
+      if (document.visibilityState === 'visible' && refreshDelayMs(token) === 0) void refreshSession();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [token, hasRefresh, dropLocal, refreshSession]);
 
   // Outra aba entrou ou saiu: acompanha.
   useEffect(() => {
@@ -107,8 +193,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ user: session?.user ?? null, token, login, register, logout, updateUser }),
-    [session, token, login, register, logout, updateUser],
+    () => ({ user: session?.user ?? null, token, login, register, logout, refreshSession, updateUser }),
+    [session, token, login, register, logout, refreshSession, updateUser],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

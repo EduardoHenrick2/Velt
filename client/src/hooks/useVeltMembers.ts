@@ -17,6 +17,7 @@ import {
   type VoiceChange,
   type VoiceParticipant,
 } from '../services/presence';
+import { tokenUserId } from '../services/authSession';
 import { ReconnectTracker } from '../services/reconnectPolicy';
 import { SIGNALING_BASE_URL } from '../services/webrtcConfig';
 import { forgetServerInCache, renameServerInCache } from './useVeltServers';
@@ -49,13 +50,19 @@ export function useMembers(serverId: string | undefined): UseQueryResult<Member[
  * Retorna se a conexão está aberta.
  */
 export function usePresence(): boolean {
-  const { token, logout } = useAuth();
+  const { token, logout, refreshSession } = useAuth();
   const queryClient = useQueryClient();
   const [connected, setConnected] = useState(false);
+  // Token por ref: a renovação da sessão não reconecta; só trocar de conta.
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
+  const account = token ? (tokenUserId(token) ?? token) : null;
 
   useEffect(() => {
-    if (!token) return;
+    if (!account) return;
     let disposed = false;
+    // Uma única renovação por 4005, até a conexão abrir de novo.
+    let renewedAfterRefusal = false;
     let socket: WebSocket | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     const tracker = new ReconnectTracker({
@@ -70,12 +77,13 @@ export function usePresence(): boolean {
     const connect = (): void => {
       if (disposed) return;
       tracker.markAttemptStart();
-      const ws = new WebSocket(buildPresenceUrl(SIGNALING_BASE_URL, token));
+      const ws = new WebSocket(buildPresenceUrl(SIGNALING_BASE_URL, tokenRef.current ?? ''));
       socket = ws;
 
       ws.onopen = () => {
         if (disposed || socket !== ws) return;
         tracker.markOpen();
+        renewedAfterRefusal = false;
         setConnected(true);
         // Quem entrou ou saiu enquanto estava fora do ar não chegou por evento.
         void queryClient.invalidateQueries({ queryKey: ['members'] });
@@ -110,7 +118,18 @@ export function usePresence(): boolean {
         setConnected(false);
         if (disposed) return;
         if (event.code === CloseCode.Unauthorized) {
-          logout();
+          // Token recusado (vencido ou sessão revogada): renova UMA vez e
+          // reconecta; se a sessão acabou, volta ao login.
+          if (renewedAfterRefusal) {
+            logout();
+            return;
+          }
+          renewedAfterRefusal = true;
+          void refreshSession().then((fresh) => {
+            if (disposed) return;
+            if (fresh) connect();
+            else logout();
+          });
           return;
         }
         const decision = tracker.markClose(event.code);
@@ -136,7 +155,7 @@ export function usePresence(): boolean {
       // Logout ou troca de conta: a ocupação de outra sessão não vale mais.
       voiceStore.reset();
     };
-  }, [token, queryClient, logout]);
+  }, [account, queryClient, logout, refreshSession]);
 
   return connected;
 }

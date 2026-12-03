@@ -65,10 +65,19 @@ type Client struct {
 	// Send is buffered. The hub never blocks on it: a full buffer drops the
 	// event. The hub closes it when the client disconnects.
 	Send chan []byte
+	// SessionID is the login session (JWT "sid"), "" for tokens without one.
+	// Set before Register.
+	SessionID string
 
-	servers map[string]string // serverID -> role; guarded by Hub.mu
-	closed  bool              // guarded by Hub.mu
+	servers   map[string]string // serverID -> role; guarded by Hub.mu
+	closed    bool              // guarded by Hub.mu
+	closeCode int               // set before Send is closed; 0 = normal close
 }
+
+// CloseCode is the WebSocket close code to use once Send is closed: 0 for a
+// normal close, models.CloseUnauthorized when the session was revoked. Read
+// it only after Send was seen closed (the close orders the write before it).
+func (c *Client) CloseCode() int { return c.closeCode }
 
 // NewClient creates a client with a buffered send channel.
 func NewClient(userID, username string, avatarURL *string) *Client {
@@ -312,6 +321,35 @@ func (h *Hub) AddMembership(userID, serverID, role string) {
 func (h *Hub) Unregister(c *Client) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.unregisterLocked(c)
+}
+
+// CloseSession disconnects every presence connection of a revoked login
+// session: they close with models.CloseUnauthorized and the account goes
+// offline where it has no other connection. "" matches nothing. It returns
+// how many connections were closed.
+func (h *Hub) CloseSession(sid string) int {
+	if sid == "" {
+		return 0
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var victims []*Client
+	for _, conns := range h.byUser {
+		for c := range conns {
+			if c.SessionID == sid {
+				victims = append(victims, c)
+			}
+		}
+	}
+	for _, c := range victims {
+		c.closeCode = models.CloseUnauthorized
+		h.unregisterLocked(c)
+	}
+	return len(victims)
+}
+
+func (h *Hub) unregisterLocked(c *Client) {
 	if c.closed {
 		return
 	}

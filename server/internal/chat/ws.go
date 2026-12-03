@@ -97,6 +97,8 @@ func (h *wsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	client := NewClient(claims.UserID, claims.Username)
+	client.SessionID = claims.SessionID
+	h.Hub.Register(client)
 	writerDone := make(chan struct{})
 	go func() {
 		defer close(writerDone)
@@ -271,7 +273,10 @@ func (h *wsHandler) writePump(conn *websocket.Conn, c *Client) {
 		case <-c.Done():
 			_ = conn.SetWriteDeadline(time.Now().Add(models.WriteWait))
 			code, reason := websocket.CloseNormalClosure, ""
-			if c.Overflowed() {
+			switch {
+			case c.Revoked():
+				code, reason = models.CloseUnauthorized, "session revoked"
+			case c.Overflowed():
 				// 1013 is not fatal: the client reconnects and resyncs from REST.
 				code, reason = websocket.CloseTryAgainLater, "slow consumer"
 			}

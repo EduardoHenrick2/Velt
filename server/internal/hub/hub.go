@@ -58,6 +58,10 @@ type Client struct {
 	// hears about labeled rooms. Set it before Join.
 	Scope string
 
+	// SessionID is the login session (JWT "sid") of an authenticated
+	// connection, "" otherwise. CloseSession uses it.
+	SessionID string
+
 	dropped   atomic.Uint64
 	closeCode atomic.Int32 // WebSocket close code to send when Send closes (0 = normal)
 }
@@ -521,6 +525,49 @@ func (h *Hub) CloseScope(scope string) int {
 		}
 		delete(h.rooms, name)
 		h.notifyLocked(name, scope, nil)
+	}
+	return removed
+}
+
+// CloseSession disconnects every client of a revoked login session
+// (protocol.md, "Sessão e renovação"): each one is removed, its connection
+// closes with models.CloseUnauthorized, and its room gets user-left as for a
+// normal exit. An empty sid (tokens without a session) matches nothing. It
+// returns how many clients were removed.
+func (h *Hub) CloseSession(sid string) int {
+	if sid == "" {
+		return 0
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	removed := 0
+	for name, r := range h.rooms {
+		changed := false
+		for id, c := range r.clients {
+			if c.SessionID != sid {
+				continue
+			}
+			delete(r.clients, id)
+			c.closeCode.Store(models.CloseUnauthorized)
+			close(c.Send)
+			removed++
+			changed = true
+			if m, err := models.NewUserLeft(name, id); err == nil {
+				if data, err := m.Bytes(); err == nil {
+					for _, peer := range r.clients {
+						enqueue(peer, data)
+					}
+				}
+			}
+		}
+		switch {
+		case !changed:
+		case len(r.clients) == 0:
+			delete(h.rooms, name)
+			h.notifyLocked(name, r.scope, nil)
+		default:
+			h.notifyLocked(name, r.scope, r)
+		}
 	}
 	return removed
 }

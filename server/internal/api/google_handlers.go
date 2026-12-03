@@ -57,7 +57,7 @@ func (a *API) googleLogin(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		a.refreshGoogleAvatar(r, &user, ident.Picture)
-		a.respondWithToken(w, http.StatusOK, user)
+		a.respondWithToken(w, r, http.StatusOK, user)
 		return
 	case !errors.Is(err, gorm.ErrRecordNotFound):
 		serverError(w, "find google user", err)
@@ -127,7 +127,7 @@ func (a *API) googleLogin(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "create google user", err)
 		return
 	}
-	a.respondWithToken(w, http.StatusCreated, user)
+	a.respondWithToken(w, r, http.StatusCreated, user)
 }
 
 // refreshGoogleAvatar guarda a foto atual do Google de uma conta que acabou de

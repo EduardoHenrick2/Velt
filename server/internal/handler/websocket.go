@@ -141,6 +141,9 @@ func (s *WebSocket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// The id is the account id: a newer connection of the same account takes
 	// the seat instead of failing with 4002 (reconnects, second device).
 	client.Replace = account != nil
+	if account != nil {
+		client.SessionID = account.SessionID
+	}
 	// Voice channel of a server: only its members get in (before the password
 	// and before the upgrade, so a refusal reveals nothing and is never seen
 	// by the room). The scope labels the room for voice_state.
@@ -508,6 +511,8 @@ func (s *WebSocket) writePump(conn *websocket.Conn, c *hub.Client) {
 					code, reason = models.CloseSessionReplaced, "session replaced"
 				case models.CloseChannelRemoved:
 					code, reason = models.CloseChannelRemoved, "channel removed"
+				case models.CloseUnauthorized:
+					code, reason = models.CloseUnauthorized, "session revoked"
 				}
 				_ = conn.WriteMessage(websocket.CloseMessage,
 					websocket.FormatCloseMessage(code, reason))

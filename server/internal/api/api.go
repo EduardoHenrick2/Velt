@@ -20,6 +20,7 @@ import (
 	"velt/server/internal/handler"
 	"velt/server/internal/limit"
 	"velt/server/internal/presence"
+	"velt/server/internal/session"
 )
 
 // maxBodyBytes bounds every JSON request body.
@@ -52,6 +53,10 @@ type API struct {
 	serverCreateRate *limit.IPRate
 	serverEditRate   *limit.IPRate
 	inviteAcceptRate *limit.IPRate
+
+	// Login sessions (refresh tokens) and the sockets to close on revocation.
+	sessions       sessionManager
+	sessionClosers []SessionCloser
 }
 
 // VoiceRooms ends the calls of a deleted server. *hub.Hub implements it.
@@ -95,6 +100,11 @@ type Options struct {
 	ServerEditRate *limit.IPRate
 	// InviteAcceptRate limits accepted invites per account. nil = unlimited.
 	InviteAcceptRate *limit.IPRate
+	// Sessions keeps the refresh tokens. nil = PostgreSQL (DB).
+	Sessions *session.Manager
+	// SessionClosers close the sockets of a revoked session (signaling,
+	// presence and chat hubs).
+	SessionClosers []SessionCloser
 }
 
 // New returns the handler for everything under /api/.
@@ -121,6 +131,13 @@ func New(o Options) http.Handler {
 		serverCreateRate: o.ServerCreateRate,
 		serverEditRate:   o.ServerEditRate,
 		inviteAcceptRate: o.InviteAcceptRate,
+
+		sessionClosers: o.SessionClosers,
+	}
+	if o.Sessions != nil {
+		a.sessions = o.Sessions
+	} else {
+		a.sessions = session.NewManager(session.GormRepo{DB: o.DB})
 	}
 	if a.presence == nil {
 		a.presence = presence.New() // nobody online; keeps handlers free of nil checks
@@ -131,6 +148,8 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /api/terms", a.terms)
 	mux.HandleFunc("POST /api/auth/register", a.limited(a.register))
 	mux.HandleFunc("POST /api/auth/login", a.limited(a.login))
+	mux.HandleFunc("POST /api/auth/refresh", a.limited(a.refresh))
+	mux.HandleFunc("POST /api/auth/logout", a.limited(a.logout))
 	if a.google != nil {
 		mux.HandleFunc("POST /api/auth/google", a.limited(a.googleLogin))
 	}

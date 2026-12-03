@@ -129,6 +129,8 @@ func main() {
 			ServerCreateRate: limit.NewIPRate(cfg.ServerCreateRate, cfg.ServerCreateBurst),
 			ServerEditRate:   limit.NewIPRate(cfg.ServerEditRate, cfg.ServerEditBurst),
 			InviteAcceptRate: limit.NewIPRate(cfg.InviteAcceptRate, cfg.InviteAcceptBurst),
+			// Revoking a login session closes its sockets on all three.
+			SessionClosers: []api.SessionCloser{h, presenceHub, chatHub},
 		}))
 		mux.Handle("/ws/presence", handler.NewPresence(handler.PresenceOptions{
 			Hub:            presenceHub,
