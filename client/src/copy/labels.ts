@@ -387,3 +387,12 @@ export const COLLAB_LOCK_COPY = {
   // "Ana está editando"
   editingBy: (name: string): string => `${name} está editando`,
 } as const;
+
+// --- Exportar conversa do canal de texto (T38) ------------------------------
+// TextChannelView.tsx (botão no topo do canal)
+export const EXPORT_COPY = {
+  button: 'Exportar conversa',
+  tooltip: 'Baixar o histórico deste canal (arquivo JSON)',
+  exporting: 'Exportando…',
+  failed: 'Não foi possível exportar a conversa. Tente de novo em instantes.',
+} as const;

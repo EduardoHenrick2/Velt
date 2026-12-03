@@ -100,7 +100,7 @@ export function TopNavBar({
     user.username,
     primaryTag ? `[${primaryTag}]` : null,
     customStatus || (presenceConnected ? TOOLTIPS.presenceConnected : TOOLTIPS.presenceReconnecting),
-    TOOLTIPS.profileAndSettings,
+    TOOLTIPS.accountSettings,
   ]
     .filter(Boolean)
     .join(' • ');
@@ -194,7 +194,7 @@ export function TopNavBar({
           <button
             type="button"
             onClick={onOpenSettings}
-            aria-label={TOOLTIPS.profileAndSettings}
+            aria-label={TOOLTIPS.accountSettings}
             title={profileTooltip}
             className="relative flex items-center gap-2 rounded-full border border-transparent p-0.5 transition-all hover:border-velt-accent/40 hover:bg-white/[0.04]"
           >

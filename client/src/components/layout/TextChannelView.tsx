@@ -56,6 +56,7 @@ import { Tooltip } from '../ui/Tooltip';
 import { TOOLTIPS } from '../../copy/tooltips';
 import {
   createTemporaryRoomFor,
+  EXPORT_COPY,
   joinedTemporaryRoom,
   onlineInServerCount,
   SUMMARY_COPY,
@@ -63,14 +64,6 @@ import {
 } from '../../copy/labels';
 import { ERRORS } from '../../copy/errors';
 import { textChannelEmpty } from '../../copy/emptyStates';
-
-// Textos do "Exportar conversa" (T38): provisórios, aguardam o ux-writer movê-los para copy/.
-const EXPORT_COPY = {
-  button: 'Exportar conversa',
-  tooltip: 'Baixar o histórico deste canal (arquivo JSON)',
-  exporting: 'Exportando…',
-  failed: 'Não foi possível exportar a conversa. Tente de novo em instantes.',
-} as const;
 
 export interface TextChannelViewProps {
   channel: Channel;

@@ -489,3 +489,20 @@ test('T23: textos de src/swarm sem P2P/Swarm/peers/malha/efêmero', async () => 
     });
   }
 });
+
+// --- T38/T16: exportar conversa e rótulos distintos do perfil ---------------
+
+test('T38: textos do exportar conversa', () => {
+  const e = labels.EXPORT_COPY;
+  assert.equal(e.button, 'Exportar conversa');
+  assert.equal(e.tooltip, 'Baixar o histórico deste canal (arquivo JSON)');
+  assert.equal(e.exporting, 'Exportando…');
+  assert.ok(sentenceCount(e.failed) <= 2);
+  assertNoJargon('EXPORT_COPY', e);
+});
+
+test('T16: botões de perfil do topo e da lateral têm rótulos diferentes', () => {
+  assert.equal(tooltips.TOOLTIPS.profileAndSettings, 'Seu perfil e configurações');
+  assert.equal(tooltips.TOOLTIPS.accountSettings, 'Abrir configurações da conta');
+  assert.notEqual(tooltips.TOOLTIPS.accountSettings, tooltips.TOOLTIPS.profileAndSettings);
+});

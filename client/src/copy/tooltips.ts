@@ -63,8 +63,10 @@ export const TOOLTIPS = {
   search: 'Buscar servidores, salas e amigos',
 
   // --- ServerSidebar.tsx -----------------------------------------------------
-  // ServerSidebar.tsx:792 (cartão de perfil no rodapé)
+  // ServerSidebar.tsx:829-833 (cartão de perfil no rodapé; o E2E se ancora neste texto)
   profileAndSettings: 'Seu perfil e configurações',
+  // TopNavBar.tsx:197 (avatar no topo; rótulo diferente do da barra lateral)
+  accountSettings: 'Abrir configurações da conta',
 
   // --- ServerHubView.tsx -----------------------------------------------------
   // ServerHubView.tsx:344-352 (engrenagem; hoje abre as configurações do usuário)
