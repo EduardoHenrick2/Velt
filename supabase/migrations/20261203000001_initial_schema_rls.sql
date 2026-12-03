@@ -304,7 +304,7 @@ CREATE POLICY server_members_select_member ON public.server_members
 CREATE POLICY server_members_insert_admin_or_owner_bootstrap ON public.server_members
     FOR INSERT TO authenticated
     WITH CHECK (
-        (SELECT public.is_server_admin(server_id))
+        ((SELECT public.is_server_admin(server_id)) AND role <> 'owner')
         OR (
             user_id = (SELECT auth.uid())
             AND role = 'owner'
@@ -314,14 +314,21 @@ CREATE POLICY server_members_insert_admin_or_owner_bootstrap ON public.server_me
 
 CREATE POLICY server_members_update_admin ON public.server_members
     FOR UPDATE TO authenticated
-    USING ((SELECT public.is_server_admin(server_id)))
-    WITH CHECK ((SELECT public.is_server_admin(server_id)));
+    USING (
+        (SELECT public.is_server_owner(server_id))
+        OR ((SELECT public.is_server_admin(server_id)) AND role <> 'owner')
+    )
+    WITH CHECK (
+        (SELECT public.is_server_owner(server_id))
+        OR ((SELECT public.is_server_admin(server_id)) AND role <> 'owner')
+    );
 
 CREATE POLICY server_members_delete_admin_or_self ON public.server_members
     FOR DELETE TO authenticated
     USING (
-        (SELECT public.is_server_admin(server_id))
-        OR user_id = (SELECT auth.uid())
+        (SELECT public.is_server_owner(server_id))
+        OR ((SELECT public.is_server_admin(server_id)) AND role <> 'owner')
+        OR (user_id = (SELECT auth.uid()) AND role <> 'owner')
     );
 
 -- ---- channels ----
