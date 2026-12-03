@@ -123,3 +123,25 @@ export function triggerKeyOpensAt(key: string, disabled: readonly boolean[]): nu
   if (key === 'ArrowUp') return lastEnabled(disabled);
   return null;
 }
+
+// --- Badge "MUTADO" (T18) ---------------------------------------------------
+
+/**
+ * Cores do badge: fundo sólido (sem transparência) para o contraste não depender
+ * do que está atrás. Branco sobre #b91c1c = 6,47:1 (AA texto normal ≥ 4,5:1),
+ * travado em tests/callControls.test.ts com lib/contrast.ts. Sem import aqui
+ * para o módulo continuar folha (node --test não resolve import sem extensão).
+ */
+export const MUTED_BADGE = {
+  background: '#b91c1c',
+  text: '#ffffff',
+  /** Tamanho mínimo do texto em px (text-xs). */
+  fontSizePx: 12,
+} as const;
+
+/** Texto do badge ao lado do mic: microfone sumido tem prioridade sobre mutado. */
+export function micBadgeText(isMuted: boolean, micUnavailable: boolean): string | null {
+  if (micUnavailable) return 'SEM MIC'; // TODO(copy): LABELS.micBadgeUnavailable
+  if (isMuted) return 'MUTADO'; // TODO(copy): LABELS.micBadgeMuted
+  return null;
+}

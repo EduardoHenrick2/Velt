@@ -5,9 +5,12 @@ import assert from 'node:assert/strict';
 import {
   layoutCallControls,
   menuKeyAction,
+  micBadgeText,
+  MUTED_BADGE,
   triggerKeyOpensAt,
   type CallControlsContext,
 } from '../src/lib/callControls.ts';
+import { contrastRatio, WCAG_AA } from '../src/lib/contrast.ts';
 
 const desktop: CallControlsContext = {
   canShareScreen: true,
@@ -109,4 +112,23 @@ test('botão ⋯: Enter, Espaço e ↓ abrem no primeiro; ↑ no último; letra 
   assert.equal(triggerKeyOpensAt('ArrowDown', [true, false, false]), 1);
   assert.equal(triggerKeyOpensAt('ArrowUp', none), 2);
   assert.equal(triggerKeyOpensAt('x', none), null);
+});
+
+// --- Badge MUTADO ---------------------------------------------------------------
+
+test('badge MUTADO passa no WCAG AA para texto normal (≥ 4,5:1)', () => {
+  const ratio = contrastRatio(MUTED_BADGE.text, MUTED_BADGE.background);
+  assert.ok(ratio >= WCAG_AA.text, `contraste ${ratio.toFixed(2)}`);
+  // valor citado no código e no relatório
+  assert.equal(ratio.toFixed(2), '6.47');
+});
+
+test('badge MUTADO tem no mínimo 12 px', () => {
+  assert.ok(MUTED_BADGE.fontSizePx >= 12);
+});
+
+test('texto do badge: sem mic tem prioridade; desmutado = sem badge', () => {
+  assert.equal(micBadgeText(true, true), 'SEM MIC');
+  assert.equal(micBadgeText(true, false), 'MUTADO');
+  assert.equal(micBadgeText(false, false), null);
 });

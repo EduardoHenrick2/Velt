@@ -1,5 +1,5 @@
 // client/src/components/ControlsBar.tsx
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import type { KeyboardEvent, PointerEvent, ReactNode, Ref } from 'react';
 import {
   MessageSquare,
@@ -22,7 +22,7 @@ import type { MicMode, PttSource, PttVisualState } from '../services/pushToTalk'
 import { Tooltip, TooltipProvider } from './ui/Tooltip';
 import { MoreMenu } from './MoreMenu';
 import type { MoreMenuItem } from './MoreMenu';
-import { layoutCallControls } from '../lib/callControls';
+import { layoutCallControls, micBadgeText, MUTED_BADGE } from '../lib/callControls';
 import { cameraTooltip, chatTooltip, micTooltip, TOOLTIPS, withShortcut } from '../copy/tooltips';
 
 /** Controles do Push-to-Talk exibidos na barra. */
@@ -240,11 +240,12 @@ export function ControlsBar({
   chatPanelId,
   chatToggleRef,
 }: ControlsBarProps) {
+  const reduceMotion = useReducedMotion();
   const status = STATUS_UI[connectionStatus];
   const micLabel = micTooltip(isMuted);
   const camLabel = cameraTooltip(isCameraOff);
   const pttOn = ptt?.mode === 'ptt';
-  const micBadge = micUnavailable ? 'SEM MIC' : isMuted ? 'MUTADO' : null;
+  const micBadge = micBadgeText(isMuted, micUnavailable);
   const chatLabel = chatTooltip(chatOpen, chatUnread);
 
   const layout = layoutCallControls({
@@ -328,29 +329,35 @@ export function ControlsBar({
           aria-label="Controles da chamada"
           className="flex flex-wrap items-start justify-center gap-2.5 sm:gap-3"
         >
-          {/* Microfone: Ciano ativo / Vermelho mutado */}
+          {/* Microfone: Ciano ativo / Vermelho mutado + badge MUTADO fixo logo abaixo (T18) */}
           <Slot
             caption={
-              <span aria-hidden="true" className={CAPTION}>
-                Microfone {/* TODO(copy): LABELS.dockMic */}
-              </span>
-            }
-          >
-            <AnimatePresence>
-              {micBadge && (
+              micBadge ? (
                 <motion.span
                   key={micBadge}
-                  initial={{ opacity: 0, y: 4 }}
+                  initial={reduceMotion ? false : { opacity: 0, y: -2 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: 4 }}
-                  transition={{ duration: 0.15 }}
-                  className="pointer-events-none absolute -top-6 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-[#ef4444]/40 bg-[#ef4444]/15 px-2 py-0.5 font-mono text-[9px] font-bold text-[#f87171]"
+                  transition={{ duration: 0.2, ease: 'easeOut' }}
+                  data-testid="mic-badge"
+                  className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold uppercase leading-none tracking-wide"
+                  style={{
+                    backgroundColor: MUTED_BADGE.background,
+                    color: MUTED_BADGE.text,
+                    borderColor: '#f87171',
+                    fontSize: `${MUTED_BADGE.fontSizePx}px`,
+                  }}
                   aria-hidden="true"
                 >
+                  <MicOff className="h-3 w-3" aria-hidden="true" />
                   {micBadge}
                 </motion.span>
-              )}
-            </AnimatePresence>
+              ) : (
+                <span aria-hidden="true" className={CAPTION}>
+                  Microfone {/* TODO(copy): LABELS.dockMic */}
+                </span>
+              )
+            }
+          >
             <Tooltip
               content={
                 micUnavailable ? (
