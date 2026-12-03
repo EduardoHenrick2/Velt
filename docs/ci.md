@@ -6,7 +6,7 @@ Workflow: [`.github/workflows/ci.yml`](../.github/workflows/ci.yml). Roda em tod
 
 | Job | O que roda | Falha quando |
 | --- | --- | --- |
-| `go` | Em `server/`: `gofmt -l .`, `go vet ./...`, `go test -race -count=1 ./...`. Um PostgreSQL 16 efêmero (service container) fica disponível e `VELT_TEST_DATABASE_URL` aponta para ele, então os testes de integração de `internal/api` e `internal/chat` rodam de verdade (sem a variável, eles pulam). | Algum arquivo fora do gofmt, aviso do vet, teste falhando ou data race. |
+| `go` | Em `server/`: `go vet ./...`, `go test -race -count=1 -p 1 ./...` e, por último, `gofmt -l .` (com o diff no log quando falha). Os três rodam sempre, mesmo que um anterior falhe. O `-p 1` roda um pacote por vez porque `api` e `chat` dividem o mesmo banco e cada teste roda a migração (`ALTER TABLE ... IF NOT EXISTS` pega lock exclusivo); em paralelo isso dava deadlock (SQLSTATE 40P01). Um PostgreSQL 16 efêmero (service container) fica disponível e `VELT_TEST_DATABASE_URL` aponta para ele, então os testes de integração de `internal/api` e `internal/chat` rodam de verdade (sem a variável, eles pulam). | Algum arquivo fora do gofmt, aviso do vet, teste falhando ou data race. |
 | `client` | Em `client/` (Node 26): `npm ci`, `npm run typecheck`, `npm run lint`, `npm run test:unit`, `npm run build` com `VITE_SIGNALING_URL=wss://ci.invalid` (o `vite.config.ts` exige a variável no build de produção; `.invalid` nunca resolve). | Erro de tipos, de lint, teste unitário falhando ou build quebrado. |
 | `e2e` | Preparado, mas desligado (`if: false`). Ver "E2E" abaixo. | — |
 

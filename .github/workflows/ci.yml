@@ -59,9 +59,13 @@ jobs:
       - name: go vet
         run: go vet ./...
 
+      # -p 1: os pacotes api e chat usam o MESMO banco e cada teste roda a
+      # migração (ALTER TABLE ... IF NOT EXISTS pega lock exclusivo). Em
+      # paralelo, a migração de um pacote e os INSERTs do outro dão deadlock
+      # (SQLSTATE 40P01). Um pacote por vez evita isso.
       - name: go test -race
         if: always()
-        run: go test -race -count=1 ./...
+        run: go test -race -count=1 -p 1 ./...
 
       - name: gofmt
         if: always()
