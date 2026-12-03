@@ -1,6 +1,6 @@
 // client/src/components/ControlsBar.tsx
 import { AnimatePresence, motion } from 'framer-motion';
-import type { KeyboardEvent, PointerEvent, Ref } from 'react';
+import type { KeyboardEvent, PointerEvent, ReactNode, Ref } from 'react';
 import {
   MessageSquare,
   Mic,
@@ -20,6 +20,10 @@ import { cn } from '../lib/utils';
 import type { SignalingStatus } from '../hooks/useSignaling';
 import type { MicMode, PttSource, PttVisualState } from '../services/pushToTalk';
 import { Tooltip, TooltipProvider } from './ui/Tooltip';
+import { MoreMenu } from './MoreMenu';
+import type { MoreMenuItem } from './MoreMenu';
+import { layoutCallControls } from '../lib/callControls';
+import { cameraTooltip, chatTooltip, micTooltip, TOOLTIPS, withShortcut } from '../copy/tooltips';
 
 /** Controles do Push-to-Talk exibidos na barra. */
 export interface PttControls {
@@ -193,9 +197,25 @@ function ShortcutHint({ label, windowKey, global }: { label: string; windowKey: 
   );
 }
 
+
+/** Legenda curta embaixo de cada botão (some no celular, onde só o tooltip/aria-label fala). */
+const CAPTION = 'hidden text-[11px] font-medium leading-none text-[#9db2c7] sm:block';
+
+/** Coluna "botão + legenda" da barra. */
+function Slot({ children, caption }: { children: ReactNode; caption?: ReactNode }) {
+  return (
+    <div className="relative flex flex-col items-center gap-1">
+      {children}
+      {caption}
+    </div>
+  );
+}
+
 /**
- * Dock de controles centralizado no rodapé da sala de chamada (wireframe #screen-call).
- * Botões circulares para Mic, Câmera, Tela, Chat, Configurações + pílula vermelha "Sair".
+ * Dock de controles no rodapé da chamada (T17).
+ * Visíveis: Microfone (+ badge MUTADO), Câmera, Tela, Chat, "⋯" e Sair (vermelho, com texto).
+ * No "⋯": modo Push-to-Talk, trocar fonte compartilhada, dispositivos e bandeja.
+ * A divisão sai de lib/callControls.ts (layoutCallControls), que é testada.
  */
 export function ControlsBar({
   isMuted,
@@ -221,22 +241,76 @@ export function ControlsBar({
   chatToggleRef,
 }: ControlsBarProps) {
   const status = STATUS_UI[connectionStatus];
-  const micLabel = isMuted ? 'Ativar microfone' : 'Mutar microfone';
-  const camLabel = isCameraOff ? 'Ligar câmera' : 'Desligar câmera';
+  const micLabel = micTooltip(isMuted);
+  const camLabel = cameraTooltip(isCameraOff);
   const pttOn = ptt?.mode === 'ptt';
   const micBadge = micUnavailable ? 'SEM MIC' : isMuted ? 'MUTADO' : null;
-  const chatLabel = chatOpen
-    ? 'Fechar painel de chat'
-    : chatUnread > 0
-      ? `Abrir chat, ${chatUnread} ${chatUnread === 1 ? 'mensagem não lida' : 'mensagens não lidas'}`
-      : 'Alternar chat';
+  const chatLabel = chatTooltip(chatOpen, chatUnread);
+
+  const layout = layoutCallControls({
+    canShareScreen: Boolean(onToggleScreenShare),
+    isScreenSharing,
+    hasPtt: Boolean(ptt),
+    pttOn,
+    canHideToTray: Boolean(onHideToTray),
+    hasChat: Boolean(onToggleChat),
+  });
+  const visible = new Set(layout.primary);
+
+  const menuItems: MoreMenuItem[] = layout.overflow.flatMap((id): MoreMenuItem[] => {
+    switch (id) {
+      case 'pttMode':
+        return ptt
+          ? [
+              {
+                id,
+                label: 'Falar só segurando uma tecla', // TODO(copy): LABELS.pushToTalkMenuItem
+                icon: <Radio className="h-4 w-4" />,
+                checked: pttOn,
+                hint: ptt.keyLabel,
+                onSelect: ptt.onToggleMode,
+              },
+            ]
+          : [];
+      case 'screenSwitch':
+        return onReplaceScreenShare
+          ? [
+              {
+                id,
+                label: TOOLTIPS.screenShareSwitch,
+                icon: <RefreshCw className="h-4 w-4" />,
+                disabled: screenSharePicking,
+                onSelect: onReplaceScreenShare,
+              },
+            ]
+          : [];
+      case 'devices':
+        return [
+          {
+            id,
+            label: TOOLTIPS.devices,
+            icon: <Settings className="h-4 w-4" />,
+            opensDialog: true,
+            onSelect: onOpenDevices,
+          },
+        ];
+      case 'tray':
+        return onHideToTray
+          ? [{ id, label: TOOLTIPS.minimizeToTray, icon: <Minimize2 className="h-4 w-4" />, onSelect: onHideToTray }]
+          : [];
+      default:
+        return [];
+    }
+  });
 
   const circleBase =
-    'relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#06d6f0] sm:h-11 sm:w-11';
+    'relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border transition-all duration-200 ease-out motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#06d6f0] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a1017] sm:h-11 sm:w-11';
+  const neutral =
+    'border-[#223449] bg-[#121d2b] text-[#e6f1f8] hover:border-[#06d6f0]/60 hover:text-[#06d6f0]';
 
   return (
     <TooltipProvider delayDuration={300}>
-      <footer className="relative z-30 flex shrink-0 items-center justify-center border-t border-[#15212e] bg-[#0a1017] px-3 py-3 sm:px-4">
+      <footer className="relative z-30 flex shrink-0 items-center justify-center border-t border-[#15212e] bg-[#0a1017] px-3 py-2.5 sm:px-4">
         {/* Status discreto à esquerda em telas largas */}
         <span
           className={cn(
@@ -252,10 +326,16 @@ export function ControlsBar({
         <div
           role="toolbar"
           aria-label="Controles da chamada"
-          className="flex flex-wrap items-center justify-center gap-2 sm:gap-2.5"
+          className="flex flex-wrap items-start justify-center gap-2.5 sm:gap-3"
         >
           {/* Microfone: Ciano ativo / Vermelho mutado */}
-          <div className="relative">
+          <Slot
+            caption={
+              <span aria-hidden="true" className={CAPTION}>
+                Microfone {/* TODO(copy): LABELS.dockMic */}
+              </span>
+            }
+          >
             <AnimatePresence>
               {micBadge && (
                 <motion.span
@@ -274,7 +354,7 @@ export function ControlsBar({
             <Tooltip
               content={
                 micUnavailable ? (
-                  'Microfone indisponível. Escolha outro em Dispositivos'
+                  TOOLTIPS.micUnavailable
                 ) : (
                   <ShortcutHint label={micLabel} windowKey="M" global={globalShortcuts.mute} />
                 )
@@ -282,7 +362,7 @@ export function ControlsBar({
             >
               <button
                 type="button"
-                aria-label={micUnavailable ? 'Microfone indisponível' : `${micLabel} (M)`}
+                aria-label={micUnavailable ? TOOLTIPS.micUnavailable : withShortcut(micLabel, 'M')}
                 aria-pressed={isMuted}
                 aria-keyshortcuts={keyshortcuts('M', globalShortcuts.mute)}
                 onClick={onToggleMute}
@@ -300,182 +380,129 @@ export function ControlsBar({
                 )}
               </button>
             </Tooltip>
-          </div>
+          </Slot>
 
-          {/* Push-to-Talk */}
-          {ptt && (
-            <Tooltip content={pttOn ? 'Push-to-Talk ligado: clique para microfone aberto' : 'Ligar Push-to-Talk'}>
-              <button
-                type="button"
-                aria-label="Push-to-Talk"
-                aria-pressed={pttOn}
-                onClick={ptt.onToggleMode}
-                className={cn(
-                  circleBase,
-                  'font-mono text-[11px] font-bold',
-                  pttOn
-                    ? 'border-[#06d6f0] bg-[#06d6f0]/15 text-[#06d6f0]'
-                    : 'border-[#223449] bg-[#121d2b] text-[#9db2c7] hover:border-[#06d6f0]/60 hover:text-[#e6f1f8]',
-                )}
-              >
-                PTT
-              </button>
-            </Tooltip>
+          {/* Botão de transmitir do PTT (só com o modo ligado; o liga/desliga fica no "⋯") */}
+          {ptt && visible.has('pttTalk') && (
+            <Slot>
+              <PttTalkButton ptt={ptt} />
+            </Slot>
           )}
-
-          {ptt && pttOn && <PttTalkButton ptt={ptt} />}
 
           {/* Câmera */}
-          <Tooltip content={<ShortcutHint label={camLabel} windowKey="C" global={globalShortcuts.camera} />}>
-            <button
-              type="button"
-              aria-label={`${camLabel} (C)`}
-              aria-pressed={isCameraOff}
-              aria-keyshortcuts={keyshortcuts('C', globalShortcuts.camera)}
-              onClick={onToggleCamera}
-              className={cn(
-                circleBase,
-                isCameraOff
-                  ? 'border-[#223449] bg-[#121d2b] text-[#9db2c7] hover:border-[#06d6f0]/60 hover:text-[#e6f1f8]'
-                  : 'border-[#06d6f0] bg-[#06d6f0]/15 text-[#06d6f0] hover:bg-[#06d6f0]/25',
-              )}
-            >
-              {isCameraOff ? (
-                <VideoOff className="h-[18px] w-[18px]" aria-hidden="true" />
-              ) : (
-                <Video className="h-[18px] w-[18px]" aria-hidden="true" />
-              )}
-            </button>
-          </Tooltip>
+          <Slot caption={<span aria-hidden="true" className={CAPTION}>Câmera {/* TODO(copy): LABELS.dockCamera */}</span>}>
+            <Tooltip content={<ShortcutHint label={camLabel} windowKey="C" global={globalShortcuts.camera} />}>
+              <button
+                type="button"
+                aria-label={withShortcut(camLabel, 'C')}
+                aria-pressed={isCameraOff}
+                aria-keyshortcuts={keyshortcuts('C', globalShortcuts.camera)}
+                onClick={onToggleCamera}
+                className={cn(
+                  circleBase,
+                  isCameraOff
+                    ? 'border-[#223449] bg-[#121d2b] text-[#9db2c7] hover:border-[#06d6f0]/60 hover:text-[#e6f1f8]'
+                    : 'border-[#06d6f0] bg-[#06d6f0]/15 text-[#06d6f0] hover:bg-[#06d6f0]/25',
+                )}
+              >
+                {isCameraOff ? (
+                  <VideoOff className="h-[18px] w-[18px]" aria-hidden="true" />
+                ) : (
+                  <Video className="h-[18px] w-[18px]" aria-hidden="true" />
+                )}
+              </button>
+            </Tooltip>
+          </Slot>
 
           {/* Compartilhar tela */}
-          {onToggleScreenShare && (
-            <Tooltip
-              content={
-                isScreenSharing ? (
-                  'Parar compartilhamento'
-                ) : (
-                  <span className="flex max-w-[16rem] flex-col gap-0.5">
-                    <span>Compartilhar tela, janela ou aba</span>
-                    {screenShareHint && <span className="text-xs text-[#9db2c7]">{screenShareHint}</span>}
-                  </span>
-                )
-              }
-            >
-              <button
-                type="button"
-                aria-label={isScreenSharing ? 'Parar compartilhamento' : 'Compartilhar tela'}
-                aria-pressed={isScreenSharing}
-                aria-busy={screenSharePicking || undefined}
-                disabled={screenSharePicking && !isScreenSharing}
-                onClick={onToggleScreenShare}
-                className={cn(
-                  circleBase,
-                  'disabled:opacity-50',
-                  isScreenSharing
-                    ? 'border-[#06d6f0] bg-[#06d6f0] text-[#041016] shadow-[0_0_16px_rgba(6,214,240,0.3)] hover:brightness-110'
-                    : 'border-[#223449] bg-[#121d2b] text-[#e6f1f8] hover:border-[#06d6f0]/60 hover:text-[#06d6f0]',
-                )}
+          {onToggleScreenShare && visible.has('screen') && (
+            <Slot caption={<span aria-hidden="true" className={CAPTION}>Tela {/* TODO(copy): LABELS.dockScreen */}</span>}>
+              <Tooltip
+                content={
+                  isScreenSharing ? (
+                    TOOLTIPS.screenShareStop
+                  ) : (
+                    <span className="flex max-w-[16rem] flex-col gap-0.5">
+                      <span>{TOOLTIPS.screenShareStart}</span>
+                      {screenShareHint && <span className="text-xs text-[#9db2c7]">{screenShareHint}</span>}
+                    </span>
+                  )
+                }
               >
-                {isScreenSharing ? (
-                  <MonitorOff className="h-[18px] w-[18px]" aria-hidden="true" />
-                ) : (
-                  <MonitorUp className="h-[18px] w-[18px]" aria-hidden="true" />
-                )}
-              </button>
-            </Tooltip>
+                <button
+                  type="button"
+                  aria-label={isScreenSharing ? TOOLTIPS.screenShareStop : TOOLTIPS.screenShareStart}
+                  aria-pressed={isScreenSharing}
+                  aria-busy={screenSharePicking || undefined}
+                  disabled={screenSharePicking && !isScreenSharing}
+                  onClick={onToggleScreenShare}
+                  className={cn(
+                    circleBase,
+                    'disabled:opacity-50',
+                    isScreenSharing
+                      ? 'border-[#06d6f0] bg-[#06d6f0] text-[#041016] shadow-[0_0_16px_rgba(6,214,240,0.3)] hover:brightness-110'
+                      : neutral,
+                  )}
+                >
+                  {isScreenSharing ? (
+                    <MonitorOff className="h-[18px] w-[18px]" aria-hidden="true" />
+                  ) : (
+                    <MonitorUp className="h-[18px] w-[18px]" aria-hidden="true" />
+                  )}
+                </button>
+              </Tooltip>
+            </Slot>
           )}
 
-          {/* Trocar fonte compartilhada */}
-          {onReplaceScreenShare && isScreenSharing && (
-            <Tooltip content="Trocar a tela, janela ou aba compartilhada">
-              <button
-                type="button"
-                aria-label="Trocar fonte compartilhada"
-                aria-busy={screenSharePicking || undefined}
-                disabled={screenSharePicking}
-                onClick={onReplaceScreenShare}
-                className={cn(
-                  circleBase,
-                  'border-[#223449] bg-[#121d2b] text-[#e6f1f8] hover:border-[#06d6f0]/60 hover:text-[#06d6f0] disabled:opacity-50',
-                )}
-              >
-                <RefreshCw className="h-[18px] w-[18px]" aria-hidden="true" />
-              </button>
-            </Tooltip>
+          {/* Chat / Participantes: visível por causa do contador de não lidas */}
+          {onToggleChat && visible.has('chat') && (
+            <Slot caption={<span aria-hidden="true" className={CAPTION}>Chat {/* TODO(copy): LABELS.dockChat */}</span>}>
+              <Tooltip content={chatLabel}>
+                <button
+                  ref={chatToggleRef}
+                  type="button"
+                  aria-label={chatLabel}
+                  aria-expanded={chatOpen}
+                  aria-controls={chatPanelId}
+                  onClick={onToggleChat}
+                  className={cn(
+                    circleBase,
+                    chatOpen ? 'border-[#06d6f0] bg-[#06d6f0]/15 text-[#06d6f0]' : neutral,
+                  )}
+                >
+                  <MessageSquare className="h-[18px] w-[18px]" aria-hidden="true" />
+                  {chatUnread > 0 && !chatOpen && (
+                    <span
+                      aria-hidden="true"
+                      data-testid="chat-unread"
+                      className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#06d6f0] px-1 font-mono text-[10px] font-bold tabular-nums text-[#041016]"
+                    >
+                      {chatUnread > 99 ? '99+' : chatUnread}
+                    </span>
+                  )}
+                </button>
+              </Tooltip>
+            </Slot>
           )}
 
-          {/* Alternar Chat / Painel lateral */}
-          {onToggleChat && (
-            <Tooltip content={chatOpen ? 'Ocultar painel lateral' : 'Mostrar Chat e Participantes'}>
-              <button
-                ref={chatToggleRef}
-                type="button"
-                aria-label={chatLabel}
-                aria-expanded={chatOpen}
-                aria-controls={chatPanelId}
-                onClick={onToggleChat}
-                className={cn(
-                  circleBase,
-                  chatOpen
-                    ? 'border-[#06d6f0] bg-[#06d6f0]/15 text-[#06d6f0]'
-                    : 'border-[#223449] bg-[#121d2b] text-[#e6f1f8] hover:border-[#06d6f0]/60 hover:text-[#06d6f0]',
-                )}
-              >
-                <MessageSquare className="h-[18px] w-[18px]" aria-hidden="true" />
-                {chatUnread > 0 && !chatOpen && (
-                  <span
-                    aria-hidden="true"
-                    data-testid="chat-unread"
-                    className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#06d6f0] px-1 font-mono text-[10px] font-bold tabular-nums text-[#041016]"
-                  >
-                    {chatUnread > 99 ? '99+' : chatUnread}
-                  </span>
-                )}
-              </button>
-            </Tooltip>
+          {/* Mais opções: PTT, trocar fonte, dispositivos, bandeja */}
+          {visible.has('more') && (
+            <MoreMenu
+              label={TOOLTIPS.moreOptions}
+              caption="Mais" // TODO(copy): LABELS.dockMore
+              items={menuItems}
+              buttonClassName={cn(circleBase, neutral)}
+              captionClassName={cn(CAPTION, 'mt-1')}
+            />
           )}
 
-          {/* Dispositivos / Configurações */}
-          <Tooltip content="Dispositivos e PTT">
+          {/* Sair: vermelho, com texto, sempre visível */}
+          <Tooltip content={TOOLTIPS.leaveCall}>
             <button
               type="button"
-              aria-label="Escolher dispositivos"
-              aria-haspopup="dialog"
-              onClick={onOpenDevices}
-              className={cn(
-                circleBase,
-                'border-[#223449] bg-[#121d2b] text-[#e6f1f8] hover:border-[#06d6f0]/60 hover:text-[#06d6f0]',
-              )}
-            >
-              <Settings className="h-[18px] w-[18px]" aria-hidden="true" />
-            </button>
-          </Tooltip>
-
-          {/* Minimizar para a bandeja (desktop) */}
-          {onHideToTray && (
-            <Tooltip content="Minimizar para a bandeja">
-              <button
-                type="button"
-                aria-label="Minimizar para a bandeja"
-                onClick={onHideToTray}
-                className={cn(
-                  circleBase,
-                  'border-[#223449] bg-[#121d2b] text-[#9db2c7] hover:border-[#06d6f0]/60 hover:text-[#06d6f0]',
-                )}
-              >
-                <Minimize2 className="h-[18px] w-[18px]" aria-hidden="true" />
-              </button>
-            </Tooltip>
-          )}
-
-          {/* Botão vermelho distinto "Sair" */}
-          <Tooltip content="Sair da sala">
-            <button
-              type="button"
-              aria-label="Sair da sala"
+              aria-label={TOOLTIPS.leaveCall}
               onClick={onLeave}
-              className="ml-1.5 inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-[#ef4444] px-5 text-xs font-bold text-white shadow-[0_0_16px_rgba(239,68,68,0.28)] transition-colors hover:bg-[#dc2626] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f87171] sm:h-11"
+              className="ml-1.5 inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-[#dc2626] px-5 text-sm font-bold text-white shadow-[0_0_16px_rgba(239,68,68,0.28)] transition-colors duration-200 hover:bg-[#b91c1c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f87171] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a1017] motion-reduce:transition-none sm:h-11"
             >
               <PhoneOff className="h-4 w-4" aria-hidden="true" />
               <span>Sair</span>
