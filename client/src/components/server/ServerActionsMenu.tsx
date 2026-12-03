@@ -1,25 +1,32 @@
 // client/src/components/server/ServerActionsMenu.tsx
 //
-// Menu do servidor (T6): "Convidar pessoas" (se pode convidar) e "Excluir
-// servidor" (só dono), que abre a confirmação digitando o nome. Dois modos:
+// Menu do servidor (T6/T25): "Convidar pessoas" (se pode convidar), "Renomear
+// servidor" e "Excluir servidor" (só dono; excluir abre a confirmação
+// digitando o nome). Dois modos:
 // - botão próprio (engrenagem do hub): sem `contextPosition`;
 // - menu de contexto (clique direito no servidor da barra lateral): o pai
 //   passa `contextPosition` e `onContextClose`.
 // Teclado: setas movem, Home/End vão às pontas, Esc fecha e devolve o foco.
 import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { Link2, Settings, Trash2 } from 'lucide-react';
+import { Link2, Pencil, Settings, Trash2 } from 'lucide-react';
 
 import { DELETE_SERVER, LABELS, TOOLTIPS } from '@/copy';
 import { serverMenuItems, type ServerMenuItem, type ServerRoleLike } from '../../lib/serverActions';
 import { cn } from '../../lib/utils';
 import { Tooltip } from '../ui/Tooltip';
 import { DeleteServerDialog } from './DeleteServerDialog';
+import { RenameServerDialog } from './RenameServerDialog';
+
+// TODO(copy): trocar por RENAME_SERVER.menuItem quando entrar em client/src/copy/.
+const LABEL_RENAME = 'Renomear servidor';
 
 export interface ServerActionsMenuProps {
   server: { id: string; name: string; role: ServerRoleLike };
   canInvite?: boolean;
   onInvite?: () => void;
+  /** Renomeia no backend (useUpdateServer). Ausente = sem o item "Renomear". */
+  onRename?: (name: string) => Promise<void>;
   /** Exclui no backend (mutation do useVeltServers). Lança erro com `status` se falhar. */
   onDelete: () => Promise<void>;
   /** Depois de excluir: encerrar a chamada se for deste servidor, navegar, toast. */
@@ -34,6 +41,7 @@ export function ServerActionsMenu({
   server,
   canInvite = false,
   onInvite,
+  onRename,
   onDelete,
   onDeleted,
   contextPosition,
@@ -44,11 +52,14 @@ export function ServerActionsMenu({
   const [buttonOpen, setButtonOpen] = useState(false);
   const open = contextMode ? contextPosition !== null : buttonOpen;
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
   const menuId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  const items = serverMenuItems(server, canInvite && onInvite !== undefined);
+  const items = serverMenuItems(server, canInvite && onInvite !== undefined).filter(
+    (item) => item !== 'rename' || onRename !== undefined,
+  );
 
   const close = (restoreFocus: boolean): void => {
     if (contextMode) onContextClose?.();
@@ -93,6 +104,7 @@ export function ServerActionsMenu({
   const choose = (item: ServerMenuItem): void => {
     close(false);
     if (item === 'invite') onInvite?.();
+    else if (item === 'rename') setRenameOpen(true);
     else setConfirmOpen(true);
   };
 
@@ -149,15 +161,25 @@ export function ServerActionsMenu({
             >
               {item === 'delete' ? (
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
+              ) : item === 'rename' ? (
+                <Pencil className="h-4 w-4 text-velt-accent" aria-hidden="true" />
               ) : (
                 <Link2 className="h-4 w-4 text-velt-accent" aria-hidden="true" />
               )}
-              {item === 'delete' ? DELETE_SERVER.menuItem : LABELS.invitePeople}
+              {item === 'delete' ? DELETE_SERVER.menuItem : item === 'rename' ? LABEL_RENAME : LABELS.invitePeople}
             </button>
           ))}
         </div>
       )}
 
+      {onRename && (
+        <RenameServerDialog
+          open={renameOpen}
+          onOpenChange={setRenameOpen}
+          currentName={server.name}
+          onRename={onRename}
+        />
+      )}
       <DeleteServerDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}

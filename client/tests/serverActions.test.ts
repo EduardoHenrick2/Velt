@@ -4,6 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  SERVER_NAME_MAX,
+  canRenameServer,
+  validateServerName,
   callEndsOnServerDelete,
   callServerGone,
   canConfirmDelete,
@@ -18,9 +21,9 @@ test('só o dono pode excluir', () => {
   assert.equal(canDeleteServer({ role: 'member' }), false);
 });
 
-test('itens do menu: convidar se pode, excluir só para o dono e por último', () => {
-  assert.deepEqual(serverMenuItems({ role: 'owner' }, true), ['invite', 'delete']);
-  assert.deepEqual(serverMenuItems({ role: 'owner' }, false), ['delete']);
+test('itens do menu: convidar se pode, renomear e excluir só para o dono, excluir por último', () => {
+  assert.deepEqual(serverMenuItems({ role: 'owner' }, true), ['invite', 'rename', 'delete']);
+  assert.deepEqual(serverMenuItems({ role: 'owner' }, false), ['rename', 'delete']);
   assert.deepEqual(serverMenuItems({ role: 'admin' }, true), ['invite']);
   assert.deepEqual(serverMenuItems({ role: 'member' }, false), []);
 });
@@ -56,4 +59,19 @@ test('resultado da exclusão: 404 conta como excluído, 403 é falta de permiss�
   assert.equal(deleteOutcome({ status: 403 }), 'forbidden');
   assert.equal(deleteOutcome({ status: 500 }), 'failed');
   assert.equal(deleteOutcome(new Error('rede')), 'failed');
+});
+
+test('só o dono pode renomear', () => {
+  assert.equal(canRenameServer({ role: 'owner' }), true);
+  assert.equal(canRenameServer({ role: 'admin' }), false);
+  assert.equal(canRenameServer({ role: 'member' }), false);
+});
+
+test('nome novo: 1 a 64 caracteres sem as pontas, diferente do atual', () => {
+  assert.deepEqual(validateServerName('  Novo nome  ', 'Antigo'), { ok: true, name: 'Novo nome' });
+  assert.deepEqual(validateServerName('   ', 'Antigo'), { ok: false, reason: 'empty' });
+  assert.deepEqual(validateServerName('a'.repeat(SERVER_NAME_MAX), 'Antigo').ok, true);
+  assert.deepEqual(validateServerName('a'.repeat(SERVER_NAME_MAX + 1), 'Antigo'), { ok: false, reason: 'too-long' });
+  assert.deepEqual(validateServerName('🎮'.repeat(SERVER_NAME_MAX), 'Antigo').ok, true, 'conta code points, não bytes');
+  assert.deepEqual(validateServerName(' Antigo ', 'Antigo'), { ok: false, reason: 'unchanged' });
 });

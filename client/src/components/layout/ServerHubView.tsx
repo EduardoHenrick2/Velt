@@ -120,6 +120,8 @@ export interface ServerHubViewProps {
   onInvite?: () => void;
   /** Exclui o servidor (só dono; mutation useDeleteServer). */
   onDeleteServer: () => Promise<void>;
+  /** Renomeia o servidor (só dono; mutation useUpdateServer). */
+  onRenameServer?: (name: string) => Promise<void>;
   /** Depois de excluir: encerrar a chamada deste servidor e sair da tela. */
   onServerDeleted?: () => void;
 }
@@ -147,6 +149,7 @@ export function ServerHubView({
   onOpenAudioTest,
   onInvite,
   onDeleteServer,
+  onRenameServer,
   onServerDeleted,
 }: ServerHubViewProps) {
   const [membersOpen, setMembersOpen] = useState(false);
@@ -394,6 +397,7 @@ export function ServerHubView({
               server={server}
               canInvite={canInvite}
               onInvite={onInvite}
+              onRename={onRenameServer}
               onDelete={onDeleteServer}
               onDeleted={onServerDeleted}
             />

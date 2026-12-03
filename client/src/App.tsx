@@ -38,7 +38,7 @@ import { useAuth } from './hooks/useAuth';
 import { usePushToTalk } from './hooks/usePushToTalk';
 import { GLOBAL_SHORTCUT_LABELS, useTauriIntegration } from './hooks/useTauriIntegration';
 import { useMembers, usePresence, useVoiceStateMap } from './hooks/useVeltMembers';
-import { useChannels, useCreateServer, useDeleteServer, useServers } from './hooks/useVeltServers';
+import { useChannels, useCreateServer, useDeleteServer, useServers, useUpdateServer } from './hooks/useVeltServers';
 import { callEndsOnServerDelete, callServerGone } from './lib/serverActions';
 import { useVeltMedia } from './hooks/useVeltMedia';
 import { useVoiceStateNotices } from './hooks/useVoiceStateNotices';
@@ -99,6 +99,7 @@ export function App() {
   const selectedChannel = channels?.find((c) => c.id === channelId) ?? null;
   const createServer = useCreateServer();
   const deleteServer = useDeleteServer();
+  const updateServer = useUpdateServer();
 
   const [createOpen, setCreateOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -632,6 +633,9 @@ export function App() {
                     onOpenAudioTest={!session ? handleOpenAudioTest : undefined}
                     onInvite={canInvite ? () => setInviteOpen(true) : undefined}
                     onDeleteServer={() => deleteServer.mutateAsync(selectedServer.id)}
+                    onRenameServer={async (name) => {
+                      await updateServer.mutateAsync({ serverId: selectedServer.id, name });
+                    }}
                     onServerDeleted={() => handleServerDeleted(selectedServer.id)}
                   />
                 )}

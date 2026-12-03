@@ -4,10 +4,18 @@
 
 export type ServerRoleLike = 'owner' | 'admin' | 'member';
 
-export type ServerMenuItem = 'invite' | 'delete';
+export type ServerMenuItem = 'invite' | 'rename' | 'delete';
+
+/** Nome do servidor: 1 a 64 caracteres (code points) depois de tirar os espaços das pontas, como o backend. */
+export const SERVER_NAME_MAX = 64;
 
 /** Só o dono pode excluir o servidor (o backend responde 403 para os outros). */
 export function canDeleteServer(server: { role: ServerRoleLike }): boolean {
+  return server.role === 'owner';
+}
+
+/** Só o dono renomeia (o backend responde 403 para os outros). */
+export function canRenameServer(server: { role: ServerRoleLike }): boolean {
   return server.role === 'owner';
 }
 
@@ -15,8 +23,21 @@ export function canDeleteServer(server: { role: ServerRoleLike }): boolean {
 export function serverMenuItems(server: { role: ServerRoleLike }, canInvite: boolean): ServerMenuItem[] {
   const items: ServerMenuItem[] = [];
   if (canInvite) items.push('invite');
+  if (canRenameServer(server)) items.push('rename');
   if (canDeleteServer(server)) items.push('delete');
   return items;
+}
+
+export type RenameCheck = { ok: true; name: string } | { ok: false; reason: 'empty' | 'too-long' | 'unchanged' };
+
+/** Valida o nome novo: 1 a 64 caracteres (sem as pontas) e diferente do atual. */
+export function validateServerName(raw: string, currentName: string): RenameCheck {
+  const name = raw.trim();
+  const length = [...name].length;
+  if (length === 0) return { ok: false, reason: 'empty' };
+  if (length > SERVER_NAME_MAX) return { ok: false, reason: 'too-long' };
+  if (name === currentName.trim()) return { ok: false, reason: 'unchanged' };
+  return { ok: true, name };
 }
 
 /**
