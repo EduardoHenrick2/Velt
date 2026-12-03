@@ -3,7 +3,7 @@ node_modules
 client/node_modules
 client/src-tauri
 client/tests
-server
+/server
 deploy
 docs
 .kiro
