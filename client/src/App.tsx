@@ -36,7 +36,7 @@ import { VeltLogo } from './components/ui/VeltLogo';
 import { useAuth } from './hooks/useAuth';
 import { usePushToTalk } from './hooks/usePushToTalk';
 import { GLOBAL_SHORTCUT_LABELS, useTauriIntegration } from './hooks/useTauriIntegration';
-import { useMembers, usePresence } from './hooks/useVeltMembers';
+import { useMembers, usePresence, useVoiceStateMap } from './hooks/useVeltMembers';
 import { useChannels, useCreateServer, useServers } from './hooks/useVeltServers';
 import { useVeltMedia } from './hooks/useVeltMedia';
 import {
@@ -49,6 +49,8 @@ import {
 import type { A11yPrefs } from './services/a11yPrefs';
 import { browserStorage, loadLobbyPrefs, saveLobbyPrefs } from './services/lobbyPrefs';
 import type { LobbyPrefs } from './services/lobbyPrefs';
+import { occupantsFor } from './lib/voiceOccupancy';
+import type { SelfInCall } from './lib/voiceOccupancy';
 import { isTransmitting, pttAriaKey, pttKeyLabel, pttVisualState } from './services/pushToTalk';
 import { useVeltCallStore } from './store/useVeltCallStore';
 import { useUsageInsights } from './swarm';
@@ -135,6 +137,8 @@ export function App() {
   // Presença: mantém a lista de membros online atualizada em tempo real.
   const presenceConnected = usePresence();
   const membersQuery = useMembers(selectedServer?.id);
+  // Ocupação das salas de voz do servidor aberto: fonte única dos contadores (T3).
+  const voiceState = useVoiceStateMap(selectedServer?.id);
 
   // Escolhas de áudio/vídeo salvas entre sessões.
   const [prefs, setPrefs] = useState<LobbyPrefs>(() => loadLobbyPrefs(browserStorage()));
@@ -388,6 +392,15 @@ export function App() {
   const onlineMembers = membersQuery.data ?? [];
   const onlineFriendsCount = onlineMembers.filter((m) => m.userId !== user.id).length;
   const showUnifiedSidebar = !viewingCall && effectiveView !== 'channel';
+  const selfInCall: SelfInCall = {
+    userId: user.id,
+    username: user.username,
+    avatarUrl: user.avatarUrl,
+    channelId: session?.channelId ?? null,
+  };
+  // Sala mostrada como "ao vivo" no canal de texto: a sua chamada, ou a primeira sala de voz.
+  const liveVoiceId = session?.serverId === selectedServer?.id ? session?.channelId : primaryVoiceChannel?.id;
+  const liveVoiceCount = liveVoiceId ? occupantsFor(voiceState, liveVoiceId, selfInCall).length : 0;
 
   return (
     <MotionConfig reducedMotion={a11y.reducedMotion ? 'always' : 'user'}>
@@ -486,6 +499,8 @@ export function App() {
                     members={onlineMembers}
                     callChannelId={session?.channelId ?? null}
                     callServerId={session?.serverId ?? null}
+                    voiceState={voiceState}
+                    self={selfInCall}
                     micOn={prefs.micOn}
                     camOn={prefs.camOn}
                     canInvite={canInvite}
@@ -554,7 +569,7 @@ export function App() {
                     callChannelId={session?.channelId ?? null}
                     members={onlineMembers}
                     onlineCount={onlineMembers.length}
-                    voiceParticipantCount={session ? 1 : 0}
+                    voiceParticipantCount={liveVoiceCount}
                     onOpenSearch={() => setSearchOpen(true)}
                     onOpenSettings={() => setSettingsOpen(true)}
                     onBackToServer={() => {
@@ -576,6 +591,8 @@ export function App() {
                     currentUserId={user.id}
                     presenceConnected={presenceConnected}
                     callChannelId={session?.channelId ?? null}
+                    voiceState={voiceState}
+                    self={selfInCall}
                     micOn={prefs.micOn}
                     camOn={prefs.camOn}
                     canInvite={canInvite}

@@ -55,3 +55,21 @@ export function totalInVoice(
 ): number {
   return channelIds.reduce((sum, id) => sum + occupantsFor(voiceState, id, self).length, 0);
 }
+
+/** Prévia de quem está na sala para os cards (nome + foto). */
+export interface RoomPreview {
+  name: string;
+  avatarUrl: string | null;
+}
+
+/**
+ * Participantes → prévias dos cards. O voice_state não traz foto: busca a de
+ * cada um na lista de membros online (por userId); sem ela, fica a do evento.
+ */
+export function toRoomPreviews(
+  occupants: readonly VoiceParticipant[],
+  members: readonly { userId: string; avatarUrl?: string | null }[],
+): RoomPreview[] {
+  const photos = new Map(members.map((m) => [m.userId, m.avatarUrl ?? null]));
+  return occupants.map((p) => ({ name: p.username, avatarUrl: photos.get(p.userId) ?? p.avatarUrl ?? null }));
+}

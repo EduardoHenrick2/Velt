@@ -43,7 +43,8 @@ export function RoomCard({
   onToggleCam,
   onEnter,
 }: RoomCardProps) {
-  const count = participants.length > 0 ? participants.length : isLive ? 1 : 0;
+  // Fonte única: quem está na sala segundo o voice_state (lib/voiceOccupancy). Sem número fixo.
+  const count = participants.length;
   const active = isLive || count > 0;
   const visibleAvatars = participants.slice(0, 3);
   const extraCount = Math.max(0, participants.length - visibleAvatars.length);

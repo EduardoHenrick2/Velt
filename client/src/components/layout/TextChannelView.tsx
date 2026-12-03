@@ -158,7 +158,8 @@ function TextChannelWorkspace({
       ? primaryVoiceChannel ?? effectiveVoiceChannels[0] ?? null
       : null);
 
-  const liveCount = voiceParticipantCount && voiceParticipantCount > 0 ? voiceParticipantCount : 1;
+  // Quem está na sala ao vivo, segundo o voice_state (App: occupantsFor). Sem número fixo.
+  const liveCount = voiceParticipantCount ?? 0;
   const serverInitial = (server?.name?.trim()[0] ?? 'V').toUpperCase();
 
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);

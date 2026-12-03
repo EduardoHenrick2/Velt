@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { occupantsFor, totalInVoice, type VoiceStateMap } from '../src/lib/voiceOccupancy.ts';
+import { occupantsFor, toRoomPreviews, totalInVoice, type VoiceStateMap } from '../src/lib/voiceOccupancy.ts';
 
 const ana = { userId: 'u-ana', username: 'Ana', avatarUrl: null };
 const bia = { userId: 'u-bia', username: 'Bia', avatarUrl: 'https://x/bia.png' };
@@ -53,4 +53,13 @@ test('soma das salas do servidor', () => {
   ]);
   assert.equal(totalInVoice(state, ['sala-1', 'sala-2', 'sala-3'], { ...eu, channelId: 'sala-3' }), 4);
   assert.equal(totalInVoice(state, [], null), 0);
+});
+
+test('prévias dos cards pegam a foto da lista de membros', () => {
+  const previews = toRoomPreviews([ana, bia, caio], [{ userId: 'u-ana', avatarUrl: 'https://x/ana.png' }]);
+  assert.deepEqual(previews, [
+    { name: 'Ana', avatarUrl: 'https://x/ana.png' },
+    { name: 'Bia', avatarUrl: 'https://x/bia.png' },
+    { name: 'Caio', avatarUrl: null },
+  ]);
 });

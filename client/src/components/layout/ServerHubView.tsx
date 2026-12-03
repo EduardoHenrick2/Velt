@@ -42,6 +42,8 @@ import {
 import { EMPTY_STATES } from '../../copy/emptyStates';
 import { cn } from '../../lib/utils';
 import { shouldShowTemporaryRooms } from '../../lib/hubSections';
+import { occupantsFor, toRoomPreviews, totalInVoice } from '../../lib/voiceOccupancy';
+import type { SelfInCall, VoiceStateMap } from '../../lib/voiceOccupancy';
 import {
   detectTopicFromMessages,
   isRoomMatchingTags,
@@ -83,6 +85,11 @@ function formatCountdownMmSs(remainingMs: number): string {
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
+// TODO(copy): total de pessoas em chamada nas salas do servidor (cabeçalho "Salas de voz").
+function inVoiceNowLabel(n: number): string {
+  return `${n} em chamada agora`;
+}
+
 function isHttpUrl(value: string): boolean {
   return /^https?:\/\/\S+$/i.test(value.trim());
 }
@@ -98,6 +105,10 @@ export interface ServerHubViewProps {
   currentUserId: string;
   presenceConnected: boolean;
   callChannelId: string | null;
+  /** Ocupação das salas de voz do servidor (voice_state): fonte única dos contadores. */
+  voiceState: VoiceStateMap;
+  /** Você (para corrigir o atraso do voice_state na sua própria sala). */
+  self: SelfInCall;
   micOn: boolean;
   camOn: boolean;
   canInvite: boolean;
@@ -121,6 +132,8 @@ export function ServerHubView({
   currentUserId,
   presenceConnected,
   callChannelId,
+  voiceState,
+  self,
   micOn,
   camOn,
   canInvite,
@@ -153,7 +166,11 @@ export function ServerHubView({
 
   const voiceChannels = channels.filter((c) => c.type === 'voice');
   const textChannels = channels.filter((c) => c.type === 'text');
-  const currentUserMember = members.find((m) => m.userId === currentUserId);
+  const peopleInVoice = totalInVoice(
+    voiceState,
+    voiceChannels.map((c) => c.id),
+    self,
+  );
 
   const { profile } = useProfileEngine();
   const {
@@ -395,9 +412,10 @@ export function ServerHubView({
                     <span>{LABELS.voiceRooms}</span>
                   </h2>
                   <div className="flex flex-wrap items-center gap-2">
+                    {/* Ao lado de "Salas de voz", o número é de quem está em chamada (voice_state), não de quem está online. */}
                     <span className="inline-flex items-center gap-1.5 text-xs text-[#4ade80]">
                       <span className="h-2 w-2 rounded-full bg-velt-success" aria-hidden="true" />
-                      {onlineInServerCount(members.length)}
+                      {inVoiceNowLabel(peopleInVoice)}
                     </span>
                     {/* Ponto de entrada discreto para salas temporárias enquanto a seção está escondida (T13) */}
                     {!showTemporarySection && (
@@ -435,11 +453,7 @@ export function ServerHubView({
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                     {voiceChannels.map((ch, idx) => {
                       const isLive = ch.id === callChannelId;
-                      const participants = isLive
-                        ? currentUserMember
-                          ? [{ name: currentUserMember.username, avatarUrl: currentUserMember.avatarUrl }]
-                          : [{ name: 'Você' }]
-                        : [];
+                      const participants = toRoomPreviews(occupantsFor(voiceState, ch.id, self), members);
 
                       return (
                         <RoomCard

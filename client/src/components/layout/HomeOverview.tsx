@@ -48,6 +48,8 @@ import {
 import { Link, useNavigate } from 'react-router-dom';
 import { activeTemporaryRooms, LABELS } from '../../copy/labels';
 import { initialsFor } from '../../lib/avatar';
+import { occupantsFor, toRoomPreviews } from '../../lib/voiceOccupancy';
+import type { SelfInCall, VoiceStateMap } from '../../lib/voiceOccupancy';
 import { cn } from '../../lib/utils';
 import {
   friendFromMember,
@@ -78,6 +80,10 @@ export interface HomeOverviewProps {
   channels: Channel[];
   members: Member[];
   callChannelId: string | null;
+  /** Ocupação das salas de voz do servidor selecionado (voice_state). */
+  voiceState?: VoiceStateMap;
+  /** Você na chamada (corrige o atraso do voice_state na sua sala). */
+  self?: SelfInCall | null;
   micOn: boolean;
   camOn: boolean;
   canInvite: boolean;
@@ -99,6 +105,8 @@ export interface HomeOverviewProps {
   onOpenAudioTest?: () => void;
   onOpenSettings?: () => void;
 }
+
+const EMPTY_VOICE_STATE: VoiceStateMap = new Map();
 
 interface NetworkGraphNode {
   id: string;
@@ -184,6 +192,8 @@ export function HomeOverview({
   channels,
   members,
   callChannelId,
+  voiceState = EMPTY_VOICE_STATE,
+  self = null,
   micOn,
   camOn,
   canInvite,
@@ -441,7 +451,6 @@ export function HomeOverview({
   const activeNode =
     networkNodes.find((n) => n.id === hoveredNodeId) ?? networkNodes[0] ?? null;
 
-  const currentUserMember = user ? members.find((m) => m.userId === user.id) : undefined;
   const centerLabel = user?.username ?? 'Você';
 
   const healthDotClass =
@@ -689,11 +698,7 @@ export function HomeOverview({
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       {voiceChannels.map((ch, idx) => {
                         const isLive = ch.id === callChannelId;
-                        const participants = isLive
-                          ? currentUserMember
-                            ? [{ name: currentUserMember.username, avatarUrl: currentUserMember.avatarUrl }]
-                            : [{ name: centerLabel, avatarUrl: user?.avatarUrl }]
-                          : [];
+                        const participants = toRoomPreviews(occupantsFor(voiceState, ch.id, self), members);
 
                         return (
                           <RoomCard
