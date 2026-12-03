@@ -34,7 +34,7 @@ import { avatarColorIndex } from '../../lib/avatar';
 import { cn } from '../../lib/utils';
 import { LABELS, onlineInServerCount } from '../../copy/labels';
 import { presenceModeTooltip, TOOLTIPS } from '../../copy/tooltips';
-import { Tooltip } from '../ui/Tooltip';
+import { Badge, Button, Tooltip } from '../../ui';
 import { veltAvatarBackgrounds } from '../../styles/tokens';
 import {
   PRESENCE_MODES,
@@ -49,7 +49,6 @@ import {
 } from '../../swarm';
 import type { AuthUser, Channel, ServerRole, ServerSummary } from '../../types/api';
 import { Avatar } from '../ui/Avatar';
-import { Button } from '../ui/Button';
 import { canDeleteServer, canRenameServer } from '../../lib/serverActions';
 import { useUpdateServer } from '../../hooks/useVeltServers';
 import { ServerActionsMenu } from '../server/ServerActionsMenu';
@@ -436,17 +435,18 @@ export function ServerSidebar({
         {/* Menu Principal: apenas Início e Amigos */}
         <nav aria-label="Menu principal" className="space-y-1">
           <div className="flex items-center justify-between gap-2 px-2 pb-1">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5c7288]">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ds-text-muted)]">
               Navegação
             </span>
             {isFocusedMode && (
-              <span
+              <Badge
+                variant="warning"
                 title="Modo Focado ativo: notificações não críticas suavizadas"
-                className="inline-flex items-center gap-1 rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-300"
+                className="font-mono text-[10px]"
               >
                 <BellOff className="h-2.5 w-2.5" aria-hidden="true" />
                 <span>Focado</span>
-              </span>
+              </Badge>
             )}
           </div>
 
@@ -473,31 +473,30 @@ export function ServerSidebar({
               <span>Amigos</span>
             </span>
             {onlineFriendsCount > 0 && (
-              <span
+              <Badge
+                variant={isFocusedMode ? 'neutral' : 'primary'}
                 title={
                   isFocusedMode
                     ? 'Notificações suavizadas no Modo Focado'
                     : `${onlineFriendsCount} amigos online`
                 }
                 className={cn(
-                  'rounded-full px-1.5 py-0.5 font-mono text-[11px] font-semibold transition-opacity',
-                  isFocusedMode
-                    ? 'bg-[#0e1722] text-[#5c7288] opacity-55'
-                    : 'bg-[#142230] text-velt-accent',
+                  'font-mono text-[11px] transition-opacity',
+                  isFocusedMode && 'text-[var(--ds-text-muted)] opacity-75',
                 )}
                 aria-label={`${onlineFriendsCount} amigos online`}
               >
                 {onlineFriendsCount}
-              </span>
+              </Badge>
             )}
           </button>
         </nav>
 
         {/* Seus Servidores — Smart Server Tiles */}
-        <div className="border-t border-velt-border pt-3">
+        <div className="border-t border-[var(--ds-border)] pt-3">
           <div className="mb-2 flex items-center justify-between px-2">
             <div className="flex items-center gap-1.5">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5c7288]">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ds-text-muted)]">
                 Seus Servidores
               </span>
               <span
@@ -998,8 +997,7 @@ export function ServerSidebar({
           <div className="mt-3 flex items-center gap-2">
             <Button
               variant="primary"
-              size="control-sm"
-              shape="cut"
+              size="sm"
               className="flex-1"
               onClick={() => {
                 setHoveredPreview(null);

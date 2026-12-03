@@ -17,7 +17,7 @@ export const uiBadgeVariants = cva(
         primary: 'border-[var(--ds-primary)]/40 bg-[var(--ds-primary-soft)] text-[var(--ds-primary)]',
         success: 'border-[var(--ds-success)]/40 bg-[var(--ds-success-soft)] text-[var(--ds-success)]',
         warning: 'border-[var(--ds-warning)]/40 bg-[var(--ds-warning-soft)] text-[var(--ds-warning)]',
-        danger: 'border-[var(--ds-danger)]/40 bg-[var(--ds-danger-soft)] text-[var(--ds-danger)]',
+        danger: 'border-[var(--ds-danger)]/40 bg-[var(--ds-danger-soft)] text-[var(--ds-danger-hover)]',
         info: 'border-[var(--ds-info)]/40 bg-[var(--ds-info-soft)] text-[var(--ds-info)]',
       },
     },

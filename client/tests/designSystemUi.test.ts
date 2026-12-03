@@ -43,7 +43,18 @@ registerHooks({
   },
 });
 
-const { WCAG_AA, contrastRatio } = await import('../src/lib/contrast.ts');
+const { WCAG_AA, contrastRatio, parseHex } = await import('../src/lib/contrast.ts');
+
+function compositeRgbaOverHex(rgba: string, bgHex: string): string {
+  const m = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)$/i.exec(rgba.trim());
+  if (!m) throw new Error(`RGBA inválido: ${rgba}`);
+  const [fgR, fgG, fgB] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const alpha = m[4] !== undefined ? Number(m[4]) : 1;
+  const [bgR, bgG, bgB] = parseHex(bgHex);
+  const blend = (fg: number, bg: number) => Math.round(fg * alpha + bg * (1 - alpha));
+  const toHex = (n: number) => n.toString(16).padStart(2, '0');
+  return `#${toHex(blend(fgR, bgR))}${toHex(blend(fgG, bgG))}${toHex(blend(fgB, bgB))}`;
+}
 const {
   dsBreakpoints,
   dsColors,
@@ -128,6 +139,14 @@ test('Button (Sair) e Badge (MUTADO) compartilham o token --ds-danger e estados 
 
   assert.match(dangerBtn, /var\(--ds-danger\)/);
   assert.match(dangerBadge, /var\(--ds-danger\)/);
+  assert.match(dangerBadge, /var\(--ds-danger-hover\)/);
+
+  const badgeSurfaceBg = compositeRgbaOverHex(dsColors.dangerSoft, dsColors.surface);
+  const badgeContrast = contrastRatio(dsColors.dangerHover, badgeSurfaceBg);
+  assert.ok(
+    badgeContrast >= WCAG_AA.text,
+    `Badge danger (${dsColors.dangerHover}) sobre dangerSoft em Card (${badgeSurfaceBg}): ${badgeContrast.toFixed(2)} < ${WCAG_AA.text}`,
+  );
 
   for (const variant of ['primary', 'secondary', 'ghost', 'danger'] as const) {
     const classes = uiButtonVariants({ variant });

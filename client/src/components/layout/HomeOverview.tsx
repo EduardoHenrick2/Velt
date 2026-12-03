@@ -74,7 +74,7 @@ import type {
   UsageInsightsResult,
 } from '../../swarm';
 import type { AuthUser, Channel, Member, ServerSummary } from '../../types/api';
-import { Tooltip } from '../ui/Tooltip';
+import { Tooltip } from '../../ui';
 import { RoomCard } from './RoomCard';
 import { serverInitials } from './ServerSidebar';
 

@@ -51,8 +51,7 @@ import type { OnboardingRecommendation } from '../../swarm';
 import type { Channel, Member, ServerSummary } from '../../types/api';
 import { CHAT_LIMITS } from '../../types/channelChat';
 import { ChannelMessageItem, PendingMessageItem } from '../chat/ChannelMessageItem';
-import { Button } from '../ui/Button';
-import { Tooltip } from '../ui/Tooltip';
+import { Button, Tooltip } from '../../ui';
 import { TOOLTIPS } from '../../copy/tooltips';
 import {
   createTemporaryRoomFor,
@@ -549,7 +548,7 @@ function TextChannelWorkspace({
                         }}
                         placeholder="Adicionar palavra..."
                         aria-label="Adicionar palavra ao Escudo de Conteúdo"
-                        className="min-w-0 flex-1 rounded-lg border border-[#1d3043] bg-[#070d14] px-2.5 py-1 text-xs text-[#e6f1f8] placeholder:text-[#5c7288] focus:border-[#06d6f0] focus:outline-none"
+                        className="min-w-0 flex-1 rounded-lg border border-[#1d3043] bg-[#070d14] px-2.5 py-1 text-xs text-[#e6f1f8] placeholder:text-[var(--ds-text-muted)] focus:border-[#06d6f0] focus:outline-none"
                       />
                       <button
                         type="button"
@@ -641,7 +640,7 @@ function TextChannelWorkspace({
           <div className="flex items-center justify-between gap-2 px-3 py-2 sm:hidden">
             <span className="min-w-0 truncate text-xs font-medium text-[#9db2c7]">
               #{channel.name}{' '}
-              <span className="text-[#5c7288]">
+              <span className="text-[var(--ds-text-muted)]">
                 • {textChannels.length} texto / {effectiveVoiceChannels.length} voz
               </span>
             </span>
@@ -668,7 +667,7 @@ function TextChannelWorkspace({
             )}
           >
             <nav aria-label="Canais de texto">
-              <h2 className="mb-1.5 px-2 text-[11px] font-semibold uppercase tracking-wider text-[#5c7288]">
+              <h2 className="mb-1.5 px-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--ds-text-muted)]">
                 Canais de Texto
               </h2>
               <ul className="space-y-1">
@@ -694,7 +693,7 @@ function TextChannelWorkspace({
                           <Hash
                             className={cn(
                               'h-3.5 w-3.5 shrink-0',
-                              active ? 'text-[#06d6f0]' : 'text-[#5c7288]',
+                              active ? 'text-[#06d6f0]' : 'text-[var(--ds-text-muted)]',
                             )}
                             aria-hidden="true"
                           />
@@ -715,7 +714,7 @@ function TextChannelWorkspace({
 
             {effectiveVoiceChannels.length > 0 && (
               <div className="border-t border-[#15212e] pt-3">
-                <h2 className="mb-1.5 px-2 text-[11px] font-semibold uppercase tracking-wider text-[#5c7288]">
+                <h2 className="mb-1.5 px-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--ds-text-muted)]">
                   Canais de Voz
                 </h2>
                 <ul className="space-y-1">
@@ -740,7 +739,7 @@ function TextChannelWorkspace({
                             <Volume2
                               className={cn(
                                 'h-3.5 w-3.5 shrink-0',
-                                isLive ? 'text-[#06d6f0]' : 'text-[#5c7288]',
+                                isLive ? 'text-[#06d6f0]' : 'text-[var(--ds-text-muted)]',
                               )}
                               aria-hidden="true"
                             />
@@ -1366,7 +1365,7 @@ function ChannelChatArea({
               <div className="min-w-0">
                 <div className="truncate text-xs font-semibold text-[#e6f1f8]">
                   {liveVoiceChannel.name} está <span className="text-[#fb923c]">AO VIVO</span>
-                  <span className="mx-1.5 text-[#5c7288]">•</span>
+                  <span className="mx-1.5 text-[var(--ds-text-muted)]">•</span>
                   <span className="font-mono text-[#9db2c7]">
                     {liveVoiceCount} {liveVoiceCount === 1 ? 'pessoa' : 'pessoas'}
                   </span>
@@ -1413,7 +1412,7 @@ function ChannelChatArea({
               onKeyDown={handleKeyDown}
               className={cn(
                 'min-h-[32px] w-full resize-none bg-transparent py-1 text-sm text-[#e6f1f8]',
-                'placeholder:text-[#5c7288] focus:outline-none',
+                'placeholder:text-[var(--ds-text-muted)] focus:outline-none',
                 tooLong && 'text-velt-error',
               )}
             />
@@ -1487,7 +1486,7 @@ function HistoryEdge({
   }
   if (!hasMore) {
     return (
-      <p className="px-4 py-4 text-center font-mono text-[11px] text-[#5c7288]">
+      <p className="px-4 py-4 text-center font-mono text-[11px] text-[var(--ds-text-muted)]">
         Início de #{channelName}
       </p>
     );

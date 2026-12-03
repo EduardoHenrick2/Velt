@@ -51,8 +51,8 @@ import {
 } from '../../swarm';
 import type { ContextRoom, ContextRoomIconKey } from '../../swarm';
 import type { Channel, Member, ServerSummary } from '../../types/api';
+import { Badge, Button, Card, Input, Tooltip } from '../../ui';
 import { Avatar } from '../ui/Avatar';
-import { Tooltip } from '../ui/Tooltip';
 import { TOOLTIPS } from '../../copy/tooltips';
 import { ServerActionsMenu } from '../server/ServerActionsMenu';
 import { MemberList } from './MemberList';
@@ -306,13 +306,10 @@ export function ServerHubView({
                 </h1>
                 {/* Papel real no servidor (T24) no lugar do "Verificado" que não significava nada */}
                 <Tooltip content={ROLE_BADGE_TOOLTIP[server.role]}>
-                  <span
-                    tabIndex={0}
-                    className="inline-flex items-center gap-1 rounded-full bg-velt-accent/16 px-2 py-0.5 text-xs font-medium text-velt-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-velt-accent"
-                  >
+                  <Badge variant="primary" tabIndex={0} className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-primary)]">
                     <UserRound className="h-3 w-3" aria-hidden="true" />
                     {roleBadge(server.role)}
-                  </span>
+                  </Badge>
                 </Tooltip>
               </div>
 
@@ -363,15 +360,15 @@ export function ServerHubView({
           <div className="flex flex-wrap items-center gap-2">
             {onOpenAudioTest && (
               <Tooltip content={TOOLTIPS.audioTest}>
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="sm"
                   onClick={onOpenAudioTest}
                   aria-label={TOOLTIPS.audioTest}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#22384f] bg-[#0f1b28] px-3 py-2 text-xs font-medium text-velt-text-primary transition hover:border-velt-accent/50 hover:bg-white/5"
                 >
-                  <AudioLines className="h-3.5 w-3.5 text-velt-accent" aria-hidden="true" />
+                  <AudioLines className="h-3.5 w-3.5 text-[var(--ds-primary)]" aria-hidden="true" />
                   <span className="hidden sm:inline">Testar áudio</span>
-                </button>
+                </Button>
               </Tooltip>
             )}
             {/* Engrenagem = configurações DESTE servidor (as do usuário ficam na barra do topo e na lateral). */}
@@ -448,10 +445,10 @@ export function ServerHubView({
                 </div>
 
                 {voiceChannels.length === 0 ? (
-                  <div className="rounded-2xl border border-velt-border bg-velt-bg-secondary p-5 text-sm">
-                    <p className="font-semibold text-velt-text-primary">{EMPTY_STATES.noVoiceChannels.title}</p>
-                    <p className="mt-1 text-velt-text-secondary">{EMPTY_STATES.noVoiceChannels.body}</p>
-                  </div>
+                  <Card className="text-sm">
+                    <p className="font-semibold text-[var(--ds-text)]">{EMPTY_STATES.noVoiceChannels.title}</p>
+                    <p className="mt-1 text-[var(--ds-text-muted)]">{EMPTY_STATES.noVoiceChannels.body}</p>
+                  </Card>
                 ) : (
                   <div data-tour="voice-rooms" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                     {voiceChannels.map((ch, idx) => {
@@ -545,23 +542,24 @@ export function ServerHubView({
                       </Tooltip>
                     </div>
                     <div className="flex flex-col gap-2 sm:flex-row">
-                      <input
+                      <Input
                         id={`context-spawn-${server.id}`}
                         type="text"
                         value={spawnText}
                         onChange={(e) => setSpawnText(e.target.value)}
                         placeholder={LABELS.newTemporaryRoomPlaceholder}
                         aria-describedby={`context-spawn-hint-${server.id}`}
-                        className="min-w-0 flex-1 rounded-xl border border-[#1d3043] bg-[#070f18] px-3 py-2 text-xs text-velt-text-primary placeholder:text-[#5c7288] focus:border-velt-accent focus:outline-none"
+                        className="flex-1"
+                        inputClassName="text-xs placeholder:text-[var(--ds-text-muted)]"
                       />
-                      <button
+                      <Button
                         type="submit"
+                        variant="primary"
                         disabled={!spawnText.trim()}
-                        className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-velt-accent px-4 py-2 text-xs font-bold text-[#041016] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
                       >
                         <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>{LABELS.createRoom}</span>
-                      </button>
+                      </Button>
                     </div>
                     <p id={`context-spawn-hint-${server.id}`} className="text-[11px] leading-relaxed text-[#8ba1b8]">
                       {LABELS.temporaryRoomsHint} {LABELS.temporaryRoomsLocalOnly}
@@ -683,10 +681,10 @@ export function ServerHubView({
                 </div>
 
                 {textChannels.length === 0 ? (
-                  <div className="rounded-2xl border border-velt-border bg-velt-bg-secondary p-5 text-sm">
-                    <p className="font-semibold text-velt-text-primary">{EMPTY_STATES.noTextChannels.title}</p>
-                    <p className="mt-1 text-velt-text-secondary">{EMPTY_STATES.noTextChannels.body}</p>
-                  </div>
+                  <Card className="text-sm">
+                    <p className="font-semibold text-[var(--ds-text)]">{EMPTY_STATES.noTextChannels.title}</p>
+                    <p className="mt-1 text-[var(--ds-text-muted)]">{EMPTY_STATES.noTextChannels.body}</p>
+                  </Card>
                 ) : (
                   <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
                     {textChannels.map((ch) => (
@@ -745,15 +743,16 @@ export function ServerHubView({
                 </div>
 
                 {canInvite && onInvite && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="secondary"
+                    size="sm"
                     onClick={onInvite}
                     aria-label={TOOLTIPS.invite}
-                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-velt-accent/45 bg-velt-accent/12 px-4 text-xs font-semibold text-velt-accent transition hover:bg-velt-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-velt-accent"
+                    className="border-[var(--ds-primary)]/45 bg-[var(--ds-primary-soft)] text-[var(--ds-primary)] hover:bg-[var(--ds-primary)]/20"
                   >
                     <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Gerar link de convite</span>
-                  </button>
+                  </Button>
                 )}
               </section>
           </div>
@@ -968,21 +967,22 @@ function ContextRoomCard({
           className="space-y-2 rounded-xl border border-velt-accent/30 bg-[#08121c] p-2.5"
         >
           <div className="flex gap-1.5">
-            <input
+            <Input
               type="text"
               value={morphText}
               onChange={(e) => onMorphTextChange(e.target.value)}
               placeholder="Novo tema (ex: Planejamento Jantar)"
               aria-label={`Novo tema para ${room.title}`}
-              className="min-w-0 flex-1 rounded-lg border border-[#1d3043] bg-[#070d14] px-2.5 py-1.5 text-xs text-velt-text-primary placeholder:text-[#5c7288] focus:border-velt-accent focus:outline-none"
+              className="flex-1"
+              inputClassName="text-xs placeholder:text-[var(--ds-text-muted)]"
             />
-            <button
+            <Button
               type="submit"
+              variant="primary"
               disabled={!morphText.trim()}
-              className="shrink-0 rounded-lg bg-velt-accent px-2.5 py-1.5 text-xs font-bold text-[#041016] transition hover:brightness-110 disabled:opacity-45"
             >
               Aplicar
-            </button>
+            </Button>
           </div>
           <div className="flex flex-wrap gap-1">
             {morphSuggestions.map((topic) => (

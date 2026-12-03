@@ -5,7 +5,7 @@ import { useCreateInvite, useInvites, useRevokeInvite } from '../../hooks/useVel
 import { copyText } from '../../lib/clipboard';
 import { EXPIRY_CHOICES, formatExpiry, formatUses, USES_CHOICES } from '../../services/inviteFormat';
 import type { Invite } from '../../types/api';
-import { Button } from '../ui/Button';
+import { Button, Input } from '../../ui';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/Dialog';
 
 export interface InviteModalProps {
@@ -30,9 +30,8 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   };
   return (
     <Button
-      size="control-sm"
-      shape="cut"
-      variant={state === 'copied' ? 'primary' : 'outline'}
+      size="sm"
+      variant={state === 'copied' ? 'primary' : 'secondary'}
       onClick={() => void handle()}
       aria-label={label}
       className="shrink-0"
@@ -67,15 +66,11 @@ function InviteRow({
         size="sm"
         variant="ghost"
         onClick={() => onRevoke(invite.code)}
-        disabled={revoking}
+        loading={revoking}
         aria-label={`Revogar convite ${invite.code}`}
-        className="shrink-0 hover:text-velt-error"
+        className="shrink-0 hover:bg-[var(--ds-danger-soft)] hover:text-[var(--ds-danger-hover)]"
       >
-        {revoking ? (
-          <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
-        ) : (
-          <Trash2 className="h-4 w-4" aria-hidden="true" />
-        )}
+        {!revoking && <Trash2 className="h-4 w-4" aria-hidden="true" />}
       </Button>
     </li>
   );
@@ -138,8 +133,7 @@ function Body({ serverId }: { serverId: string }) {
         </div>
       </div>
 
-      <Button variant="primary" size="control" shape="cut" onClick={handleCreate} disabled={create.isPending} className="w-full">
-        {create.isPending && <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />}
+      <Button variant="primary" size="md" onClick={handleCreate} loading={create.isPending} className="w-full">
         {create.isPending ? 'Gerando...' : 'Gerar novo convite'}
       </Button>
 
@@ -154,26 +148,24 @@ function Body({ serverId }: { serverId: string }) {
       )}
 
       {latest && (
-        <div className="velt-cut velt-cut-outline flex flex-col gap-2 bg-velt-accent/10 p-3.5 [--velt-cut:14px] [--velt-cut-edge:var(--velt-accent)]">
-          <label htmlFor={`${expiryId}-link`} className="velt-label text-velt-accent">
-            Link do convite
-          </label>
-          <input
+        <div className="velt-cut velt-cut-outline flex flex-col gap-2 bg-[var(--ds-primary-soft)] p-3.5 [--velt-cut:14px] [--velt-cut-edge:var(--ds-primary)]">
+          <Input
             id={`${expiryId}-link`}
+            label="Link do convite"
             readOnly
             value={latest.url}
             onFocus={(e) => e.currentTarget.select()}
-            className="h-control w-full rounded-sm border border-velt-text-muted bg-velt-bg-primary px-3 font-mono text-sm text-velt-text-primary"
+            inputClassName="font-mono"
           />
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <CopyButton text={latest.url} label="Copiar link do convite" />
             <Button
-              size="control-sm"
+              size="sm"
               variant="ghost"
               onClick={() => handleRevoke(latest.code)}
               disabled={revoke.isPending}
               aria-label={`Revogar convite ${latest.code}`}
-              className="shrink-0 hover:text-velt-error"
+              className="shrink-0 hover:bg-[var(--ds-danger-soft)] hover:text-[var(--ds-danger-hover)]"
             >
               <Trash2 className="h-4 w-4" aria-hidden="true" />
               Revogar
