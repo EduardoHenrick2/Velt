@@ -178,7 +178,8 @@ test.describe('Velt v1.0 - Fluxo E2E Completo (Happy Path)', () => {
 
       // 5. Presença em tempo real: os dois veem "2 online no servidor" e os dois nomes.
       for (const page of [pageA, pageB]) {
-        const online = page.getByRole('button', { name: onlineInServerCount(2) });
+        // Contador do cabeçalho do hub (ServerHubView é o <main>); a barra lateral tem outro botão com o mesmo texto.
+        const online = page.getByRole('main').getByRole('button', { name: onlineInServerCount(2), exact: true });
         await expect(online).toBeVisible();
         await online.click();
         // MemberList.tsx: section aria-label="Membros online" (texto local).

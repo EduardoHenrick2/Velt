@@ -11,6 +11,7 @@
 // teste não quebrar quando só o texto muda.
 import { deflateSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 
 import { CALL_CHAT_SAVED_NOTICE, LABELS } from '../../client/src/copy/labels';
 import { TOOLTIPS, cameraTooltip, micTooltip, withShortcut } from '../../client/src/copy/tooltips';
@@ -75,6 +76,16 @@ function solidPng(size: number, rgb: [number, number, number]): Buffer {
     pngChunk('IDAT', deflateSync(raw)),
     pngChunk('IEND', Buffer.alloc(0)),
   ]);
+}
+
+/**
+ * Cartão de perfil no rodapé da barra lateral (ServerSidebar.tsx, aside "Navegação principal").
+ * O topo (TopNavBar) tem outro botão de perfil; o escopo evita depender do rótulo dele.
+ */
+function profileCard(page: Page) {
+  return page
+    .getByRole('complementary', { name: 'Navegação principal' })
+    .getByRole('button', { name: TOOLTIPS.profileAndSettings, exact: true });
 }
 
 // --- Testes --------------------------------------------------------------------
@@ -186,7 +197,7 @@ test.describe('Velt: fluxos principais (T34)', () => {
     await register(page, user);
 
     // Cartão de perfil na barra lateral abre "Perfil e configurações".
-    await page.getByRole('button', { name: TOOLTIPS.profileAndSettings, exact: true }).click();
+    await profileCard(page).click();
     const settings = page.getByRole('dialog');
     await expect(settings).toBeVisible();
     // SettingsModal.tsx TABS: aba "Identidade" (texto local, não está em copy/).
@@ -220,8 +231,7 @@ test.describe('Velt: fluxos principais (T34)', () => {
     await expect(settings).toBeHidden();
 
     await page.reload();
-    const profileCard = page.getByRole('button', { name: TOOLTIPS.profileAndSettings, exact: true });
-    const cardImg = profileCard.locator(`img[src*="/api/users/${userId}/avatar"]`);
+    const cardImg = profileCard(page).locator(`img[src*="/api/users/${userId}/avatar"]`);
     await expect(cardImg).toBeVisible();
     await expect
       .poll(async () => cardImg.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0))
