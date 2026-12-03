@@ -23,7 +23,24 @@ type User struct {
 
 	// GoogleSub é o id estável da conta Google ("sub"). Nil nas contas por senha.
 	GoogleSub *string `gorm:"column:google_sub" json:"-"`
+
+	// GoogleAvatarURL é a última foto do Google (já validada). Volta a ser o
+	// avatar quando a foto enviada é removida. Nil nas contas por senha.
+	GoogleAvatarURL *string `gorm:"column:google_avatar_url" json:"-"`
 }
+
+// UserAvatar is a profile photo uploaded by the user: the re-encoded image
+// only (JPEG 256x256), never the original.
+type UserAvatar struct {
+	UserID      string    `gorm:"column:user_id;type:uuid;primaryKey"`
+	ContentType string    `gorm:"column:content_type"`
+	Data        []byte    `gorm:"column:data"`
+	SHA256      string    `gorm:"column:sha256"`
+	UpdatedAt   time.Time `gorm:"column:updated_at;autoUpdateTime"`
+}
+
+// TableName maps UserAvatar to the user_avatars table.
+func (UserAvatar) TableName() string { return "user_avatars" }
 
 // TableName maps User to the users table.
 func (User) TableName() string { return "users" }

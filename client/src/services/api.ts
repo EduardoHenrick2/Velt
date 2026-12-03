@@ -45,7 +45,10 @@ const REQUEST_TIMEOUT_MS = 15_000;
 
 interface RequestOptions {
   token?: string;
+  /** Corpo JSON. */
   body?: unknown;
+  /** Corpo multipart (upload). O navegador põe o Content-Type com o boundary. */
+  form?: FormData;
   signal?: AbortSignal;
 }
 
@@ -57,12 +60,12 @@ function errorMessage(body: unknown, status: number): string {
   return status === 429 ? 'Muitas tentativas. Aguarde um pouco.' : `Erro ${status} no servidor.`;
 }
 
-type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 async function request<T>(method: HttpMethod, path: string, options: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (options.token) headers['Authorization'] = `Bearer ${options.token}`;
-  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+  if (options.body !== undefined && options.form === undefined) headers['Content-Type'] = 'application/json';
 
   const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
@@ -72,7 +75,7 @@ async function request<T>(method: HttpMethod, path: string, options: RequestOpti
     response = await fetch(signalingHttpUrl(path), {
       method,
       headers,
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      body: options.form ?? (options.body === undefined ? undefined : JSON.stringify(options.body)),
       signal,
     });
   } catch (error) {
@@ -128,6 +131,24 @@ export const api = {
 
   me: async (token: string, signal?: AbortSignal): Promise<AuthUser> =>
     (await request<{ user: AuthUser }>('GET', '/api/me', { token, signal })).user,
+
+  /**
+   * PUT /api/me/avatar: envia a foto de perfil (campo multipart `avatar`).
+   * PNG, JPG ou GIF até 5 MB; o servidor recorta, reduz para 256×256 e tira
+   * os metadados. Erros vêm como ApiError com a mensagem em pt-BR (413
+   * "imagem maior que 5 MB", 415 "formato não suportado, use PNG, JPG ou GIF",
+   * 400 imagem inválida, 429 trocas demais). `user.avatarUrl` pode ser um
+   * caminho (/api/users/{id}/avatar?v=...): resolva com resolveAvatarSrc.
+   */
+  uploadAvatar: async (token: string, file: Blob): Promise<{ user: AuthUser }> => {
+    const form = new FormData();
+    form.append('avatar', file);
+    return request<{ user: AuthUser }>('PUT', '/api/me/avatar', { token, form });
+  },
+
+  /** DELETE /api/me/avatar: remove a foto enviada; volta à do Google, ou a nenhuma. */
+  deleteAvatar: (token: string): Promise<{ user: AuthUser }> =>
+    request<{ user: AuthUser }>('DELETE', '/api/me/avatar', { token }),
 
   listServers: async (token: string, signal?: AbortSignal): Promise<ServerSummary[]> =>
     (await request<{ servers: ServerSummary[] }>('GET', '/api/servers', { token, signal })).servers,

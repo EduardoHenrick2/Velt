@@ -102,3 +102,17 @@ $$;
 -- Login com Google: id estável da conta Google (sub). Nulo nas contas por senha.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub VARCHAR(255);
 CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub_key ON users (google_sub) WHERE google_sub IS NOT NULL;
+
+-- Foto de perfil (T4). google_avatar_url guarda a foto do Google (https em
+-- googleusercontent.com) para voltar a ela quando a foto enviada é removida.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS google_avatar_url TEXT;
+
+-- Foto enviada pela pessoa: só a versão regravada (JPEG 256x256, ~20-40 KB), nunca
+-- o original. sha256 (hex) é a versão usada na URL e no ETag.
+CREATE TABLE IF NOT EXISTS user_avatars (
+    user_id      UUID PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+    content_type VARCHAR(32) NOT NULL,
+    data         BYTEA       NOT NULL,
+    sha256       CHAR(64)    NOT NULL,
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);

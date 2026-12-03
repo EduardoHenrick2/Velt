@@ -52,7 +52,7 @@ func TestPreflightAllowsPatch(t *testing.T) {
 		t.Fatalf("preflight status %d", resp.StatusCode)
 	}
 	methods := resp.Header.Get("Access-Control-Allow-Methods")
-	for _, m := range []string{"GET", "POST", "PATCH", "DELETE"} {
+	for _, m := range []string{"GET", "POST", "PUT", "PATCH", "DELETE"} {
 		if !strings.Contains(methods, m) {
 			t.Fatalf("Allow-Methods %q lacks %s", methods, m)
 		}

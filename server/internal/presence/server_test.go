@@ -44,6 +44,37 @@ func TestUpdateServerReachesTheMembersOnly(t *testing.T) {
 	}
 }
 
+func TestUpdateProfileReannouncesOncePerServer(t *testing.T) {
+	h := New()
+	// Two tabs of the same account, both in s1 and s2.
+	tab1 := connect(h, "a", map[string]string{"s1": "owner", "s2": "member"})
+	tab2 := connect(h, "a", map[string]string{"s1": "owner", "s2": "member"})
+	watcher := connect(h, "w", map[string]string{"s1": "member"})
+	for recvRaw(tab1) != nil {
+	}
+	for recvRaw(tab2) != nil {
+	}
+	for recvRaw(watcher) != nil {
+	}
+
+	url := "/api/users/a/avatar?v=1"
+	h.UpdateProfile("a", &url)
+	e := recv(t, watcher)
+	if e == nil || e.UserID != "a" || e.Status != StatusOnline || e.AvatarURL == nil || *e.AvatarURL != url {
+		t.Fatalf("watcher: %+v", e)
+	}
+	if extra := recv(t, watcher); extra != nil {
+		t.Fatalf("announced twice in s1: %+v", extra)
+	}
+	// Later events about the account carry the new photo too.
+	h.Unregister(tab1)
+	h.Unregister(tab2)
+	if e := recv(t, watcher); e == nil || e.Status != StatusOffline || e.AvatarURL == nil || *e.AvatarURL != url {
+		t.Fatalf("offline event: %+v", e)
+	}
+	h.UpdateProfile("nobody", &url) // no connection: nothing happens
+}
+
 func TestRemoveServerTellsThenForgets(t *testing.T) {
 	h := New()
 	a := connect(h, "a", map[string]string{"s1": "owner", "s2": "owner"})

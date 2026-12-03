@@ -24,8 +24,8 @@ import (
 // maxBodyBytes bounds every JSON request body.
 const maxBodyBytes = 8 << 10
 
-// allowedMethods is what the CORS preflight allows (PATCH: edit a server).
-const allowedMethods = "GET, POST, PATCH, DELETE, OPTIONS"
+// allowedMethods is what the CORS preflight allows (PUT: avatar; PATCH: edit a server).
+const allowedMethods = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
 
 // API wires the REST handlers to the database and the token issuer.
 type API struct {
@@ -42,6 +42,9 @@ type API struct {
 	trustProxy  bool
 	google      *auth.GoogleVerifier
 	voice       VoiceRooms // nil = no calls to end
+	avatars     avatarStore
+	avatarRate  *limit.IPRate // keyed by account id, not by IP
+	avatarSlots chan struct{} // bounds concurrent image decoding
 }
 
 // VoiceRooms ends the calls of a deleted server. *hub.Hub implements it.
@@ -75,6 +78,8 @@ type Options struct {
 	Google *auth.GoogleVerifier
 	// Voice ends the calls of a deleted server. nil = nothing to end.
 	Voice VoiceRooms
+	// AvatarRate limits profile photo uploads per account. nil = unlimited.
+	AvatarRate *limit.IPRate
 }
 
 // New returns the handler for everything under /api/.
@@ -93,6 +98,9 @@ func New(o Options) http.Handler {
 		trustProxy:  o.TrustProxy,
 		google:      o.Google,
 		voice:       o.Voice,
+		avatars:     gormAvatarStore{db: o.DB},
+		avatarRate:  o.AvatarRate,
+		avatarSlots: make(chan struct{}, avatarProcessSlots),
 	}
 	if a.presence == nil {
 		a.presence = presence.New() // nobody online; keeps handlers free of nil checks
@@ -107,6 +115,9 @@ func New(o Options) http.Handler {
 		mux.HandleFunc("POST /api/auth/google", a.limited(a.googleLogin))
 	}
 	mux.Handle("GET /api/me", protected(http.HandlerFunc(a.me)))
+	mux.Handle("PUT /api/me/avatar", protected(http.HandlerFunc(a.uploadAvatar)))
+	mux.Handle("DELETE /api/me/avatar", protected(http.HandlerFunc(a.deleteAvatar)))
+	mux.HandleFunc("GET /api/users/{id}/avatar", a.getAvatar)
 	mux.Handle("GET /api/servers", protected(http.HandlerFunc(a.listServers)))
 	mux.Handle("POST /api/servers", protected(http.HandlerFunc(a.createServer)))
 	mux.Handle("PATCH /api/servers/{id}", protected(http.HandlerFunc(a.updateServer)))

@@ -142,6 +142,25 @@ func (h *Hub) SetVoiceRoom(serverID, channelID string, participants []VoiceParti
 	}
 }
 
+// UpdateProfile records a new avatar for every open connection of the account
+// and re-announces it as online (member_update) in each of its servers, once
+// per server, so the members see the new photo. No connection: nothing to do.
+func (h *Hub) UpdateProfile(userID string, avatarURL *string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	announced := make(map[string]bool)
+	for c := range h.byUser[userID] {
+		c.AvatarURL = avatarURL
+		for serverID, role := range c.servers {
+			if announced[serverID] {
+				continue
+			}
+			announced[serverID] = true
+			h.broadcastLocked(serverID, c, role, StatusOnline)
+		}
+	}
+}
+
 // ServerEventType is the "type" of the message about an edited or deleted server.
 const ServerEventType = "server_update"
 

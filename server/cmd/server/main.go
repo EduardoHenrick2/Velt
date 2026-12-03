@@ -123,6 +123,8 @@ func main() {
 			TrustProxy:     cfg.TrustProxy,
 			Google:         google,
 			Voice:          h,
+			// Profile photos: 5 per minute per account (protocol.md, "Avatar").
+			AvatarRate: limit.NewIPRate(5.0/60, 5),
 		}))
 		mux.Handle("/ws/presence", handler.NewPresence(handler.PresenceOptions{
 			Hub:            presenceHub,

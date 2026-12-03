@@ -259,6 +259,9 @@ Erros: `{"error": "mensagem"}` com o status HTTP adequado (400 dados inválidos,
 | `POST /api/auth/login` | não | `{"email","password"}` | 200 `{"token","user"}` |
 | `POST /api/auth/google` | não | `{"idToken","termsVersion"?}` | 200 `{"token","user"}` (conta existente) ou 201 (conta nova). Só existe com `GOOGLE_CLIENT_ID` configurado; sem ele, 404 |
 | `GET /api/me` | sim | | 200 `{"user"}` |
+| `PUT /api/me/avatar` | sim | `multipart/form-data`, campo `avatar` (arquivo) | 200 `{"user"}` com o `avatarUrl` novo |
+| `DELETE /api/me/avatar` | sim | | 200 `{"user"}` (volta para a foto do Google, ou `avatarUrl: null`) |
+| `GET /api/users/{id}/avatar` | não | | 200 imagem JPEG 256×256 (ver "Avatar") |
 | `GET /api/servers` | sim | | 200 `{"servers":[Server]}` (só os de que a conta é membro) |
 | `POST /api/servers` | sim | `{"name"}` | 201 `{"server":Server}` com os canais padrão `geral` (texto) e `Sala de voz` (voz); quem cria vira `owner` |
 | `PATCH /api/servers/{id}` | sim (só o dono) | `{"name"}` | 200 `{"server":Server}` (com `role: owner`) |
@@ -271,6 +274,23 @@ Erros: `{"error": "mensagem"}` com o status HTTP adequado (400 dados inválidos,
 | `POST /api/invites/{code}/accept` | sim | | 200 `{"server":Server,"alreadyMember":bool}`: a conta vira membro |
 | `DELETE /api/invites/{code}` | sim (dono/admin) | | 204 |
 
+Avatar (foto de perfil):
+
+- `avatarUrl` pode ser uma URL `https://` (foto do Google) ou um caminho do próprio servidor, `/api/users/{id}/avatar?v=<versão>`, que o cliente resolve contra a origem HTTP da API (a mesma de `/ice-servers`).
+- **Login com Google:** a foto (`picture`) é guardada só se for `https://` num host `googleusercontent.com` (ou subdomínio), até 2048 caracteres; senão é ignorada. Conta nova já nasce com ela. Em cada login a foto do Google é atualizada, mas só vira o `avatarUrl` se a pessoa não enviou uma foto própria.
+- **Envio (`PUT /api/me/avatar`):**
+  - Corpo `multipart/form-data` com o arquivo no campo `avatar`. Outro formato de corpo ou campo ausente: 400 `envie a imagem no campo avatar`.
+  - Até 5 MB (5.242.880 bytes) de arquivo. Acima: 413 `imagem maior que 5 MB`.
+  - O tipo é decidido pelos primeiros bytes do arquivo (assinatura), nunca pelo nome nem pelo `Content-Type` enviado: PNG (`89 50 4E 47 0D 0A 1A 0A`), JPEG (`FF D8 FF`) ou GIF (`GIF87a`/`GIF89a`). Qualquer outro (WebP, SVG, HEIC...): 415 `formato não suportado, use PNG, JPG ou GIF`.
+  - Dimensões lidas do cabeçalho antes de decodificar: até 4096×4096. Acima, ou arquivo corrompido: 400 `imagem inválida ou grande demais (máximo 4096×4096)`.
+  - A imagem é recortada no centro para ficar quadrada, reduzida para 256×256 e regravada como JPEG. Só o resultado é guardado (o original não). A regravação descarta metadados como EXIF e localização GPS. GIF animado vira a primeira imagem; transparência vira fundo branco.
+  - Limite: 5 envios por minuto por conta (429 `muitas trocas de foto, aguarde um pouco`).
+  - A resposta traz o `user` com `avatarUrl = /api/users/{id}/avatar?v=<16 primeiros hex do SHA-256 da imagem>`. A versão muda a cada foto nova, então a URL pode ficar em cache para sempre.
+- **Remoção (`DELETE /api/me/avatar`):** apaga a foto enviada; `avatarUrl` volta a ser a foto do Google, se houver, ou `null`. Sem foto enviada também responde 200.
+- **Leitura (`GET /api/users/{id}/avatar`):** pública (um `<img>` não envia token). Id malformado ou sem foto enviada: 404. Resposta `Content-Type: image/jpeg`, `Cache-Control: public, max-age=31536000, immutable`, `ETag` (a versão), `X-Content-Type-Options: nosniff` e `Content-Security-Policy: default-src 'none'`. `If-None-Match` igual ao `ETag`: 304 sem corpo. O parâmetro `v` não é conferido; serve só para trocar a URL.
+- Depois de enviar ou remover, os membros online dos servidores da conta recebem `member_update` (`status: online`) com o `avatarUrl` novo.
+- Armazenamento: tabela `user_avatars` no PostgreSQL (`bytea`, ~20 a 40 KB por foto), apagada junto com a conta.
+
 Editar e excluir servidor:
 
 - Só o dono (`role: owner`). Membro ou admin: 403 `só o dono pode alterar o servidor` (PATCH) ou `só o dono pode excluir o servidor` (DELETE). Quem não é membro, id malformado ou inexistente: 404 `servidor não encontrado`, como nas outras rotas.
@@ -280,7 +300,7 @@ Editar e excluir servidor:
   2. quem assinou um canal do servidor no `/ws/chat` recebe `error` com `code: "not_found"` e perde a assinatura;
   3. os membros online recebem `server_update` com `action: "deleted"` e deixam de receber eventos desse servidor.
 - Um segundo `DELETE` responde 404.
-- CORS: o preflight libera `GET, POST, PATCH, DELETE, OPTIONS`.
+- CORS: o preflight libera `GET, POST, PUT, PATCH, DELETE, OPTIONS` (PUT: avatar).
 
 Convites:
 
