@@ -382,7 +382,9 @@ Quem está em qual sala de voz do servidor, para quem está fora da chamada (con
 
 ## HTTP: mensagens dos canais de texto
 
-Mesmas regras da "API REST" (token, CORS, formato de erro). Só membros do servidor dono do canal leem e escrevem. Canal inexistente, id mal formado e conta que não é membro respondem igual (404), então o endpoint não revela quais ids existem. Canal de voz não tem chat (400).
+Mesmas regras da "API REST" (token, CORS, formato de erro). Só membros do servidor dono do canal leem e escrevem. Canal inexistente, id mal formado e conta que não é membro respondem igual (404), então o endpoint não revela quais ids existem.
+
+Chat da chamada: um canal de **voz** também tem chat persistido, com as mesmas rotas, regras e eventos de um canal de texto, usando o `id` do canal de voz (que é o nome da sala no `/ws`). É assim que o painel de chat da chamada guarda o histórico: quem entra depois, ou recarrega a página, vê as mensagens anteriores. Qualquer membro do servidor pode ler e escrever, mesmo fora da chamada. Antes, canal de voz respondia 400 `canal de voz não tem chat`; um tipo de canal sem chat (não existe hoje) continuaria respondendo 400 `este canal não tem chat`. Sem contas (modo anônimo) não há API: o chat da chamada segue efêmero pela mensagem `chat` da sinalização.
 
 | Método e caminho | Auth | Corpo | Resposta |
 | --- | --- | --- | --- |
@@ -424,7 +426,7 @@ Servidor para cliente:
 | `subscribed` | `channelId` | Depois de `subscribe` aceito. |
 | `new_message` | `channelId`, `message` (Message) | Uma mensagem foi criada no canal. Vai para todos os assinantes, inclusive a conexão de quem enviou. |
 | `typing` | `channelId`, `userId`, `username` | Outra conta está digitando. Nunca volta para a conexão de origem. |
-| `error` | `channelId`, `code`, `message` | `subscribe` recusado, ou canal assinado que deixou de existir (servidor excluído: `code: "not_found"`, a assinatura é cancelada). `code`: `invalid` (id mal formado ou canal de voz), `not_found` (inexistente ou sem acesso), `limit` (mais de 20 canais), `unavailable` (falha interna, tente de novo). A conexão continua aberta. |
+| `error` | `channelId`, `code`, `message` | `subscribe` recusado, ou canal assinado que deixou de existir (servidor excluído: `code: "not_found"`, a assinatura é cancelada). `code`: `invalid` (id mal formado ou canal sem chat; canais de texto e de voz têm chat), `not_found` (inexistente ou sem acesso), `limit` (mais de 20 canais), `unavailable` (falha interna, tente de novo). A conexão continua aberta. |
 
 Reservado para a fase 2 (ainda não enviado): `message_edited` e `message_deleted`. O cliente deve ignorar `type` desconhecido vindo do servidor.
 

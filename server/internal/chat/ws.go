@@ -213,7 +213,7 @@ func (h *wsHandler) subscribe(c *Client, rawID string) {
 		c.Enqueue(encode(errorEvent{Type: eventError, ChannelID: id, Code: codeNotFound, Message: "canal não encontrado"}))
 		return
 	case errors.Is(err, ErrNotText):
-		c.Enqueue(encode(errorEvent{Type: eventError, ChannelID: id, Code: codeInvalid, Message: "canal de voz não tem chat"}))
+		c.Enqueue(encode(errorEvent{Type: eventError, ChannelID: id, Code: codeInvalid, Message: "este canal não tem chat"}))
 		return
 	case err != nil:
 		log.Printf("chat: check access user=%q channel=%q: %v", c.UserID, id, err)

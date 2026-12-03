@@ -26,7 +26,7 @@ const (
 // id" and "not a member", on purpose: the caller must not learn which ids exist.
 var (
 	ErrNotFound       = errors.New("channel not found")
-	ErrNotText        = errors.New("not a text channel")
+	ErrNotText        = errors.New("channel has no chat")
 	ErrInvalidContent = errors.New("invalid message content")
 	ErrInvalidCursor  = errors.New("invalid cursor")
 )
@@ -104,8 +104,16 @@ func NormalizeContent(raw string) (string, error) {
 	return content, nil
 }
 
-// CheckAccess verifies that channelID is a text channel of a server the
-// account belongs to. channelID must already be normalized (NormalizeID).
+// chatAllowed tells whether a channel type has a chat. Text channels do, and
+// so do voice channels: their chat is the call's chat panel, kept like any
+// other channel's (protocol.md, "Chat da chamada").
+func chatAllowed(channelType string) bool {
+	return channelType == models.ChannelText || channelType == models.ChannelVoice
+}
+
+// CheckAccess verifies that channelID is a channel with chat (text or voice)
+// of a server the account belongs to. channelID must already be normalized
+// (NormalizeID). ErrNotText means the channel exists but has no chat.
 func (s *Store) CheckAccess(ctx context.Context, userID, channelID string) error {
 	var types []string
 	err := s.db.WithContext(ctx).Raw(`
@@ -119,7 +127,7 @@ func (s *Store) CheckAccess(ctx context.Context, userID, channelID string) error
 	if len(types) == 0 {
 		return ErrNotFound
 	}
-	if types[0] != models.ChannelText {
+	if !chatAllowed(types[0]) {
 		return ErrNotText
 	}
 	return nil

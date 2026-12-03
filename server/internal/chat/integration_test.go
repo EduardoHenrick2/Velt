@@ -195,7 +195,8 @@ func TestPostMessagePermissionsAndValidation(t *testing.T) {
 		"not a member":         {stranger.token, r.textID, ok, http.StatusNotFound},
 		"unknown channel":      {ana.token, "00000000-0000-4000-8000-000000000000", ok, http.StatusNotFound},
 		"malformed channel id": {ana.token, "nope", ok, http.StatusNotFound},
-		"voice channel":        {ana.token, r.voiceID, ok, http.StatusBadRequest},
+		"voice channel":        {ana.token, r.voiceID, ok, http.StatusCreated}, // call chat (T7)
+		"voice, not member":    {stranger.token, r.voiceID, ok, http.StatusNotFound},
 		"empty":                {ana.token, r.textID, map[string]string{"content": ""}, http.StatusBadRequest},
 		"only whitespace":      {ana.token, r.textID, map[string]string{"content": " \n "}, http.StatusBadRequest},
 		"NUL":                  {ana.token, r.textID, map[string]string{"content": "a\x00b"}, http.StatusBadRequest},
@@ -303,8 +304,9 @@ func TestListMessagesPagesBackwardsWithoutGapsOrRepeats(t *testing.T) {
 			t.Errorf("%s: status %d, want %d", name, status, tc.want)
 		}
 	}
-	if status, _ := e.do(t, "GET", "/api/channels/"+r.voiceID+"/messages", ana.token, nil); status != http.StatusBadRequest {
-		t.Errorf("voice channel history: status %d, want 400", status)
+	// A voice channel has a chat too: the call's chat panel (T7).
+	if status, _ := e.do(t, "GET", "/api/channels/"+r.voiceID+"/messages", ana.token, nil); status != http.StatusOK {
+		t.Errorf("voice channel history: status %d, want 200", status)
 	}
 }
 
@@ -465,11 +467,45 @@ func TestSubscribeIsCheckedAgainstMembership(t *testing.T) {
 	e.do(t, "POST", "/api/channels/"+r.textID+"/messages", ana.token, map[string]string{"content": "segredo"})
 	wsStranger.expectSilence()
 
-	// Even the voice channel of the stranger's own server is not a text channel.
+	// The voice channel of the stranger's own server has a chat (the call's
+	// chat panel, T7): subscribing works.
 	own := e.newRoom(t, stranger)
 	wsStranger.send(map[string]string{"type": "subscribe", "channelId": own.voiceID})
-	if ev := wsStranger.expect("error"); ev["code"] != "invalid" {
+	if ev := wsStranger.expect("subscribed"); ev["channelId"] != own.voiceID {
 		t.Errorf("own voice channel: %v", ev)
+	}
+}
+
+// T7: the call chat is a voice channel's persisted chat. A message posted there
+// is in the history for whoever comes later and reaches live subscribers.
+func TestVoiceChannelChatPersistsAndIsLive(t *testing.T) {
+	e := newEnv(t, nil)
+	ana, bia := e.register(t, "ana"), e.register(t, "bia")
+	r := e.newRoom(t, ana)
+	e.addMember(t, r, bia)
+	wsBia := e.dial(t, bia.token)
+	wsBia.send(map[string]string{"type": "subscribe", "channelId": r.voiceID})
+	wsBia.expect("subscribed")
+
+	if status, _ := e.do(t, "POST", "/api/channels/"+r.voiceID+"/messages", ana.token, map[string]string{"content": "oi da chamada"}); status != http.StatusCreated {
+		t.Fatalf("post: %d", status)
+	}
+	if ev := wsBia.expect("new_message"); ev["channelId"] != r.voiceID {
+		t.Fatalf("live event: %v", ev)
+	}
+
+	status, out := e.do(t, "GET", "/api/channels/"+r.voiceID+"/messages", bia.token, nil)
+	if status != http.StatusOK {
+		t.Fatalf("history: %d", status)
+	}
+	msgs := out["messages"].([]any)
+	if len(msgs) != 1 || msgs[0].(map[string]any)["content"] != "oi da chamada" {
+		t.Fatalf("history: %v", msgs)
+	}
+	// The text channel's history is separate.
+	_, out = e.do(t, "GET", "/api/channels/"+r.textID+"/messages", bia.token, nil)
+	if n := len(out["messages"].([]any)); n != 0 {
+		t.Fatalf("text channel got the call message: %d", n)
 	}
 }
 
