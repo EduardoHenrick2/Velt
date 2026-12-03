@@ -1,17 +1,32 @@
 // client/src/hooks/useWebRTCStats.ts
+//
+// Coleta getStats() de UMA RTCPeerConnection a cada 5 s e calcula a qualidade
+// com services/rtcQuality.ts (só dados reais: RTT do par de candidatos em uso,
+// perda como delta entre amostras, jitter). Para com a aba oculta e ao desmontar.
 import { useEffect, useRef, useState } from 'react';
 
-export type ConnectionQuality = 'excellent' | 'good' | 'medium' | 'poor';
+import {
+  STATS_INTERVAL_MS,
+  computeRtcQuality,
+  readRtcSample,
+  type ConnectionQuality,
+  type RtcSample,
+} from '../services/rtcQuality';
+
+export type { ConnectionQuality };
 
 export interface WebRTCStats {
-  /** Bitrate de vídeo em bits por segundo. */
+  /** Bitrate de vídeo recebido em bits por segundo (0 = sem vídeo ou ainda sem medição). */
   bitrate: number;
-  /** Round Trip Time em milissegundos. */
+  /** RTT em ms (0 = ainda desconhecido). */
   latency: number;
-  /** Frames por segundo. */
+  /** Frames por segundo do vídeo recebido (0 = sem vídeo). */
   fps: number;
-  /** Perda de pacotes em porcentagem (0-100). */
+  /** Perda de pacotes no último intervalo, em % (0-100). */
   packetLoss: number;
+  /** Jitter em ms (0 = desconhecido). */
+  jitter: number;
+  /** 'unknown' enquanto não há nada medido. */
   quality: ConnectionQuality;
   resolution?: { width: number; height: number };
 }
@@ -19,11 +34,11 @@ export interface WebRTCStats {
 export interface UseWebRTCStatsProps {
   peerConnection: RTCPeerConnection | null;
   /**
-   * Stream medido (câmera do peer). Com ele, só conta o vídeo recebido desse
-   * stream: uma tela compartilhada na mesma conexão não mistura os números.
+   * Stream medido (câmera/mic do peer). Com ele, só conta o que foi recebido
+   * desse stream: uma tela compartilhada na mesma conexão não mistura os números.
    */
   stream?: MediaStream | null;
-  /** Intervalo de coleta em ms. Padrão: 1000. */
+  /** Intervalo de coleta em ms. Padrão: 5000. */
   interval?: number;
 }
 
@@ -32,52 +47,22 @@ export const EMPTY_STATS: WebRTCStats = {
   latency: 0,
   fps: 0,
   packetLoss: 0,
-  quality: 'poor',
+  jitter: 0,
+  quality: 'unknown',
 };
 
-/** Classifica a qualidade pelo bitrate (>=6Mbps, >=3Mbps, >=1Mbps). */
-export function qualityFromBitrate(bps: number): ConnectionQuality {
-  if (bps >= 6_000_000) return 'excellent';
-  if (bps >= 3_000_000) return 'good';
-  if (bps >= 1_000_000) return 'medium';
-  return 'poor';
-}
-
-type StatsRecord = Record<string, unknown>;
-
-function isRecord(value: unknown): value is StatsRecord {
-  return typeof value === 'object' && value !== null;
-}
-
-function num(record: StatsRecord, key: string): number | undefined {
-  const value = record[key];
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-}
-
-function isVideo(record: StatsRecord): boolean {
-  return record['kind'] === 'video' || record['mediaType'] === 'video';
-}
-
-interface ByteSample {
-  bytes: number;
-  timestamp: number;
-}
-
 /**
- * Coleta stats de um RTCPeerConnection via getStats() e calcula
- * bitrate, latência (RTT), fps, perda de pacotes e qualidade.
- *
  * @example
- * const stats = useWebRTCStats({ peerConnection: pc });
+ * const stats = useWebRTCStats({ peerConnection: pc, stream });
  */
 export function useWebRTCStats({
   peerConnection,
   stream = null,
-  interval = 1000,
+  interval = STATS_INTERVAL_MS,
 }: UseWebRTCStatsProps): WebRTCStats {
   const [stats, setStats] = useState<WebRTCStats>(EMPTY_STATS);
-  const previous = useRef<ByteSample | null>(null);
-  // Lido a cada coleta: a track de vídeo pode chegar depois.
+  const previous = useRef<RtcSample | null>(null);
+  // Lido a cada coleta: as tracks podem chegar depois.
   const streamRef = useRef(stream);
   streamRef.current = stream;
 
@@ -87,6 +72,7 @@ export function useWebRTCStats({
     if (!peerConnection) return;
 
     let cancelled = false;
+    let timer: number | undefined;
 
     const collect = async (): Promise<void> => {
       let report: RTCStatsReport;
@@ -96,65 +82,40 @@ export function useWebRTCStats({
         return;
       }
       if (cancelled) return;
-
-      let inbound: StatsRecord | null = null;
-      let outbound: StatsRecord | null = null;
-      let latencyMs: number | undefined;
-      const videoIds = streamRef.current?.getVideoTracks().map((t) => t.id);
-      const fromStream = (entry: StatsRecord): boolean => {
-        const id = entry['trackIdentifier'];
-        return !videoIds || typeof id !== 'string' || videoIds.includes(id);
-      };
-
-      report.forEach((entry: unknown) => {
-        if (!isRecord(entry)) return;
-        const type = entry['type'];
-        if (type === 'inbound-rtp' && isVideo(entry) && fromStream(entry)) inbound = entry;
-        else if (type === 'outbound-rtp' && isVideo(entry)) outbound = entry;
-        else if (type === 'candidate-pair') {
-          const selected = entry['nominated'] === true || entry['selected'] === true;
-          const rtt = num(entry, 'currentRoundTripTime');
-          if (entry['state'] === 'succeeded' && selected && rtt !== undefined) {
-            latencyMs = rtt * 1000;
-          }
-        }
-      });
-
-      const media: StatsRecord | null = inbound ?? outbound;
-      if (!media) return;
-
-      const bytes = num(media, inbound ? 'bytesReceived' : 'bytesSent');
-      const timestamp = num(media, 'timestamp');
-      if (bytes === undefined || timestamp === undefined) return;
-
-      let bitrate = 0;
-      const prev = previous.current;
-      if (prev && timestamp > prev.timestamp && bytes >= prev.bytes) {
-        bitrate = ((bytes - prev.bytes) / (timestamp - prev.timestamp)) * 1000 * 8;
-      }
-      previous.current = { bytes, timestamp };
-
-      const lost = num(media, 'packetsLost') ?? 0;
-      const received = num(media, 'packetsReceived') ?? num(media, 'packetsSent') ?? 0;
-      const total = lost + received;
-      const width = num(media, 'frameWidth');
-      const height = num(media, 'frameHeight');
-
+      const trackIds = streamRef.current?.getTracks().map((t) => t.id);
+      const sample = readRtcSample(report, trackIds && trackIds.length > 0 ? trackIds : undefined);
+      if (!sample) return;
+      const q = computeRtcQuality(sample, previous.current);
+      previous.current = sample;
       setStats({
-        bitrate,
-        latency: latencyMs ?? 0,
-        fps: num(media, 'framesPerSecond') ?? 0,
-        packetLoss: total > 0 ? (Math.max(lost, 0) / total) * 100 : 0,
-        quality: qualityFromBitrate(bitrate),
-        resolution: width !== undefined && height !== undefined ? { width, height } : undefined,
+        bitrate: q.bitrate ?? 0,
+        latency: q.latencyMs ?? 0,
+        fps: q.fps ?? 0,
+        packetLoss: q.packetLossPercent ?? 0,
+        jitter: q.jitterMs ?? 0,
+        quality: q.quality,
+        resolution: q.resolution ?? undefined,
       });
     };
 
-    void collect();
-    const id = window.setInterval(() => void collect(), interval);
+    const start = (): void => {
+      if (timer !== undefined) return;
+      void collect();
+      timer = window.setInterval(() => void collect(), interval);
+    };
+    const stop = (): void => {
+      if (timer !== undefined) window.clearInterval(timer);
+      timer = undefined;
+    };
+    // Aba oculta: nada de getStats() (economiza CPU); volta ao ficar visível.
+    const onVisibility = (): void => (document.hidden ? stop() : start());
+
+    if (!document.hidden) start();
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       cancelled = true;
-      window.clearInterval(id);
+      stop();
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [peerConnection, interval]);
 
