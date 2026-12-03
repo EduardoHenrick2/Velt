@@ -4,6 +4,7 @@ import type { KeyboardEvent } from 'react';
 import {
   ArrowLeft,
   Code2,
+  Info,
   LoaderCircle,
   Maximize2,
   Mic,
@@ -19,7 +20,7 @@ import {
 
 import { debugLog } from '../lib/debugLog';
 import { cn } from '../lib/utils';
-import { useRoomChat } from '../hooks/useRoomChat';
+import { useCallChat } from '../hooks/useCallChat';
 import { useScreenShare } from '../hooks/useScreenShare';
 import { useSignaling } from '../hooks/useSignaling';
 import { useVoiceActivity } from '../hooks/useVoiceActivity';
@@ -38,20 +39,25 @@ import {
   type CollabPacket,
   type CollabStroke,
 } from '../services/peerMesh';
-import { MAX_ROOM_USERS } from '../services/roomLimits';
-import { audioHint } from '../services/screenShare';
-import { loadIceServers } from '../services/webrtcConfig';
+import { MAX_ROOM_USERS, shouldShowLargeCallNotice } from '../services/roomLimits';
+import { audioHint, shareBanner } from '../services/screenShare';
+import { iceLoadOptions, loadIceServers } from '../services/webrtcConfig';
 import { useVeltCallStore } from '../store/useVeltCallStore';
 import { veltSwarmBus } from '../swarm';
 import { CloseCode } from '../types/protocol';
 import { ChatComposer } from './chat/ChatComposer';
 import { ChatMessageList } from './chat/ChatMessageList';
+import { CallConnectionStatus } from './ConnectionStatus';
 import { ControlsBar } from './ControlsBar';
 import type { PttControls } from './ControlsBar';
 import { ParticipantVolume } from './ParticipantVolume';
 import { QualityIndicator } from './QualityIndicator';
 import { Avatar } from './ui/Avatar';
 import { Button } from './ui/Button';
+import { Tooltip } from './ui/Tooltip';
+import { peerMuted, TOOLTIPS } from '../copy/tooltips';
+import { CALL_CHAT_NOTICE, CALL_CHAT_SAVED_NOTICE, LARGE_CALL_NOTICE, SCREEN_SHARE_COPY, inCallCount, inCallCountAria, LABELS } from '../copy/labels';
+import { ERRORS, roomFull } from '../copy/errors';
 import type { GridParticipant } from './VideoGrid';
 
 const VideoGrid = lazy(() =>
@@ -109,6 +115,11 @@ export interface RoomViewProps {
   focusMode?: boolean;
   /** Voltar à tela do servidor mantendo a chamada ativa em segundo plano. */
   onBack?: () => void;
+  /**
+   * Foto de cada conta (userId → avatarUrl), da lista de membros. Com conta, o
+   * userId da sinalização é o da conta; anônimos ficam com as iniciais.
+   */
+  memberAvatars?: ReadonlyMap<string, string | null>;
 }
 
 interface RemotePeer {
@@ -135,21 +146,21 @@ const QUALITY_PRESETS: readonly QualityPreset[] = [
   {
     id: '1080p60',
     optionLabel: 'Qualidade: 1080p60 (8 Mbps)',
-    stageLabel: '1080p60 • 8.0 Mbps • Direct P2P',
+    stageLabel: `1080p60 • 8.0 Mbps • ${LABELS.directConnection}`,
     maxBitrate: 8_000_000,
     maxFramerate: 60,
   },
   {
     id: '1080p30',
     optionLabel: 'Qualidade: 1080p30 (4 Mbps)',
-    stageLabel: '1080p30 • 4.0 Mbps • Direct P2P',
+    stageLabel: `1080p30 • 4.0 Mbps • ${LABELS.directConnection}`,
     maxBitrate: 4_000_000,
     maxFramerate: 30,
   },
   {
     id: '720p60',
     optionLabel: 'Qualidade: 720p60 (3 Mbps)',
-    stageLabel: '720p60 • 3.0 Mbps • Direct P2P',
+    stageLabel: `720p60 • 3.0 Mbps • ${LABELS.directConnection}`,
     maxBitrate: 3_000_000,
     maxFramerate: 60,
   },
@@ -163,25 +174,31 @@ const TRANSITION_HARD_CAP_MS = 8000;
 
 const INITIAL_MEDIA: RemotePeer['media'] = { status: 'connecting', attempt: 0, maxAttempts: 0 };
 
-export const WRONG_PASSWORD_MESSAGE =
-  'Senha incorreta. Se a sala não tem senha, deixe o campo em branco.';
+export const WRONG_PASSWORD_MESSAGE = ERRORS.joinWrongPassword;
+
+/** Some sozinho depois disto. */
+const LARGE_CALL_NOTICE_MS = 10_000;
+
 
 function rejectionMessage(code: number | null): string {
   switch (code) {
     case CloseCode.RoomFull:
-      return `A sala está cheia (máximo de ${MAX_ROOM_USERS} participantes).`;
+      return roomFull(MAX_ROOM_USERS);
     case CloseCode.DuplicateUser:
-      return 'Conflito de sessão com o servidor. Saia e entre novamente.';
+      return ERRORS.joinDuplicateSession;
     case CloseCode.InvalidProtocol:
-      return 'O servidor recusou os dados de entrada (sala, apelido ou senha inválidos).';
+      return ERRORS.joinInvalidData;
     case CloseCode.WrongPassword:
       return WRONG_PASSWORD_MESSAGE;
     case CloseCode.Unauthorized:
-      return 'Sua sessão expirou. Entre de novo para continuar.';
+      return ERRORS.sessionExpired;
     case CloseCode.SessionReplaced:
-      return 'Você entrou nesta sala em outro lugar (outra aba ou dispositivo). Esta conexão foi encerrada.';
+      return ERRORS.sessionReplaced;
+    case CloseCode.ChannelRemoved:
+      // Sala ou servidor excluído durante a chamada.
+      return ERRORS.serverNotFound;
     default:
-      return 'O servidor recusou a conexão.';
+      return ERRORS.joinRefused;
   }
 }
 
@@ -225,7 +242,7 @@ const RoomTelemetry = memo(function RoomTelemetry({
     <QualityIndicator
       stats={connected ? stats : EMPTY_STATS}
       variant="telemetry"
-      networkLabel={connected ? 'P2P' : 'Conectando'}
+      networkLabel={connected ? LABELS.directShort : LABELS.status.connecting}
       showDetails={Boolean(peerConnection)}
     />
   );
@@ -244,7 +261,7 @@ const PeerLatencyBadge = memo(function PeerLatencyBadge({
     return <span className="font-mono text-[11px] text-[#4ade80]">Local</span>;
   }
   if (!peerConnection || stats.latency <= 0) {
-    return <span className="font-mono text-[11px] text-[#8ba1b8]">P2P</span>;
+    return <span className="font-mono text-[11px] text-[#8ba1b8]">{LABELS.directShort}</span>;
   }
   const ms = Math.round(stats.latency);
   const color = ms <= 40 ? 'text-[#4ade80]' : ms <= 80 ? 'text-[#06d6f0]' : ms <= 150 ? 'text-[#facc15]' : 'text-[#f87171]';
@@ -344,6 +361,7 @@ export function RoomView({
   ptt,
   focusMode = false,
   onBack,
+  memberAvatars,
 }: RoomViewProps) {
   const [peers, setPeers] = useState<Map<string, RemotePeer>>(new Map());
   const peersRef = useRef(peers);
@@ -395,16 +413,17 @@ export function RoomView({
   useEffect(() => {
     const controller = new AbortController();
     let renewTimer: number | undefined;
-    const load = (): void => {
-      void loadIceServers(controller.signal).then((ttlSeconds) => {
+    // Primeira carga com 1 tentativa (não segura a entrada); renovações com as tentativas completas.
+    const load = (initial: boolean): void => {
+      void loadIceServers(controller.signal, iceLoadOptions(initial)).then((ttlSeconds) => {
         if (controller.signal.aborted) return;
         setIceReady(true);
         if (ttlSeconds > 0) {
-          renewTimer = window.setTimeout(load, Math.min(ttlSeconds * 800, 2_147_483_647));
+          renewTimer = window.setTimeout(() => load(false), Math.min(ttlSeconds * 800, 2_147_483_647));
         }
       });
     };
-    load();
+    load(true);
     return () => {
       controller.abort();
       window.clearTimeout(renewTimer);
@@ -415,7 +434,8 @@ export function RoomView({
   const { userId } = signaling;
 
   // Painel lateral recolhível com abas Chat / Participantes (recolhido por padrão abaixo de lg).
-  const chat = useRoomChat(signaling);
+  // Com conta: histórico salvo no canal de voz (T7). Sem conta: efêmero pela sinalização.
+  const chat = useCallChat(signaling, room, token || null);
   const [sidePanelOpen, setSidePanelOpen] = useState(() =>
     typeof window === 'undefined' ? true : window.innerWidth >= 1024,
   );
@@ -497,7 +517,13 @@ export function RoomView({
     return () => window.clearTimeout(timer);
   }, [movedNotice]);
 
-  const { dismiss: dismissShareNotice } = share;
+  const { dismiss: dismissShareNotice, notice: shareNotice, dismissNotice: dismissShareStartNotice } = share;
+  // Aviso depois de tentar compartilhar (cancelou, navegador sem áudio, áudio não marcado): some sozinho.
+  useEffect(() => {
+    if (shareNotice === null) return;
+    const timer = window.setTimeout(dismissShareStartNotice, ENDED_NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [shareNotice, dismissShareStartNotice]);
   const endedBySystem = share.state.endedBy === 'ended';
   useEffect(() => {
     if (!endedBySystem) return;
@@ -622,6 +648,8 @@ export function RoomView({
         userId: peerId,
         packet,
         fallbackName: peerNickname,
+        receivedAt: Date.now(),
+        localId: signaling.getUserId(),
       });
     },
   });
@@ -756,6 +784,20 @@ export function RoomView({
     return firstId ? getPeerConnection(firstId) : null;
   }, [peers, getPeerConnection]);
 
+  // Mais de 4 pessoas: aviso não bloqueante, uma vez por sessão de chamada (T29).
+  const [largeCallShown, setLargeCallShown] = useState(false);
+  const [largeCallVisible, setLargeCallVisible] = useState(false);
+  useEffect(() => {
+    if (!shouldShowLargeCallNotice(participants.length, largeCallShown)) return;
+    setLargeCallShown(true);
+    setLargeCallVisible(true);
+  }, [participants.length, largeCallShown]);
+  useEffect(() => {
+    if (!largeCallVisible) return;
+    const timer = window.setTimeout(() => setLargeCallVisible(false), LARGE_CALL_NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [largeCallVisible]);
+
   // Faixa superior mostra até 4 cartões + botão "+N Ver mais" quando há mais de 4 participantes.
   const maxStripVisible = participants.length > 4 ? 4 : participants.length;
   const visibleStripParticipants = participants.slice(0, maxStripVisible);
@@ -792,24 +834,19 @@ export function RoomView({
           )}
 
           <div className="flex min-w-0 items-center gap-2 text-sm font-semibold">
-            <span
-              aria-hidden="true"
-              className={cn(
-                'h-2.5 w-2.5 shrink-0 rounded-full',
-                isLiveConnected ? 'bg-[#f97316] shadow-[0_0_8px_rgba(249,115,22,0.7)]' : 'animate-pulse bg-[#06d6f0]',
-              )}
-            />
             <span className="truncate" title={roomLabel ?? room}>
               {roomLabel ?? room}
             </span>
             {!focusMode && (
               <span
                 className="shrink-0 rounded bg-[#13202e] px-2 py-0.5 font-mono text-xs tabular-nums text-[#9db2c7]"
-                aria-label={`${participants.length} de ${MAX_ROOM_USERS} participantes`}
+                aria-label={inCallCountAria(participants.length, MAX_ROOM_USERS)}
               >
-                {participants.length} / {MAX_ROOM_USERS}
+                {inCallCount(participants.length, MAX_ROOM_USERS)}
               </span>
             )}
+            {/* T15: status da conexão (verde/amarelo/vermelho + Reconectar) no lugar dos avisos no chat */}
+            <CallConnectionStatus mediaReady={iceReady} className="font-normal" />
           </div>
         </div>
 
@@ -890,19 +927,20 @@ export function RoomView({
             </select>
           )}
 
-          <button
-            type="button"
-            onClick={toggleFullscreen}
-            aria-label={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
-            title={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
-            className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#1f3247] bg-[#0f1824] text-[#9db2c7] transition-colors hover:border-[#06d6f0]/60 hover:text-[#e6f1f8]"
-          >
-            {isFullscreen ? (
-              <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-              <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
-          </button>
+          <Tooltip content={isFullscreen ? TOOLTIPS.fullscreenExit : TOOLTIPS.fullscreenEnter}>
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              aria-label={isFullscreen ? TOOLTIPS.fullscreenExit : TOOLTIPS.fullscreenEnter}
+              className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#1f3247] bg-[#0f1824] text-[#9db2c7] transition-colors hover:border-[#06d6f0]/60 hover:text-[#e6f1f8]"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+            </button>
+          </Tooltip>
         </div>
       </header>
 
@@ -921,6 +959,25 @@ export function RoomView({
         )}
       </div>
 
+      {largeCallVisible && (
+        <div
+          role="status"
+          className="mx-4 mt-2.5 flex items-center gap-3 rounded-xl border border-velt-warning/40 bg-velt-warning/10 px-4 py-2 text-xs text-[#facc15]"
+        >
+          <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="flex-1">{LARGE_CALL_NOTICE}</span>
+          <button
+            type="button"
+            onClick={() => setLargeCallVisible(false)}
+            aria-label={TOOLTIPS.dismissNotice}
+            title={TOOLTIPS.dismissNotice}
+            className="shrink-0 rounded-md p-0.5 hover:bg-velt-warning/15"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
       {signaling.connectionStatus === 'rejected' && (
         <div
           role="alert"
@@ -934,6 +991,60 @@ export function RoomView({
         </div>
       )}
 
+      {/* Quem está compartilhando a tela (T37): você, com "Parar", ou os outros. */}
+      {(() => {
+        const banner = shareBanner(
+          isSharing,
+          participants.filter((p) => p.userId !== userId && p.screenStream).map((p) => p.nickname),
+        );
+        if (!banner) return null;
+        return (
+          <div
+            role="status"
+            className={cn(
+              'mx-4 mt-2.5 flex items-center gap-3 rounded-xl border px-4 py-2 text-xs',
+              banner.kind === 'self'
+                ? 'border-velt-live/60 bg-velt-live/10 text-[#fdba74]'
+                : 'border-[#1d3347] bg-[#0c131d] text-[#9db2c7]',
+            )}
+          >
+            <MonitorUp className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate">
+              {banner.kind === 'self'
+                ? SCREEN_SHARE_COPY.youAreSharing
+                : banner.names.map((name) => SCREEN_SHARE_COPY.someoneSharing(name)).join(' · ')}
+            </span>
+            {banner.kind === 'self' && (
+              <Button size="sm" variant="danger" onClick={share.stop}>
+                <MonitorOff className="h-3.5 w-3.5" aria-hidden="true" />
+                {SCREEN_SHARE_COPY.stop}
+              </Button>
+            )}
+          </div>
+        );
+      })()}
+
+      {shareNotice && (
+        <div
+          role="status"
+          className="mx-4 mt-2.5 flex items-center gap-3 rounded-xl border border-[#192b3d] bg-[#0c131d] px-4 py-2 text-xs text-[#9db2c7]"
+        >
+          <Info className="h-4 w-4 shrink-0 text-[#06d6f0]" aria-hidden="true" />
+          <span className="flex-1">
+            {shareNotice === 'cancelled'
+              ? SCREEN_SHARE_COPY.pickerCancelled
+              : shareNotice === 'audio-unsupported'
+                ? SCREEN_SHARE_COPY.systemAudioUnsupported
+                : audioHint(share.audio)}
+          </span>
+          <Tooltip content={TOOLTIPS.dismissNotice}>
+            <button type="button" onClick={dismissShareStartNotice} aria-label={TOOLTIPS.dismissNotice} className="rounded p-1 hover:bg-white/5">
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </Tooltip>
+        </div>
+      )}
+
       {share.state.error && (
         <div
           role="alert"
@@ -941,9 +1052,11 @@ export function RoomView({
         >
           <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span className="flex-1">{share.state.error}</span>
-          <button type="button" onClick={share.dismiss} aria-label="Fechar aviso" className="rounded p-1 hover:bg-velt-error/10">
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+          <Tooltip content={TOOLTIPS.dismissNotice}>
+            <button type="button" onClick={share.dismiss} aria-label={TOOLTIPS.dismissNotice} className="rounded p-1 hover:bg-velt-error/10">
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
       )}
 
@@ -954,9 +1067,11 @@ export function RoomView({
         >
           <MonitorOff className="h-4 w-4 shrink-0 text-[#06d6f0]" aria-hidden="true" />
           <span className="flex-1">O compartilhamento de tela foi encerrado pelo navegador ou pelo sistema.</span>
-          <button type="button" onClick={share.dismiss} aria-label="Fechar aviso" className="rounded p-1 hover:bg-white/5">
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+          <Tooltip content={TOOLTIPS.dismissNotice}>
+            <button type="button" onClick={share.dismiss} aria-label={TOOLTIPS.dismissNotice} className="rounded p-1 hover:bg-white/5">
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
       )}
 
@@ -1096,18 +1211,54 @@ export function RoomView({
               <span>Participantes ({participants.length})</span>
             </button>
 
-            <button
-              type="button"
-              onClick={closeSidePanel}
-              aria-label="Fechar painel lateral"
-              className="mr-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#8ba1b8] transition-colors hover:bg-white/5 hover:text-[#e6f1f8] lg:hidden"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
+            <Tooltip content={TOOLTIPS.closeSidePanel}>
+              <button
+                type="button"
+                onClick={closeSidePanel}
+                aria-label={TOOLTIPS.closeSidePanel}
+                className="mr-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#8ba1b8] transition-colors hover:bg-white/5 hover:text-[#e6f1f8] lg:hidden"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </Tooltip>
           </div>
 
           {/* Conteúdo da aba Chat (mantido montado para preservar rascunho/scroll) */}
           <div className={cn('min-h-0 flex-1 flex-col', sideTab === 'chat' ? 'flex' : 'hidden')}>
+            {/* Aviso fixo (T15/T24/T7): diz se o chat fica salvo (com conta) ou some ao sair (anônimo). */}
+            <p className="flex shrink-0 items-start gap-2 border-b border-[#172433] bg-[#0c131d] px-3 py-2 text-[11px] leading-snug text-[#9db2c7]">
+              <Info className="mt-px h-3.5 w-3.5 shrink-0 text-[#06d6f0]" aria-hidden="true" />
+              <span>{chat.mode === 'persisted' ? CALL_CHAT_SAVED_NOTICE : CALL_CHAT_NOTICE}</span>
+            </p>
+            {/* Erros do chat salvo (carga, envio, tempo real): visíveis no painel (T25). */}
+            {chat.problem && (
+              <div
+                role="alert"
+                className="flex shrink-0 items-start gap-2 border-b border-velt-error/30 bg-velt-error/10 px-3 py-2 text-[11px] leading-snug text-velt-error"
+              >
+                <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 flex-1">{chat.problem.text}</span>
+                {chat.problem.action === 'reload' ? (
+                  <button
+                    type="button"
+                    onClick={chat.reload}
+                    className="shrink-0 rounded-md px-1.5 py-0.5 font-semibold underline-offset-2 hover:underline"
+                  >
+                    {ERRORS.callChatLoadFailed.action}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={chat.dismissProblem}
+                    aria-label={TOOLTIPS.dismissNotice}
+                    title={TOOLTIPS.dismissNotice}
+                    className="shrink-0 rounded-md p-0.5 hover:bg-velt-error/15"
+                  >
+                    <X className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
             <ChatMessageList
               entries={chat.entries}
               unread={chat.unread}
@@ -1135,7 +1286,13 @@ export function RoomView({
                     className="flex items-center justify-between gap-2 rounded-xl border border-[#152232] bg-[#0f1924] px-2.5 py-2"
                   >
                     <div className="flex min-w-0 items-center gap-2">
-                      <Avatar name={p.nickname} size={24} decorative className="border-[#0f1924]" />
+                      <Avatar
+                        name={p.nickname}
+                        size={24}
+                        src={memberAvatars?.get(p.userId) ?? null}
+                        decorative
+                        className="border-[#0f1924]"
+                      />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <span className="truncate font-medium text-[#e6f1f8]">
@@ -1155,7 +1312,11 @@ export function RoomView({
                       <PeerLatencyBadge peerConnection={p.peerConnection} isLocal={isLocal} />
                       {!isLocal && <ParticipantVolume nickname={p.nickname} />}
                       {p.isMuted && (
-                        <MicOff className="h-3.5 w-3.5 text-[#f87171]" aria-label="Microfone mutado" />
+                        <Tooltip content={TOOLTIPS.participantMuted}>
+                          <span role="img" aria-label={peerMuted(p.nickname)} className="inline-flex">
+                            <MicOff className="h-3.5 w-3.5 text-[#f87171]" aria-hidden="true" />
+                          </span>
+                        </Tooltip>
                       )}
                     </div>
                   </div>
@@ -1174,7 +1335,6 @@ export function RoomView({
         onToggleCamera={onToggleCamera}
         onOpenDevices={onOpenDevices}
         onLeave={onLeave}
-        connectionStatus={iceReady ? signaling.connectionStatus : 'connecting'}
         globalShortcuts={globalShortcuts}
         onHideToTray={onHideToTray}
         ptt={ptt}

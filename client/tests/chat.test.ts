@@ -2,8 +2,25 @@
 // Rodar: npm run test:unit  (node --test, TypeScript nativo do Node >= 23.6)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
 
-import {
+import type { ChatClock, ChatEntry, ChatMessageEntry } from '../src/services/chat.ts';
+
+// chat.ts importa copy/systemLines sem extensão (padrão do Vite): o Node precisa do `.ts`.
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (
+      context.parentURL?.includes('/client/src/') &&
+      (specifier.startsWith('./') || specifier.startsWith('../')) &&
+      !specifier.endsWith('.ts')
+    ) {
+      return nextResolve(`${specifier}.ts`, context);
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+const {
   CHAT_HISTORY_LIMIT,
   CHAT_MAX_LENGTH,
   CHAT_OUTBOX_LIMIT,
@@ -18,10 +35,9 @@ import {
   sanitizeChatText,
   sanitizeNickname,
   TokenBucket,
-  type ChatClock,
-  type ChatEntry,
-  type ChatMessageEntry,
-} from '../src/services/chat.ts';
+} = await import('../src/services/chat.ts');
+type ChatSession = InstanceType<typeof ChatSession>;
+type TokenBucket = InstanceType<typeof TokenBucket>;
 
 // ---------------------------------------------------------------------------
 // Relógio falso e "servidor" falso
@@ -303,8 +319,9 @@ test('offline: mensagem fica pendente e sai ao reconectar, no ritmo do limite', 
   clock.advance(CHAT_SYNC_WINDOW_MS);
 
   ana.drop();
-  assert.ok(systems(ana.session.getSnapshot().entries).includes('Conexão perdida. Tentando reconectar…'));
-  assert.ok(systems(bia.session.getSnapshot().entries).includes('Ana saiu da sala.'));
+  // A queda não vira linha no chat (vai para o indicador de status).
+  assert.ok(!systems(ana.session.getSnapshot().entries).some((t) => t.includes('Conexão')));
+  assert.ok(systems(bia.session.getSnapshot().entries).includes('Ana saiu da sala'));
 
   for (let i = 0; i < 8; i++) assert.equal(ana.session.send(`offline ${i}`).ok, true);
   assert.ok(messages(ana.session.getSnapshot().entries).every((m) => m.status === 'pending'));
@@ -312,7 +329,7 @@ test('offline: mensagem fica pendente e sai ao reconectar, no ritmo do limite', 
 
   clock.advance(2_000);
   ana.connect('a2'); // reconexão = id novo (protocol.md)
-  assert.ok(systems(ana.session.getSnapshot().entries).includes('Conexão restabelecida.'));
+  assert.ok(!systems(ana.session.getSnapshot().entries).some((t) => t.includes('Conexão')));
   // Rajada local de 5 sai já; o resto a 1/s.
   assert.equal(room.wire.length, CHAT_RATE_BURST);
   clock.advance(3_000);
@@ -324,6 +341,28 @@ test('offline: mensagem fica pendente e sai ao reconectar, no ritmo do limite', 
     Array.from({ length: 8 }, (_, i) => `offline ${i}`),
   );
   assert.equal(messages(bia.session.getSnapshot().entries)[0].author, 'Ana');
+});
+
+test('quedas repetidas não geram linhas no chat e a pendente sai ao reconectar', () => {
+  const clock = new FakeClock();
+  const room = new FakeRoom(clock);
+  const ana = participant(room, 'a0', 'Ana');
+  ana.connect();
+  clock.advance(CHAT_SYNC_WINDOW_MS);
+  const before = systems(ana.session.getSnapshot().entries).length;
+
+  for (let i = 1; i <= 10; i++) {
+    ana.drop();
+    clock.advance(1_000);
+    ana.connect(`a${i}`);
+  }
+  assert.equal(systems(ana.session.getSnapshot().entries).length, before, 'nenhuma linha nova de sistema');
+
+  ana.drop();
+  assert.equal(ana.session.send('oi').ok, true);
+  assert.equal(messages(ana.session.getSnapshot().entries)[0].status, 'pending');
+  ana.connect('a11');
+  assert.equal(messages(ana.session.getSnapshot().entries)[0].status, 'sent');
 });
 
 test('pendente por mais que o limite vira "não enviada"; tentar de novo reenvia no fim', () => {
@@ -394,16 +433,16 @@ test('sync inicial vira "Também aqui", não uma série de "entrou"', () => {
 
   assert.deepEqual(systems(a.session.getSnapshot().entries), [
     'Você entrou na sala. Ninguém mais por aqui ainda.',
-    'Bia entrou na sala.',
-    'Caio entrou na sala.',
+    'Bia entrou na sala',
+    'Caio entrou na sala',
   ]);
   assert.deepEqual(systems(c.session.getSnapshot().entries), ['Você entrou na sala. Também aqui: Ana, Bia.']);
 
   room.leave('b');
-  assert.equal(systems(a.session.getSnapshot().entries).at(-1), 'Bia saiu da sala.');
+  assert.equal(systems(a.session.getSnapshot().entries).at(-1), 'Bia saiu da sala');
   // user-left de id desconhecido é ignorado.
   a.session.handleUserLeft('fantasma');
-  assert.equal(systems(a.session.getSnapshot().entries).at(-1), 'Bia saiu da sala.');
+  assert.equal(systems(a.session.getSnapshot().entries).at(-1), 'Bia saiu da sala');
 });
 
 // ---------------------------------------------------------------------------
@@ -430,6 +469,62 @@ test('não lidas contam só mensagens dos outros fora da vista e zeram ao ver', 
   ana.session.setViewing(false);
   bia.session.send('4');
   assert.equal(ana.session.getSnapshot().unread, 1);
+});
+
+test('entrada de alguém conta como não lida com o painel fechado (e não com ele aberto)', () => {
+  const clock = new FakeClock();
+  const room = new FakeRoom(clock);
+  const ana = participant(room, 'a', 'Ana');
+  ana.connect();
+  clock.advance(CHAT_SYNC_WINDOW_MS);
+
+  participant(room, 'b', 'Bia').connect();
+  assert.equal(ana.session.getSnapshot().unread, 1);
+
+  ana.session.setViewing(true);
+  participant(room, 'c', 'Caio').connect();
+  assert.equal(ana.session.getSnapshot().unread, 0);
+});
+
+test('entrada durante a sincronização inicial não conta nem dispara aviso; depois, dispara entrada e saída', () => {
+  const clock = new FakeClock();
+  const events: string[] = [];
+  const session = new ChatSession({
+    clock,
+    transport: { send: () => true },
+    onParticipantEvent: (e) => events.push(`${e.kind}:${e.userId}:${e.name}`),
+  });
+  session.handleOpen();
+  session.handleUserJoined('b', 'Bia'); // já estava na sala
+  assert.equal(session.getSnapshot().unread, 0);
+  assert.deepEqual(events, []);
+
+  clock.advance(CHAT_SYNC_WINDOW_MS);
+  session.handleUserJoined('c', 'Caio');
+  session.handleUserLeft('b');
+  session.handleUserLeft('desconhecido'); // nunca visto: nada
+  assert.deepEqual(events, ['joined:c:Caio', 'left:b:Bia']);
+});
+
+test('um onParticipantEvent que lança erro não quebra o chat', () => {
+  const clock = new FakeClock();
+  const session = new ChatSession({
+    clock,
+    transport: { send: () => true },
+    onParticipantEvent: () => {
+      throw new Error('boom');
+    },
+  });
+  session.handleOpen();
+  clock.advance(CHAT_SYNC_WINDOW_MS);
+  const original = console.error;
+  console.error = () => undefined;
+  try {
+    session.handleUserJoined('c', 'Caio');
+  } finally {
+    console.error = original;
+  }
+  assert.ok(systems(session.getSnapshot().entries).includes('Caio entrou na sala'));
 });
 
 test('histórico da sessão: preservado na reconexão e limitado em memória', () => {

@@ -149,8 +149,7 @@ func (a *API) createInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Per account, after the permission check so strangers cannot spend it.
-	if !a.inviteRate.Allow(claims.UserID, time.Now()) {
-		writeError(w, http.StatusTooManyRequests, "convites demais em pouco tempo, aguarde um pouco")
+	if !allowOr429(w, a.inviteRate, claims.UserID, "convites demais em pouco tempo, aguarde um pouco") {
 		return
 	}
 
@@ -305,6 +304,10 @@ type acceptResponse struct {
 // Someone who is already a member gets the server back without spending a use.
 func (a *API) acceptInvite(w http.ResponseWriter, r *http.Request) {
 	claims, _ := auth.FromContext(r.Context())
+	// Per account, on top of the per-IP budget of the route.
+	if !allowOr429(w, a.inviteAcceptRate, claims.UserID, "convites aceitos demais em pouco tempo, aguarde um pouco") {
+		return
+	}
 	code, ok := normalizeCode(r.PathValue("code"))
 	if !ok {
 		writeError(w, http.StatusNotFound, inviteInvalidMessage)

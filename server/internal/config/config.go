@@ -74,6 +74,21 @@ type Config struct {
 	// channels per account (REST). 0 = unlimited.
 	ChannelMessageRate  float64
 	ChannelMessageBurst int
+
+	// Per-account (or per-e-mail) limits of the REST API, in tokens per second
+	// and burst (protocol.md, "Limites de taxa"). 0 = unlimited.
+	LoginEmailRate    float64 // failed logins per e-mail
+	LoginEmailBurst   int
+	ServerCreateRate  float64
+	ServerCreateBurst int
+	ServerEditRate    float64
+	ServerEditBurst   int
+	InviteAcceptRate  float64
+	InviteAcceptBurst int
+	AvatarRate        float64 // uploads and removals share it
+	AvatarBurst       int
+	ExportRate        float64 // chat exports
+	ExportBurst       int
 }
 
 // Defaults sized for a mesh of at most 6 people per room. One join produces
@@ -90,7 +105,8 @@ const (
 	defaultJoinRate            = 2
 	defaultJoinBurst           = 30
 	defaultTURNTTL             = 12 * time.Hour
-	defaultJWTTTL              = 7 * 24 * time.Hour
+	// Access token lifetime; sessions renew it with the refresh token.
+	defaultJWTTTL              = 15 * time.Minute
 	defaultAuthRate            = 0.5 // one login/register every 2 s per IP, after the burst
 	defaultAuthBurst           = 10
 	defaultAppURL              = "http://localhost:5173"
@@ -98,6 +114,18 @@ const (
 	defaultInviteBurst         = 10
 	defaultChannelMessageRate  = 2 // messages per second per account, after the burst
 	defaultChannelMessageBurst = 10
+	defaultLoginEmailRate      = 5.0 / (15 * 60) // 5 failures per 15 min per e-mail
+	defaultLoginEmailBurst     = 5
+	defaultServerCreateRate    = 10.0 / 3600 // 10 per hour per account
+	defaultServerCreateBurst   = 10
+	defaultServerEditRate      = 30.0 / 3600 // 30 per hour per account
+	defaultServerEditBurst     = 30
+	defaultInviteAcceptRate    = 20.0 / 3600 // 20 per hour per account
+	defaultInviteAcceptBurst   = 20
+	defaultAvatarRate          = 5.0 / 60 // 5 per minute per account
+	defaultAvatarBurst         = 5
+	defaultExportRate          = 5.0 / 3600 // 5 chat exports per hour per account
+	defaultExportBurst         = 5
 	minJWTSecretLength         = 32
 	defaultSTUN                = "stun:stun.l.google.com:19302"
 )
@@ -107,20 +135,20 @@ const (
 func Load(getenv func(string) string) (Config, error) {
 	p := parser{getenv: getenv}
 	cfg := Config{
-		Port:                p.str("PORT", defaultPort),
-		Production:          strings.EqualFold(p.str("VELT_ENV", "development"), "production"),
-		AllowedOrigins:      p.list("ALLOWED_ORIGINS"),
-		GoogleClientIDs:     p.list("GOOGLE_CLIENT_ID"),
-		TrustProxy:          p.boolean("TRUST_PROXY", false),
-		MaxConnections:      p.integer("MAX_CONNECTIONS", defaultMaxConnections),
-		MaxConnectionsPerIP: p.integer("MAX_CONNECTIONS_PER_IP", defaultMaxConnectionsPerIP),
-		MaxRooms:            p.integer("MAX_ROOMS", defaultMaxRooms),
-		MessageRate:         p.number("MESSAGE_RATE", defaultMessageRate),
-		MessageBurst:        p.integer("MESSAGE_BURST", defaultMessageBurst),
-		ChatRate:            p.number("CHAT_RATE", defaultChatRate),
-		ChatBurst:           p.integer("CHAT_BURST", defaultChatBurst),
-		JoinRate:            p.number("JOIN_RATE", defaultJoinRate),
-		JoinBurst:           p.integer("JOIN_BURST", defaultJoinBurst),
+		Port:                   p.str("PORT", defaultPort),
+		Production:             strings.EqualFold(p.str("VELT_ENV", "development"), "production"),
+		AllowedOrigins:         p.list("ALLOWED_ORIGINS"),
+		GoogleClientIDs:        p.list("GOOGLE_CLIENT_ID"),
+		TrustProxy:             p.boolean("TRUST_PROXY", false),
+		MaxConnections:         p.integer("MAX_CONNECTIONS", defaultMaxConnections),
+		MaxConnectionsPerIP:    p.integer("MAX_CONNECTIONS_PER_IP", defaultMaxConnectionsPerIP),
+		MaxRooms:               p.integer("MAX_ROOMS", defaultMaxRooms),
+		MessageRate:            p.number("MESSAGE_RATE", defaultMessageRate),
+		MessageBurst:           p.integer("MESSAGE_BURST", defaultMessageBurst),
+		ChatRate:               p.number("CHAT_RATE", defaultChatRate),
+		ChatBurst:              p.integer("CHAT_BURST", defaultChatBurst),
+		JoinRate:               p.number("JOIN_RATE", defaultJoinRate),
+		JoinBurst:              p.integer("JOIN_BURST", defaultJoinBurst),
 		STUNURLs:               p.listDefault("STUN_URLS", []string{defaultSTUN}),
 		TURNURLs:               p.list("TURN_URLS"),
 		TURNSecret:             strings.TrimSpace(getenv("TURN_SECRET")),
@@ -139,6 +167,18 @@ func Load(getenv func(string) string) (Config, error) {
 		InviteBurst:            p.integer("INVITE_BURST", defaultInviteBurst),
 		ChannelMessageRate:     p.number("CHANNEL_MESSAGE_RATE", defaultChannelMessageRate),
 		ChannelMessageBurst:    p.integer("CHANNEL_MESSAGE_BURST", defaultChannelMessageBurst),
+		LoginEmailRate:         p.number("LOGIN_EMAIL_RATE", defaultLoginEmailRate),
+		LoginEmailBurst:        p.integer("LOGIN_EMAIL_BURST", defaultLoginEmailBurst),
+		ServerCreateRate:       p.number("SERVER_CREATE_RATE", defaultServerCreateRate),
+		ServerCreateBurst:      p.integer("SERVER_CREATE_BURST", defaultServerCreateBurst),
+		ServerEditRate:         p.number("SERVER_EDIT_RATE", defaultServerEditRate),
+		ServerEditBurst:        p.integer("SERVER_EDIT_BURST", defaultServerEditBurst),
+		InviteAcceptRate:       p.number("INVITE_ACCEPT_RATE", defaultInviteAcceptRate),
+		InviteAcceptBurst:      p.integer("INVITE_ACCEPT_BURST", defaultInviteAcceptBurst),
+		AvatarRate:             p.number("AVATAR_RATE", defaultAvatarRate),
+		AvatarBurst:            p.integer("AVATAR_BURST", defaultAvatarBurst),
+		ExportRate:             p.number("EXPORT_RATE", defaultExportRate),
+		ExportBurst:            p.integer("EXPORT_BURST", defaultExportBurst),
 	}
 
 	for _, origin := range cfg.AllowedOrigins {

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"fmt"
 	"log"
+	"net/http"
 	"net/url"
 	"os"
 	"strings"
@@ -145,11 +146,13 @@ func TestPasswordBruteForceIsThrottled(t *testing.T) {
 		c, _ := dialStatus(t, srv, qp("r", "x", "errada"), nil)
 		expectClose(t, c, models.CloseWrongPassword)
 	}
-	// Blocked now: even the right password gets 1013 (not 4004), so the
-	// answer reveals nothing, and a real client simply retries later.
+	// Blocked now: even the right password gets 503 before the upgrade (not
+	// 4004), so the answer reveals nothing, and a real client simply retries
+	// later with a growing backoff.
 	for _, pw := range []string{"errada", "s3nha"} {
-		c, _ := dialStatus(t, srv, qp("r", "y", pw), nil)
-		expectClose(t, c, websocket.CloseTryAgainLater)
+		if _, status := dialStatus(t, srv, qp("r", "y", pw), nil); status != http.StatusServiceUnavailable {
+			t.Fatalf("password %q while blocked: want 503, got %d", pw, status)
+		}
 	}
 	// Joins without a password are not affected.
 	if c, _ := dialStatus(t, srv, q("aberta", "z"), nil); c == nil {
@@ -174,8 +177,12 @@ func TestConcurrentWrongPasswordsAreBounded(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			u := "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws?" + qp("r", fmt.Sprintf("x%d", i), "errada")
-			c, _, err := websocket.DefaultDialer.Dial(u, nil)
+			c, resp, err := websocket.DefaultDialer.Dial(u, nil)
 			if err != nil {
+				if resp != nil {
+					codes <- resp.StatusCode // blocked: 503 before the upgrade
+					return
+				}
 				codes <- -1
 				return
 			}
@@ -196,8 +203,8 @@ func TestConcurrentWrongPasswordsAreBounded(t *testing.T) {
 	for code := range codes {
 		got[code]++
 	}
-	if got[models.CloseWrongPassword] != 2 || got[websocket.CloseTryAgainLater] != attempts-2 {
-		t.Fatalf("want 2 checked (4004) and %d blocked (1013), got %v", attempts-2, got)
+	if got[models.CloseWrongPassword] != 2 || got[http.StatusServiceUnavailable] != attempts-2 {
+		t.Fatalf("want 2 checked (4004) and %d blocked (503), got %v", attempts-2, got)
 	}
 }
 

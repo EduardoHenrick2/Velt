@@ -20,3 +20,14 @@ export const MAX_ROOM_USERS = 6;
 export function isRoomFull(participants: number): boolean {
   return participants >= MAX_ROOM_USERS;
 }
+
+/**
+ * Acima disto a malha de conexões diretas pesa (cada pessoa envia o próprio
+ * vídeo para todas as outras). Não bloqueia nada: só um aviso, uma vez por chamada.
+ */
+export const DIRECT_CALL_COMFORT_LIMIT = 4;
+
+/** Mostrar o aviso "funciona melhor com até 4 pessoas"? Só uma vez por sessão de chamada. */
+export function shouldShowLargeCallNotice(participants: number, alreadyShown: boolean): boolean {
+  return !alreadyShown && participants > DIRECT_CALL_COMFORT_LIMIT;
+}

@@ -16,7 +16,12 @@ export interface AuthUser {
 }
 
 export interface AuthResponse {
+  /** Access token (JWT, ~15 min). */
   token: string;
+  /** Refresh token da sessão (protocol.md, "Sessão e renovação"). Opcional: servidores antigos não mandam. */
+  refreshToken?: string;
+  /** Validade do access token (RFC3339). */
+  expiresAt?: string;
   user: AuthUser;
 }
 

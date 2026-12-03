@@ -329,7 +329,7 @@ const PRESENCE_META_MAP: Record<PresenceMode, PresenceStatusMeta> = {
     label: 'Online',
     badge: 'Disponível',
     silenceNonCritical: false,
-    description: 'Visível para todos os contatos e pronto para chamadas P2P.',
+    description: 'Visível para todos os contatos e pronto para chamadas.',
   },
   focused: {
     mode: 'focused',

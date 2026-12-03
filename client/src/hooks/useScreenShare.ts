@@ -8,7 +8,9 @@ import {
   displayMediaOptions,
   IDLE_SHARE,
   isScreenShareSupported,
+  shareNoticeAfterStart,
   type AudioCapability,
+  type ShareNotice,
   type ScreenShareController,
   type ScreenShareState,
   type StartResult,
@@ -25,6 +27,9 @@ export interface UseScreenShareResult {
   stop: () => void;
   /** Esconde o último erro/aviso de fim. */
   dismiss: () => void;
+  /** Aviso depois de tentar compartilhar (cancelou, sem áudio...). null = nada. */
+  notice: ShareNotice | null;
+  dismissNotice: () => void;
 }
 
 /**
@@ -41,6 +46,7 @@ export function useScreenShare(): UseScreenShareResult {
     typeof navigator !== 'undefined' ? audioCapability(navigator.userAgent) : 'none',
   );
   const [state, setState] = useState<ScreenShareState<MediaStream>>(IDLE_SHARE);
+  const [notice, setNotice] = useState<ShareNotice | null>(null);
   const controllerRef = useRef<ScreenShareController<MediaStream> | null>(null);
 
   // Criado no efeito (não no render): no StrictMode o primeiro é descartado e
@@ -62,6 +68,7 @@ export function useScreenShare(): UseScreenShareResult {
     if (!controller || !supported) return 'failed';
     const result = await controller.start(audio !== 'none');
     const current = controller.getState();
+    setNotice(shareNoticeAfterStart(result, audio, current.hasAudio));
     debugLog(
       `[Velt] Screen: ${result}${current.stream ? ` (${current.surface ?? 'unknown'}, ${current.hasAudio ? 'with' : 'no'} audio)` : ''}`,
     );
@@ -70,11 +77,14 @@ export function useScreenShare(): UseScreenShareResult {
 
   const stop = useCallback((): void => {
     controllerRef.current?.stop('user');
+    setNotice(null);
   }, []);
+
+  const dismissNotice = useCallback((): void => setNotice(null), []);
 
   const dismiss = useCallback((): void => {
     setState((prev) => (prev.error || prev.endedBy ? { ...prev, error: null, endedBy: null } : prev));
   }, []);
 
-  return { supported, audio, state, start, stop, dismiss };
+  return { supported, audio, state, start, stop, dismiss, notice, dismissNotice };
 }

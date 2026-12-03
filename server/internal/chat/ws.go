@@ -73,8 +73,8 @@ func NewWebSocket(o WSOptions) http.Handler {
 
 func (h *wsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ip := limit.ClientIP(r, h.TrustProxy)
-	if !h.ConnRate.Allow(ip, time.Now()) {
-		http.Error(w, "too many connection attempts", http.StatusTooManyRequests)
+	if ok, wait := h.ConnRate.AllowAt(ip, time.Now()); !ok {
+		limit.TooManyRequests(w, wait, "too many connection attempts")
 		return
 	}
 	if h.Conns != nil {
@@ -97,6 +97,8 @@ func (h *wsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	client := NewClient(claims.UserID, claims.Username)
+	client.SessionID = claims.SessionID
+	h.Hub.Register(client)
 	writerDone := make(chan struct{})
 	go func() {
 		defer close(writerDone)
@@ -213,7 +215,7 @@ func (h *wsHandler) subscribe(c *Client, rawID string) {
 		c.Enqueue(encode(errorEvent{Type: eventError, ChannelID: id, Code: codeNotFound, Message: "canal não encontrado"}))
 		return
 	case errors.Is(err, ErrNotText):
-		c.Enqueue(encode(errorEvent{Type: eventError, ChannelID: id, Code: codeInvalid, Message: "canal de voz não tem chat"}))
+		c.Enqueue(encode(errorEvent{Type: eventError, ChannelID: id, Code: codeInvalid, Message: "este canal não tem chat"}))
 		return
 	case err != nil:
 		log.Printf("chat: check access user=%q channel=%q: %v", c.UserID, id, err)
@@ -271,7 +273,10 @@ func (h *wsHandler) writePump(conn *websocket.Conn, c *Client) {
 		case <-c.Done():
 			_ = conn.SetWriteDeadline(time.Now().Add(models.WriteWait))
 			code, reason := websocket.CloseNormalClosure, ""
-			if c.Overflowed() {
+			switch {
+			case c.Revoked():
+				code, reason = models.CloseUnauthorized, "session revoked"
+			case c.Overflowed():
 				// 1013 is not fatal: the client reconnects and resyncs from REST.
 				code, reason = websocket.CloseTryAgainLater, "slow consumer"
 			}

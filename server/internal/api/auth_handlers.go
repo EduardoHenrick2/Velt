@@ -14,6 +14,7 @@ import (
 
 	"velt/server/internal/auth"
 	"velt/server/internal/models"
+	"velt/server/internal/session"
 )
 
 const (
@@ -39,9 +40,13 @@ type loginRequest struct {
 	Password string `json:"password"`
 }
 
+// authResponse is AuthResponse of protocol.md ("Sessão e renovação"): the
+// access token, the refresh token of the session and the access expiry.
 type authResponse struct {
-	Token string      `json:"token"`
-	User  models.User `json:"user"`
+	Token        string      `json:"token"`
+	RefreshToken string      `json:"refreshToken"`
+	ExpiresAt    time.Time   `json:"expiresAt"`
+	User         models.User `json:"user"`
 }
 
 // validateRegistration returns the normalized username and e-mail, or the
@@ -99,7 +104,7 @@ func (a *API) register(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "create user", err)
 		return
 	}
-	a.respondWithToken(w, http.StatusCreated, user)
+	a.respondWithToken(w, r, http.StatusCreated, user)
 }
 
 // login checks the credentials. Unknown e-mail and wrong password answer the
@@ -117,6 +122,12 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "credenciais inválidas")
 		return
 	}
+	// Budget per e-mail, besides the per-IP one: only failures count. The
+	// token is taken BEFORE the lookup and given back on success, so existing
+	// and unknown e-mails behave the same (protocol.md, "Limites de taxa").
+	if !allowOr429(w, a.loginEmailRate, email, tooManyAttemptsMessage) {
+		return
+	}
 	var user models.User
 	err := a.db.WithContext(r.Context()).Where("email = ?", email).Take(&user).Error
 	switch {
@@ -125,6 +136,7 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "credenciais inválidas")
 		return
 	case err != nil:
+		a.loginEmailRate.Refund(email) // our failure, not theirs
 		serverError(w, "find user", err)
 		return
 	}
@@ -132,16 +144,30 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "credenciais inválidas")
 		return
 	}
-	a.respondWithToken(w, http.StatusOK, user)
+	a.loginEmailRate.Refund(email)
+	a.respondWithToken(w, r, http.StatusOK, user)
 }
 
-func (a *API) respondWithToken(w http.ResponseWriter, status int, user models.User) {
-	token, err := a.tokens.Issue(user.ID, user.Username)
+// respondWithToken opens a session for the account (login, registration,
+// Google) and answers with the access token and the session's refresh token.
+func (a *API) respondWithToken(w http.ResponseWriter, r *http.Request, status int, user models.User) {
+	grant, err := a.sessions.Start(r.Context(), user.ID)
+	if err != nil {
+		serverError(w, "start session", err)
+		return
+	}
+	a.answerSession(w, status, user, grant)
+}
+
+// answerSession signs an access token in the grant's session and writes
+// AuthResponse.
+func (a *API) answerSession(w http.ResponseWriter, status int, user models.User, grant session.Grant) {
+	token, expires, err := a.tokens.IssueSession(user.ID, user.Username, grant.FamilyID)
 	if err != nil {
 		serverError(w, "issue token", err)
 		return
 	}
-	writeJSON(w, status, authResponse{Token: token, User: user})
+	writeJSON(w, status, authResponse{Token: token, RefreshToken: grant.Token, ExpiresAt: expires.UTC(), User: user})
 }
 
 // me returns the signed-in account. The client calls it at startup to learn

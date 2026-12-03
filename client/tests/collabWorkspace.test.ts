@@ -60,7 +60,8 @@ registerHooks({
   },
 });
 
-import {
+// Dinâmico: collabWorkspace.ts importa collabCodeLock sem extensão (resolvido pelo hook acima).
+const {
   DEFAULT_CODE_SNIPPETS,
   applyCodePatch,
   applyRemotePacket,
@@ -71,7 +72,7 @@ import {
   getStrokeSamplingConfig,
   offsetToLineCol,
   sampleStrokePoints,
-} from '../src/services/collabWorkspace.ts';
+} = await import('../src/services/collabWorkspace.ts');
 
 const peerMeshMod = await import('../src/services/peerMesh.ts');
 const { createPeerMesh, parseCollabPacket, serializeCollabPacket } = peerMeshMod;
@@ -596,4 +597,93 @@ test('createPeerMesh não quebra se mock RTCPeerConnection não tiver createData
 
   assert.equal(mesh.sendCollabData('{"kind":"wb:clear","authorName":"X","ts":1}'), 0);
   mesh.closeAll(false);
+});
+
+// ---------------------------------------------------------------------------
+// Concorrência (T36): quadro append-only com lápides e código com trava
+// ---------------------------------------------------------------------------
+
+const strokePacket = (id: string, ts = 1): CollabPacket => ({
+  kind: 'wb:stroke',
+  stroke: {
+    id,
+    authorId: 'x',
+    authorName: 'X',
+    tool: 'pen',
+    color: '#06d6f0',
+    width: 4,
+    points: [
+      { x: 0, y: 0 },
+      { x: 10, y: 10 },
+    ],
+    createdAt: ts,
+  },
+  ts,
+});
+
+test('quadro: traços duplicados e de duas pessoas ao mesmo tempo ficam todos, uma vez cada', () => {
+  let a = createInitialCollabState({ now: 0 });
+  let b = createInitialCollabState({ now: 0 });
+  // Ana e Bia desenham ao mesmo tempo; cada uma recebe o traço da outra (e um duplicado).
+  a = applyRemotePacket(a, 'ana', strokePacket('s-ana'));
+  b = applyRemotePacket(b, 'bia', strokePacket('s-bia'));
+  a = applyRemotePacket(a, 'bia', strokePacket('s-bia'));
+  b = applyRemotePacket(b, 'ana', strokePacket('s-ana'));
+  a = applyRemotePacket(a, 'bia', strokePacket('s-bia'));
+  assert.deepEqual(a.strokes.map((s) => s.id).sort(), ['s-ana', 's-bia']);
+  assert.deepEqual(b.strokes.map((s) => s.id).sort(), ['s-ana', 's-bia']);
+});
+
+test('quadro: desfazer que chega antes do traço (fora de ordem) não deixa o traço voltar', () => {
+  let s = createInitialCollabState({ now: 0 });
+  s = applyRemotePacket(s, 'ana', { kind: 'wb:undo', strokeId: 's1', authorName: 'Ana', ts: 2 });
+  s = applyRemotePacket(s, 'ana', strokePacket('s1'));
+  assert.equal(s.strokes.length, 0);
+});
+
+test('quadro: limpar só apaga o que quem limpou via; traço simultâneo de outra pessoa fica', () => {
+  let s = createInitialCollabState({ now: 0 });
+  s = applyRemotePacket(s, 'ana', strokePacket('velho'));
+  s = applyRemotePacket(s, 'bia', strokePacket('novo-da-bia')); // Ana ainda não tinha visto
+  s = applyRemotePacket(s, 'ana', { kind: 'wb:clear', authorName: 'Ana', ts: 5, strokeIds: ['velho'], noteIds: [] });
+  assert.deepEqual(s.strokes.map((x) => x.id), ['novo-da-bia']);
+  // O "velho" reenviado (sync atrasado) não volta.
+  s = applyRemotePacket(s, 'ana', strokePacket('velho'));
+  assert.deepEqual(s.strokes.map((x) => x.id), ['novo-da-bia']);
+});
+
+test('quadro: limpar de cliente antigo (sem lista) apaga tudo', () => {
+  let s = createInitialCollabState({ now: 0 });
+  s = applyRemotePacket(s, 'ana', strokePacket('a'));
+  s = applyRemotePacket(s, 'ana', { kind: 'wb:clear', authorName: 'Ana', ts: 5 });
+  assert.equal(s.strokes.length, 0);
+});
+
+test('código: edição de quem não tem a trava é ignorada; quem sai solta a trava', () => {
+  let s = createInitialCollabState({ now: 0, code: 'abc' });
+  const patch = (insert: string, at = 3): CollabPacket => ({
+    kind: 'code:patch',
+    from: at,
+    to: at,
+    insert,
+    authorName: 'X',
+    version: 1,
+    ts: 1,
+  });
+  s = applyRemotePacket(s, 'ana', { kind: 'code:lock', action: 'acquire', seq: 1, acquiredAt: 10, authorName: 'Ana', ts: 10 }, undefined, 1_000, 'eu');
+  s = applyRemotePacket(s, 'bia', patch('B'), undefined, 1_100, 'eu');
+  assert.equal(s.code, 'abc', 'Bia não tem a trava');
+  s = applyRemotePacket(s, 'ana', patch('A'), undefined, 1_200, 'eu');
+  assert.equal(s.code, 'abcA');
+  s = collabReducer(s, { type: 'PRUNE_PEER', userId: 'ana' });
+  s = applyRemotePacket(s, 'bia', patch('B', 4), undefined, 1_300, 'eu');
+  assert.equal(s.code, 'abcAB', 'Ana saiu: a trava ficou livre e a Bia pegou');
+});
+
+test('código: pacote code:lock passa pelo parser e lixo é recusado', () => {
+  const packet: CollabPacket = { kind: 'code:lock', action: 'release', seq: 3, acquiredAt: 1, authorName: 'Ana', ts: 5 };
+  assert.deepEqual(parseCollabPacket(serializeCollabPacket(packet)), packet);
+  assert.equal(parseCollabPacket(JSON.stringify({ kind: 'code:lock', action: 'roubar', seq: 1, acquiredAt: 1, authorName: 'A', ts: 1 })), null);
+  const clear: CollabPacket = { kind: 'wb:clear', authorName: 'Ana', ts: 1, strokeIds: ['a', 'b'], noteIds: [] };
+  assert.deepEqual(parseCollabPacket(serializeCollabPacket(clear)), clear);
 });

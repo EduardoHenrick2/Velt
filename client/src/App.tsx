@@ -7,7 +7,8 @@
 // - Visão "Servidor": cabeçalho do servidor + "01 Voz" (fichas de sala com entrada direta) + "02 Texto".
 // - Visão "Canal de texto": abas no topo + coluna de leitura centralizada.
 // - Sala de chamada em tela cheia (HUD em pílulas + visor + dock flutuante) que sobrevive à navegação.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { MotionConfig } from 'framer-motion';
 import { Plus, Ticket, TriangleAlert } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -29,6 +30,8 @@ import type { TopViewMode } from './components/layout/TopNavBar';
 import { MediaIssueNotice } from './components/MediaIssueNotice';
 import type { LobbyDeviceKind } from './components/PreCallLobby';
 import { PushToTalkSettings } from './components/PushToTalkSettings';
+import { CallToast } from './components/CallToast';
+import { OnboardingTour } from './components/onboarding/OnboardingTour';
 import { RoomView } from './components/RoomView';
 import { SettingsModal } from './components/SettingsModal';
 import { Button } from './components/ui/Button';
@@ -36,9 +39,20 @@ import { VeltLogo } from './components/ui/VeltLogo';
 import { useAuth } from './hooks/useAuth';
 import { usePushToTalk } from './hooks/usePushToTalk';
 import { GLOBAL_SHORTCUT_LABELS, useTauriIntegration } from './hooks/useTauriIntegration';
-import { useMembers, usePresence } from './hooks/useVeltMembers';
-import { useChannels, useCreateServer, useServers } from './hooks/useVeltServers';
+import { useMembers, usePresence, useVoiceStateMap } from './hooks/useVeltMembers';
+import {
+  channelsKey,
+  useChannels,
+  useCreateServer,
+  useDeleteServer,
+  useServers,
+  useUpdateServer,
+} from './hooks/useVeltServers';
+import { callStartedPlace, resolvePendingJoin } from './services/callNotices';
+import type { CallNotice, PendingJoin } from './services/callNotices';
+import { callEndsOnServerDelete, callServerGone } from './lib/serverActions';
 import { useVeltMedia } from './hooks/useVeltMedia';
+import { useVoiceStateNotices } from './hooks/useVoiceStateNotices';
 import {
   applyA11yPrefs,
   DEFAULT_A11Y_PREFS,
@@ -49,10 +63,13 @@ import {
 import type { A11yPrefs } from './services/a11yPrefs';
 import { browserStorage, loadLobbyPrefs, saveLobbyPrefs } from './services/lobbyPrefs';
 import type { LobbyPrefs } from './services/lobbyPrefs';
+import { occupantsFor } from './lib/voiceOccupancy';
+import type { SelfInCall } from './lib/voiceOccupancy';
 import { isTransmitting, pttAriaKey, pttKeyLabel, pttVisualState } from './services/pushToTalk';
 import { useVeltCallStore } from './store/useVeltCallStore';
 import { useUsageInsights } from './swarm';
 import type { Channel } from './types/api';
+import { EMPTY_STATES } from './copy/emptyStates';
 
 /** Campo de preferência de cada dispositivo. */
 const PREF_KEY: Record<LobbyDeviceKind, 'audioInputId' | 'videoInputId' | 'audioOutputId'> = {
@@ -93,6 +110,8 @@ export function App() {
   const channels = channelsQuery.data;
   const selectedChannel = channels?.find((c) => c.id === channelId) ?? null;
   const createServer = useCreateServer();
+  const deleteServer = useDeleteServer();
+  const updateServer = useUpdateServer();
 
   const [createOpen, setCreateOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -135,11 +154,26 @@ export function App() {
   // Presença: mantém a lista de membros online atualizada em tempo real.
   const presenceConnected = usePresence();
   const membersQuery = useMembers(selectedServer?.id);
+  // Ocupação das salas de voz do servidor aberto: fonte única dos contadores (T3).
+  const voiceState = useVoiceStateMap(selectedServer?.id);
 
   // Escolhas de áudio/vídeo salvas entre sessões.
   const [prefs, setPrefs] = useState<LobbyPrefs>(() => loadLobbyPrefs(browserStorage()));
   const [session, setSession] = useState<Session | null>(null);
   const [callExpanded, setCallExpanded] = useState(false);
+  // Membros do servidor DA CHAMADA (pode não ser o aberto na tela): fotos na lista de participantes.
+  const callMembersQuery = useMembers(session?.serverId);
+  // "Fulano começou uma chamada" para quem está fora dela (voice_state → CallToast).
+  // Em qualquer servidor seu, não só no aberto (T25).
+  const serverIds = useMemo(() => new Set((servers ?? []).map((s) => s.id)), [servers]);
+  useVoiceStateNotices({
+    selfId: user?.id ?? '',
+    serverIds,
+    myChannelId: session?.channelId ?? null,
+  });
+  const queryClient = useQueryClient();
+  // "Entrar" num aviso de outro servidor: navega para ele e entra quando os canais chegarem.
+  const [pendingJoin, setPendingJoin] = useState<PendingJoin | null>(null);
   const transition = useVeltCallStore((state) => state.transition);
   const beginTransition = useVeltCallStore((state) => state.beginTransition);
   const resetTransition = useVeltCallStore((state) => state.reset);
@@ -232,6 +266,15 @@ export function App() {
     },
     [selectedServer, session, media, beginTransition, preferDevice, prefs, setMic, setCamera],
   );
+
+  // Aviso de outro servidor: o servidor abriu e os canais chegaram → entra na sala.
+  useEffect(() => {
+    if (!pendingJoin) return;
+    const target = resolvePendingJoin(pendingJoin, selectedServer?.id, channels);
+    if (target === 'wait') return;
+    setPendingJoin(null);
+    if (target !== 'drop') handleEnterVoiceDirect(target);
+  }, [pendingJoin, selectedServer, channels, handleEnterVoiceDirect]);
 
   const handleOpenTextChannel = useCallback(
     (channel: Channel): void => {
@@ -326,6 +369,21 @@ export function App() {
     logout();
   };
 
+  // Servidor excluído por você: a chamada nele termina e a tela sai dele.
+  // (O redirecionamento da URL também acontece sozinho quando ele some da lista.)
+  const handleServerDeleted = useCallback(
+    (deletedId: string): void => {
+      if (callEndsOnServerDelete(session, deletedId)) handleLeave();
+      if (serverId === deletedId) navigate('/app', { replace: true });
+    },
+    [session, handleLeave, serverId, navigate],
+  );
+
+  // Servidor excluído por outra pessoa (ou você saiu dele): a chamada nele termina.
+  useEffect(() => {
+    if (serversLoaded && callServerGone(session, servers)) handleLeave();
+  }, [serversLoaded, session, servers, handleLeave]);
+
   const handleDeviceChange = useCallback(
     async (kind: DeviceKind, deviceId: string): Promise<void> => {
       updatePrefs({ [PREF_KEY[kind]]: deviceId });
@@ -388,6 +446,15 @@ export function App() {
   const onlineMembers = membersQuery.data ?? [];
   const onlineFriendsCount = onlineMembers.filter((m) => m.userId !== user.id).length;
   const showUnifiedSidebar = !viewingCall && effectiveView !== 'channel';
+  const selfInCall: SelfInCall = {
+    userId: user.id,
+    username: user.username,
+    avatarUrl: user.avatarUrl,
+    channelId: session?.channelId ?? null,
+  };
+  // Sala mostrada como "ao vivo" no canal de texto: a sua chamada, ou a primeira sala de voz.
+  const liveVoiceId = session?.serverId === selectedServer?.id ? session?.channelId : primaryVoiceChannel?.id;
+  const liveVoiceCount = liveVoiceId ? occupantsFor(voiceState, liveVoiceId, selfInCall).length : 0;
 
   return (
     <MotionConfig reducedMotion={a11y.reducedMotion ? 'always' : 'user'}>
@@ -468,6 +535,8 @@ export function App() {
               onSelect={handleSelectServer}
               onCreate={() => setCreateOpen(true)}
               onOpenSettings={() => setSettingsOpen(true)}
+              onDeleteServer={(id) => deleteServer.mutateAsync(id)}
+              onServerDeleted={handleServerDeleted}
               mobileOpen={mobileSidebarOpen}
               onCloseMobile={() => setMobileSidebarOpen(false)}
               selectedServerChannels={channels ?? []}
@@ -486,6 +555,8 @@ export function App() {
                     members={onlineMembers}
                     callChannelId={session?.channelId ?? null}
                     callServerId={session?.serverId ?? null}
+                    voiceState={voiceState}
+                    self={selfInCall}
                     micOn={prefs.micOn}
                     camOn={prefs.camOn}
                     canInvite={canInvite}
@@ -526,19 +597,25 @@ export function App() {
                     <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-velt-border bg-velt-bg-secondary">
                       <VeltLogo variant="glyph" size={32} decorative />
                     </div>
-                    <h1 className="font-display text-velt-screen text-velt-text-primary">Crie seu primeiro servidor</h1>
+                    <h1 className="font-display text-velt-screen text-velt-text-primary">{EMPTY_STATES.noServers.title}</h1>
                     <p className="max-w-md text-velt-body text-velt-text-secondary">
-                      Um servidor reúne suas salas de voz e canais de texto. Crie um agora ou entre usando um convite.
+                      {EMPTY_STATES.noServers.body}
                     </p>
                     <div className="mt-1 flex flex-wrap items-center justify-center gap-3">
-                      <Button variant="primary" size="control" shape="cut" onClick={() => setCreateOpen(true)}>
+                      <Button
+                        variant="primary"
+                        size="control"
+                        shape="cut"
+                        data-tour="create-server"
+                        onClick={() => setCreateOpen(true)}
+                      >
                         <Plus className="h-4 w-4" aria-hidden="true" />
-                        Criar servidor
+                        {EMPTY_STATES.noServers.action}
                       </Button>
                       <Button asChild variant="outline" size="control" shape="cut">
                         <Link to="/entrar">
                           <Ticket className="h-4 w-4" aria-hidden="true" />
-                          Tenho um convite
+                          {EMPTY_STATES.noServers.secondaryAction}
                         </Link>
                       </Button>
                     </div>
@@ -554,7 +631,7 @@ export function App() {
                     callChannelId={session?.channelId ?? null}
                     members={onlineMembers}
                     onlineCount={onlineMembers.length}
-                    voiceParticipantCount={session ? 1 : 0}
+                    voiceParticipantCount={liveVoiceCount}
                     onOpenSearch={() => setSearchOpen(true)}
                     onOpenSettings={() => setSettingsOpen(true)}
                     onBackToServer={() => {
@@ -576,6 +653,8 @@ export function App() {
                     currentUserId={user.id}
                     presenceConnected={presenceConnected}
                     callChannelId={session?.channelId ?? null}
+                    voiceState={voiceState}
+                    self={selfInCall}
                     micOn={prefs.micOn}
                     camOn={prefs.camOn}
                     canInvite={canInvite}
@@ -584,8 +663,12 @@ export function App() {
                     onEnterVoiceDirect={handleEnterVoiceDirect}
                     onOpenTextChannel={handleOpenTextChannel}
                     onOpenAudioTest={!session ? handleOpenAudioTest : undefined}
-                    onOpenSettings={() => setSettingsOpen(true)}
                     onInvite={canInvite ? () => setInviteOpen(true) : undefined}
+                    onDeleteServer={() => deleteServer.mutateAsync(selectedServer.id)}
+                    onRenameServer={async (name) => {
+                      await updateServer.mutateAsync({ serverId: selectedServer.id, name });
+                    }}
+                    onServerDeleted={() => handleServerDeleted(selectedServer.id)}
                   />
                 )}
               </>
@@ -618,6 +701,7 @@ export function App() {
                   micAvailable={media.micAvailable}
                   ptt={pttControls}
                   focusMode={a11y.focusMode}
+                  memberAvatars={new Map((callMembersQuery.data ?? []).map((m) => [m.userId, m.avatarUrl]))}
                 />
                 <DeviceSelector
                   open={devicesOpen}
@@ -654,6 +738,38 @@ export function App() {
           </div>
         </div>
       </div>
+
+      {/* Tour de boas-vindas (T26): só na primeira visita; "Ver o tour de novo" na barra lateral. */}
+      <OnboardingTour />
+
+      {/* Avisos de chamada em qualquer tela: a sala fica oculta quando a chamada está minimizada. */}
+      <CallToast
+        selfId={user.id}
+        describePlace={(notice: CallNotice) => {
+          const sid = notice.serverId ?? selectedServer?.id ?? null;
+          const same = sid !== null && sid === selectedServer?.id;
+          // Canais de outro servidor: só se já estiverem no cache (sem buscar só para o aviso).
+          const list = same ? channels : sid ? queryClient.getQueryData<Channel[]>(channelsKey(sid)) : undefined;
+          const channelName = list?.find((c) => c.id === notice.channelId)?.name;
+          const serverName = servers?.find((s) => s.id === sid)?.name;
+          return callStartedPlace(channelName, serverName, same);
+        }}
+        onEnter={(notice: CallNotice) => {
+          const sid = notice.serverId ?? selectedServer?.id;
+          if (!sid || !notice.channelId) return;
+          if (sid === selectedServer?.id) {
+            const channel = voiceChannels.find((c) => c.id === notice.channelId);
+            if (channel) handleEnterVoiceDirect(channel);
+            return;
+          }
+          setCallExpanded(false);
+          setViewMode('server');
+          navigate(`/app/${sid}`);
+          setPendingJoin({ serverId: sid, channelId: notice.channelId });
+        }}
+        roomChatVisible={viewingCall}
+        raised={callActive && !viewingCall}
+      />
 
       <CreateServerDialog open={createOpen} onOpenChange={setCreateOpen} onCreate={handleCreateServer} />
       {selectedServer && canInvite && (

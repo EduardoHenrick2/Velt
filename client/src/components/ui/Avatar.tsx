@@ -2,8 +2,9 @@
 import { useState } from 'react';
 import type { ComponentProps } from 'react';
 
-import { avatarColorIndex, initialsFor } from '../../lib/avatar';
+import { avatarColorIndex, initialsFor, resolveAvatarSrc } from '../../lib/avatar';
 import { cn } from '../../lib/utils';
+import { signalingHttpUrl } from '../../services/webrtcConfig';
 import { veltAvatarBackgrounds, veltAvatarSizes } from '../../styles/tokens';
 import type { VeltAvatarSize } from '../../styles/tokens';
 
@@ -19,7 +20,10 @@ export interface AvatarProps extends Omit<ComponentProps<'span'>, 'children'> {
   name: string;
   /** 24 e 28 para pilhas de rostos; 32 padrão; 64 em perfil e vídeo sem câmera. */
   size?: VeltAvatarSize;
-  /** Foto (só http/https). Se falhar ao carregar, volta às iniciais. */
+  /**
+   * Foto: http(s), data:image, blob: (prévia) ou caminho do servidor (/media/...).
+   * Se falhar ao carregar, volta às iniciais; uma foto nova tenta de novo.
+   */
   src?: string | null;
   /** Use quando o nome já está escrito ao lado: o avatar some do leitor de tela. */
   decorative?: boolean;
@@ -34,8 +38,10 @@ export interface AvatarProps extends Omit<ComponentProps<'span'>, 'children'> {
  * <Avatar name="Servidor 1" size={64} />
  */
 export function Avatar({ name, size = 32, src, decorative = false, className, style, ...props }: AvatarProps) {
-  const [broken, setBroken] = useState(false);
-  const showPhoto = Boolean(src) && !broken && /^https?:\/\//i.test(src ?? '');
+  const photo = resolveAvatarSrc(src, signalingHttpUrl('/'));
+  // Guarda QUAL url falhou: trocar a foto (upload novo) tenta carregar de novo.
+  const [brokenSrc, setBrokenSrc] = useState<string | null>(null);
+  const showPhoto = photo !== null && brokenSrc !== photo;
   const background = veltAvatarBackgrounds[avatarColorIndex(name, veltAvatarBackgrounds.length)];
   const a11y = decorative ? ({ 'aria-hidden': true } as const) : ({ role: 'img', 'aria-label': name } as const);
 
@@ -53,11 +59,11 @@ export function Avatar({ name, size = 32, src, decorative = false, className, st
     >
       {showPhoto ? (
         <img
-          src={src ?? undefined}
+          src={photo}
           alt=""
           className="h-full w-full object-cover"
           referrerPolicy="no-referrer"
-          onError={() => setBroken(true)}
+          onError={() => setBrokenSrc(photo)}
         />
       ) : (
         initialsFor(name)

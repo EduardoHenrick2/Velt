@@ -100,5 +100,5 @@ O Velt segue uma abordagem **Contract-First** com separação clara por camadas 
 - **Checklist do PR:**
   1. Atualize `docs/protocol.md` se o contrato mudou.
   2. Adicione ou atualize testes cobrindo a alteração (Go, unitários do cliente ou E2E).
-  3. Confirme que `go test ./...`, `npm run test:race`, `npm --prefix client run test:unit`, `npm --prefix client run typecheck` e `npm run build` passam sem erros.
+  3. Confirme que `go test ./...`, `npm run test:race`, `npm --prefix client run test:unit`, `npm --prefix client run typecheck` e `npm run build` passam sem erros. O CI (`.github/workflows/ci.yml`, detalhes em [docs/ci.md](./docs/ci.md)) roda tudo isso em cada PR; os checks `go` e `client` precisam passar.
   4. Descreva claramente o contexto, o que mudou e como testar no corpo do PR.

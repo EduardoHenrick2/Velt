@@ -9,7 +9,6 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"time"
 
 	"velt/server/internal/auth"
 	"velt/server/internal/chat"
@@ -31,8 +30,7 @@ func (a *API) postMessage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "canal não encontrado")
 		return
 	}
-	if !a.messageRate.Allow(claims.UserID, time.Now()) {
-		writeError(w, http.StatusTooManyRequests, "mensagens demais, aguarde um instante")
+	if !allowOr429(w, a.messageRate, claims.UserID, "mensagens demais, aguarde um instante") {
 		return
 	}
 
@@ -108,7 +106,8 @@ func (a *API) listMessages(w http.ResponseWriter, r *http.Request) {
 }
 
 // checkChannelAccess answers the client and returns false unless the account
-// can use the text channel. Unknown channel and non-member are the same 404.
+// can use the channel's chat (text channels and voice channels, whose chat is
+// the call's chat panel). Unknown channel and non-member are the same 404.
 func (a *API) checkChannelAccess(w http.ResponseWriter, r *http.Request, userID, channelID string) bool {
 	err := a.messages.CheckAccess(r.Context(), userID, channelID)
 	switch {
@@ -117,7 +116,7 @@ func (a *API) checkChannelAccess(w http.ResponseWriter, r *http.Request, userID,
 	case errors.Is(err, chat.ErrNotFound):
 		writeError(w, http.StatusNotFound, "canal não encontrado")
 	case errors.Is(err, chat.ErrNotText):
-		writeError(w, http.StatusBadRequest, "canal de voz não tem chat")
+		writeError(w, http.StatusBadRequest, "este canal não tem chat")
 	default:
 		serverError(w, "check channel access", err)
 	}

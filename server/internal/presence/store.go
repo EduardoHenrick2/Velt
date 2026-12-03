@@ -41,6 +41,60 @@ func (s GormStore) Profile(ctx context.Context, userID string) (Profile, bool, e
 	return Profile{Username: user.Username, AvatarURL: user.AvatarURL}, true, nil
 }
 
+// voiceAccessRow is one row of the VoiceChannelAccess query.
+type voiceAccessRow struct {
+	ServerID string `gorm:"column:server_id"`
+	Member   bool   `gorm:"column:member"`
+}
+
+// VoiceChannelAccess finds the server that owns a voice channel and whether
+// userID is a member of it, in one query. isVoice is false when channelID is
+// not the id of a voice channel (malformed, missing, or a text channel): such
+// a room is not checked and has no voice_state.
+func (s GormStore) VoiceChannelAccess(ctx context.Context, channelID, userID string) (serverID string, isVoice, isMember bool, err error) {
+	if !isUUID(channelID) {
+		return "", false, false, nil // also keeps a non-UUID out of the uuid column
+	}
+	if !isUUID(userID) {
+		// Account ids are UUIDs; anything else cannot be a member.
+		userID = "00000000-0000-0000-0000-000000000000"
+	}
+	var rows []voiceAccessRow
+	err = s.DB.WithContext(ctx).Raw(`
+		SELECT c.server_id,
+		       EXISTS (SELECT 1 FROM server_members m WHERE m.server_id = c.server_id AND m.user_id = ?) AS member
+		FROM channels c
+		WHERE c.id = ? AND c.type = ?`, userID, channelID, models.ChannelVoice).Scan(&rows).Error
+	if err != nil {
+		return "", false, false, err
+	}
+	if len(rows) == 0 {
+		return "", false, false, nil
+	}
+	return rows[0].ServerID, true, rows[0].Member, nil
+}
+
+// isUUID accepts the canonical 8-4-4-4-12 hex form.
+func isUUID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch i {
+		case 8, 13, 18, 23:
+			if c != '-' {
+				return false
+			}
+		default:
+			if !('0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // Roles implements Store.
 func (s GormStore) Roles(ctx context.Context, userID string) (map[string]string, error) {
 	var members []models.ServerMember

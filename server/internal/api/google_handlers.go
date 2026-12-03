@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"regexp"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"gorm.io/gorm"
 
 	"velt/server/internal/auth"
+	"velt/server/internal/avatar"
 	"velt/server/internal/models"
 )
 
@@ -54,7 +56,8 @@ func (a *API) googleLogin(w http.ResponseWriter, r *http.Request) {
 	err = db.Where("google_sub = ?", ident.Subject).Take(&user).Error
 	switch {
 	case err == nil:
-		a.respondWithToken(w, http.StatusOK, user)
+		a.refreshGoogleAvatar(r, &user, ident.Picture)
+		a.respondWithToken(w, r, http.StatusOK, user)
 		return
 	case !errors.Is(err, gorm.ErrRecordNotFound):
 		serverError(w, "find google user", err)
@@ -110,6 +113,12 @@ func (a *API) googleLogin(w http.ResponseWriter, r *http.Request) {
 		TermsVersion:    termsVersion,
 		TermsAcceptedAt: termsAcceptedAt,
 	}
+	// Conta nova não tem foto enviada: a do Google (se válida) vira o avatar.
+	if avatar.ValidGooglePicture(ident.Picture) {
+		picture := ident.Picture
+		user.GoogleAvatarURL = &picture
+		user.AvatarURL = &picture
+	}
 	if err := db.Create(&user).Error; err != nil {
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
 			writeError(w, http.StatusConflict, "conta já existe, tente de novo")
@@ -118,7 +127,49 @@ func (a *API) googleLogin(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "create google user", err)
 		return
 	}
-	a.respondWithToken(w, http.StatusCreated, user)
+	a.respondWithToken(w, r, http.StatusCreated, user)
+}
+
+// refreshGoogleAvatar guarda a foto atual do Google de uma conta que acabou de
+// entrar e a usa como avatar se a pessoa não enviou uma foto própria
+// (avatar.AfterGoogleLogin). Uma falha aqui é só registrada: não impede o login.
+func (a *API) refreshGoogleAvatar(r *http.Request, user *models.User, picture string) {
+	if !avatar.ValidGooglePicture(picture) {
+		return
+	}
+	store := gormAvatarStore{db: a.db}
+	hasUpload, err := store.hasUpload(r.Context(), user.ID)
+	if err != nil {
+		log.Printf("api: google avatar user=%q: %v", user.ID, err)
+		return
+	}
+	next := avatar.AfterGoogleLogin(user.AvatarURL, hasUpload, picture)
+	updates := map[string]any{"google_avatar_url": picture, "avatar_url": next}
+	if err := a.db.WithContext(r.Context()).Model(&models.User{}).Where("id = ?", user.ID).Updates(updates).Error; err != nil {
+		log.Printf("api: google avatar user=%q: %v", user.ID, err)
+		return
+	}
+	before := user.AvatarURL
+	user.GoogleAvatarURL = &picture
+	user.AvatarURL = next
+	a.announceAvatarChange(user.ID, before, next)
+}
+
+// announceAvatarChange re-announces the account to the members of its servers
+// (member_update with the new avatarUrl) when the photo actually changed.
+func (a *API) announceAvatarChange(userID string, before, after *string) {
+	if sameOptional(before, after) {
+		return
+	}
+	a.presence.UpdateProfile(userID, after)
+}
+
+// sameOptional compares two optional strings by value (nil equals nil only).
+func sameOptional(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // freeUsername deriva um nome de usuário válido a partir do nome ou do e-mail

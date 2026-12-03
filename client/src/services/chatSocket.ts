@@ -8,6 +8,12 @@
 // Contrato: docs/protocol.md ("WebSocket: /ws/chat").
 import type { ChatServerEvent } from '../types/channelChat';
 
+/**
+ * Igual a STABLE_MS de reconnectPolicy.ts. Repetido aqui porque o node --test
+ * importa este módulo direto e não resolve imports relativos sem extensão.
+ */
+const STABLE_MS = 10_000;
+
 export type ChatSocketStatus =
   | 'connecting' // primeira conexão em andamento
   | 'open'
@@ -40,6 +46,11 @@ export interface ChatSocketOptions {
   /** Espera em ms antes da tentativa `attempt` (0 = primeira). */
   backoff: (attempt: number) => number;
   onStatus?: (status: ChatSocketStatus) => void;
+  /**
+   * Tempo aberta para a conexão contar como estável e zerar o backoff. Zerar no
+   * `open` fazia um loop de 1 s quando o servidor aceitava e fechava logo. Padrão: 10 s.
+   */
+  stableMs?: number;
 }
 
 export type ChatEventListener = (event: ChatServerEvent) => void;
@@ -50,6 +61,7 @@ export class ChatSocket {
   private currentStatus: ChatSocketStatus = 'connecting';
   private attempt = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private stableTimer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
   private readonly wanted = new Set<string>();
   private readonly listeners = new Set<ChatEventListener>();
@@ -72,6 +84,7 @@ export class ChatSocket {
   close(): void {
     this.stopped = true;
     this.clearTimer();
+    this.clearStableTimer();
     const socket = this.socket;
     this.socket = null;
     if (socket) {
@@ -127,7 +140,12 @@ export class ChatSocket {
     this.socket = socket;
     socket.onopen = () => {
       if (this.socket !== socket) return;
-      this.attempt = 0;
+      // Só zera o backoff se a conexão ficar de pé (o servidor pode aceitar e fechar logo).
+      this.clearStableTimer();
+      this.stableTimer = setTimeout(() => {
+        this.stableTimer = null;
+        this.attempt = 0;
+      }, this.options.stableMs ?? STABLE_MS);
       this.setStatus('open');
       for (const channelId of this.wanted) this.sendIfOpen({ type: 'subscribe', channelId });
     };
@@ -139,6 +157,7 @@ export class ChatSocket {
     socket.onclose = (event) => {
       if (this.socket !== socket) return; // uma conexão antiga, já substituída
       this.socket = null;
+      this.clearStableTimer();
       if (this.stopped) return;
       if (FATAL_CLOSE_CODES.includes(event.code)) {
         this.setStatus('failed');
@@ -158,6 +177,11 @@ export class ChatSocket {
       this.timer = null;
       if (!this.stopped) this.open();
     }, delay);
+  }
+
+  private clearStableTimer(): void {
+    if (this.stableTimer !== null) clearTimeout(this.stableTimer);
+    this.stableTimer = null;
   }
 
   private clearTimer(): void {

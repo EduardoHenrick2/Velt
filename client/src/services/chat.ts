@@ -10,6 +10,10 @@
 //   "entregue ao socket aberto", não "lida pelos outros";
 // - acima de 2 msg/s (rajada 10) o servidor descarta em silêncio. O limite
 //   local abaixo é mais apertado para nenhuma mensagem sumir sem aviso.
+//
+// Textos de entrada/saída vêm de copy/systemLines (sem imports; o teste resolve
+// o '.ts' do import relativo com registerHooks).
+import { userJoinedRoomLine, userLeftRoomLine } from '../copy/systemLines';
 
 /** Tamanho máximo de uma mensagem, em caracteres (code points). */
 export const CHAT_MAX_LENGTH = 500;
@@ -226,6 +230,17 @@ export interface ChatSessionOptions {
   clock?: ChatClock;
   /** Nome exibido nas mensagens próprias. Padrão: "Você". */
   selfLabel?: string;
+  /**
+   * Alguém entrou ou saiu DEPOIS da sua entrada (não dispara para quem já
+   * estava na sala). Para avisos fora do painel de chat (toast, som).
+   */
+  onParticipantEvent?: (event: ParticipantEvent) => void;
+}
+
+export interface ParticipantEvent {
+  kind: 'joined' | 'left';
+  userId: string;
+  name: string;
 }
 
 type TimerName = 'syncTimer' | 'flushTimer' | 'expiryTimer';
@@ -246,6 +261,7 @@ export class ChatSession {
   private readonly transport: ChatTransport;
   private readonly clock: ChatClock;
   private readonly selfLabel: string;
+  private readonly onParticipantEvent: ((event: ParticipantEvent) => void) | undefined;
   private readonly bucket: TokenBucket;
 
   private entries: ChatEntry[] = [];
@@ -267,10 +283,11 @@ export class ChatSession {
   private snapshot: ChatSnapshot;
   private readonly listeners = new Set<() => void>();
 
-  constructor({ transport, clock = realClock, selfLabel = 'Você' }: ChatSessionOptions) {
+  constructor({ transport, clock = realClock, selfLabel = 'Você', onParticipantEvent }: ChatSessionOptions) {
     this.transport = transport;
     this.clock = clock;
     this.selfLabel = selfLabel;
+    this.onParticipantEvent = onParticipantEvent;
     this.bucket = new TokenBucket(CHAT_RATE_PER_SECOND, CHAT_RATE_BURST, clock.now());
     this.snapshot = this.buildSnapshot();
   }
@@ -299,9 +316,9 @@ export class ChatSession {
     this.syncRoster = [];
     this.clearTimer('syncTimer');
 
-    if (reconnect) {
-      this.pushSystem('Conexão restabelecida.', 'info');
-    } else {
+    // Reconexão não vira linha no chat: o estado da conexão aparece no indicador
+    // de status (useVeltCallStore.connection), não no histórico.
+    if (!reconnect) {
       this.startTimer('syncTimer', CHAT_SYNC_WINDOW_MS, () => {
         const names = this.syncRoster;
         this.pushSystem(
@@ -323,7 +340,6 @@ export class ChatSession {
     this.connected = false;
     this.clearTimer('syncTimer');
     this.clearTimer('flushTimer');
-    this.pushSystem('Conexão perdida. Tentando reconectar…', 'warning');
     this.scheduleExpiry();
     this.emit();
   }
@@ -365,16 +381,29 @@ export class ChatSession {
       this.syncRoster.push(name);
       return;
     }
-    this.pushSystem(`${name} entrou na sala.`, 'info');
+    this.pushSystem(userJoinedRoomLine(name), 'info');
+    // Conta como não lida: o badge do chat acende quando alguém chega.
+    if (!this.viewing) this.unread += 1;
     this.emit();
+    this.notifyParticipant({ kind: 'joined', userId, name });
   }
 
   handleUserLeft(userId: string): void {
     const name = this.nicknames.get(userId);
     if (name === undefined) return;
     this.nicknames.delete(userId);
-    this.pushSystem(`${name} saiu da sala.`, 'info');
+    this.pushSystem(userLeftRoomLine(name), 'info');
     this.emit();
+    this.notifyParticipant({ kind: 'left', userId, name });
+  }
+
+  private notifyParticipant(event: ParticipantEvent): void {
+    if (this.closed || !this.onParticipantEvent) return;
+    try {
+      this.onParticipantEvent(event);
+    } catch (error) {
+      console.error('[Velt] erro no aviso de entrada/saída:', error);
+    }
   }
 
   handleChat(senderId: string, message: string): void {

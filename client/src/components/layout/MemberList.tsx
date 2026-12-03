@@ -4,6 +4,7 @@ import { cn } from '../../lib/utils';
 import { groupByRole } from '../../services/presence';
 import type { Member, ServerRole } from '../../types/api';
 import { Avatar } from '../ui/Avatar';
+import { EMPTY_STATES } from '../../copy/emptyStates';
 
 export interface MemberListProps {
   /** Membros online do servidor. */
@@ -84,7 +85,7 @@ export function MemberList({ members, isLoading, error, currentUserId, stale = f
           </div>
         ))}
         {!isLoading && !error && members.length === 0 && (
-          <p className="px-2 py-2 text-xs text-[#6d849b]">Ninguém online.</p>
+          <p className="px-2 py-2 text-xs text-[#6d849b]">{EMPTY_STATES.nobodyOnline.title}</p>
         )}
       </div>
     </section>

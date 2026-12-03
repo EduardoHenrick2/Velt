@@ -26,7 +26,7 @@ const (
 // id" and "not a member", on purpose: the caller must not learn which ids exist.
 var (
 	ErrNotFound       = errors.New("channel not found")
-	ErrNotText        = errors.New("not a text channel")
+	ErrNotText        = errors.New("channel has no chat")
 	ErrInvalidContent = errors.New("invalid message content")
 	ErrInvalidCursor  = errors.New("invalid cursor")
 )
@@ -104,8 +104,16 @@ func NormalizeContent(raw string) (string, error) {
 	return content, nil
 }
 
-// CheckAccess verifies that channelID is a text channel of a server the
-// account belongs to. channelID must already be normalized (NormalizeID).
+// chatAllowed tells whether a channel type has a chat. Text channels do, and
+// so do voice channels: their chat is the call's chat panel, kept like any
+// other channel's (protocol.md, "Chat da chamada").
+func chatAllowed(channelType string) bool {
+	return channelType == models.ChannelText || channelType == models.ChannelVoice
+}
+
+// CheckAccess verifies that channelID is a channel with chat (text or voice)
+// of a server the account belongs to. channelID must already be normalized
+// (NormalizeID). ErrNotText means the channel exists but has no chat.
 func (s *Store) CheckAccess(ctx context.Context, userID, channelID string) error {
 	var types []string
 	err := s.db.WithContext(ctx).Raw(`
@@ -119,7 +127,7 @@ func (s *Store) CheckAccess(ctx context.Context, userID, channelID string) error
 	if len(types) == 0 {
 		return ErrNotFound
 	}
-	if types[0] != models.ChannelText {
+	if !chatAllowed(types[0]) {
 		return ErrNotText
 	}
 	return nil
@@ -248,4 +256,74 @@ func DecodeCursor(cursor string) (time.Time, string, error) {
 		return time.Time{}, "", ErrInvalidCursor
 	}
 	return time.UnixMicro(n).UTC(), id, nil
+}
+
+// ChannelInfo describes a channel for an export.
+type ChannelInfo struct {
+	ID       string `gorm:"column:id" json:"id"`
+	ServerID string `gorm:"column:server_id" json:"serverId"`
+	Name     string `gorm:"column:name" json:"name"`
+	Type     string `gorm:"column:type" json:"type"`
+}
+
+// Channel returns the channel's id, server, name and type. The caller has
+// already passed CheckAccess; a channel gone in between is ErrNotFound.
+func (s *Store) Channel(ctx context.Context, channelID string) (ChannelInfo, error) {
+	var rows []ChannelInfo
+	err := s.db.WithContext(ctx).Raw(
+		`SELECT id, server_id, name, type FROM channels WHERE id = ?`, channelID).Scan(&rows).Error
+	if err != nil {
+		return ChannelInfo{}, err
+	}
+	if len(rows) == 0 {
+		return ChannelInfo{}, ErrNotFound
+	}
+	return rows[0], nil
+}
+
+// Each walks the whole history of a channel, oldest first, in batches of at
+// most batch messages, by (created_at, id) like List. fn may stop the walk by
+// returning an error, which Each returns. Messages posted during the walk
+// may or may not be included.
+func (s *Store) Each(ctx context.Context, channelID string, batch int, fn func([]Message) error) error {
+	batch = max(batch, 1)
+	var (
+		afterAt time.Time
+		afterID string
+	)
+	for {
+		query := `
+			SELECT m.id, m.channel_id, m.user_id, m.content, m.created_at,
+			       u.username, u.avatar_url
+			FROM messages m
+			JOIN users u ON u.id = m.user_id
+			WHERE m.channel_id = ?`
+		args := []any{channelID}
+		if afterID != "" {
+			query += ` AND (m.created_at, m.id) > (?::timestamptz, ?::uuid)`
+			args = append(args, afterAt, afterID)
+		}
+		query += ` ORDER BY m.created_at ASC, m.id ASC LIMIT ?`
+		args = append(args, batch)
+
+		var rows []messageRow
+		if err := s.db.WithContext(ctx).Raw(query, args...).Scan(&rows).Error; err != nil {
+			return err
+		}
+		if len(rows) == 0 {
+			return nil
+		}
+		messages := make([]Message, len(rows))
+		for i, row := range rows {
+			messages[i] = row.message()
+		}
+		if err := fn(messages); err != nil {
+			return err
+		}
+		if len(rows) < batch {
+			return nil
+		}
+		last := rows[len(rows)-1]
+		afterAt, afterID = last.CreatedAt, last.ID
+	}
 }

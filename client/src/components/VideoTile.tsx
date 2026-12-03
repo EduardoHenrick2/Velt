@@ -52,6 +52,10 @@ export interface VideoTileProps {
   onRetryMedia?: (userId: string) => void;
   /** Está compartilhando a tela: selo ao lado do nome. */
   isSharingScreen?: boolean;
+  /** Avisa quando este participante começa/para de falar (destaque do palco, T29). */
+  onSpeakingChange?: (userId: string, speaking: boolean) => void;
+  /** Tile em destaque (falante ativo): realce mais forte. */
+  featured?: boolean;
   className?: string;
 }
 
@@ -204,6 +208,8 @@ export const VideoTile = memo(function VideoTile({
   recoveryMaxAttempts = 0,
   onRetryMedia,
   isSharingScreen = false,
+  onSpeakingChange,
+  featured = false,
   className,
 }: VideoTileProps) {
   const status = tileStatus(stream, connectionState, mediaStatus);
@@ -222,6 +228,11 @@ export const VideoTile = memo(function VideoTile({
     enabled: isSpeaking === undefined && status === 'live',
   });
   const speaking = (isSpeaking ?? detectedSpeaking) && !isMuted && status === 'live';
+  useEffect(() => {
+    onSpeakingChange?.(userId, speaking);
+  }, [onSpeakingChange, userId, speaking]);
+  // Ao sair do palco, deixa de contar como falando.
+  useEffect(() => () => onSpeakingChange?.(userId, false), [onSpeakingChange, userId]);
 
   // Volume que você ouve deste participante (por apelido; ver useVolumeStore).
   const audioPref = usePeerAudioPref(nickname);
@@ -242,7 +253,9 @@ export const VideoTile = memo(function VideoTile({
         'relative aspect-video w-full overflow-hidden rounded-2xl border bg-[#0c131d] transition-[box-shadow,border-color] duration-200',
         speaking
           ? 'border-[#06d6f0] shadow-[0_0_0_1px_#06d6f0,0_0_24px_rgba(6,214,240,0.22)]'
-          : 'border-[#1a2838]',
+          : featured
+            ? 'border-[#06d6f0]/50'
+            : 'border-[#1a2838]',
         className,
       )}
     >

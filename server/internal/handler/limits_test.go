@@ -77,11 +77,18 @@ func TestJoinRateAnswers429(t *testing.T) {
 	}
 }
 
-func TestTooManyRoomsClosesWithTryAgainLater(t *testing.T) {
-	srv := newLimitedServer(t, hub.New(hub.WithMaxRooms(1)), nil, Limits{})
+// A temporary refusal is answered before the upgrade (protocol.md, "Limites
+// operacionais"): a browser then never sees onopen and keeps its backoff.
+func TestTooManyRoomsAnswers503BeforeUpgrade(t *testing.T) {
+	h := hub.New(hub.WithMaxRooms(1))
+	srv := newLimitedServer(t, h, nil, Limits{})
 	dialStatus(t, srv, q("r1", "a"), nil)
-	c, _ := dialStatus(t, srv, q("r2", "b"), nil)
-	expectClose(t, c, websocket.CloseTryAgainLater)
+	if _, status := dialStatus(t, srv, q("r2", "b"), nil); status != http.StatusServiceUnavailable {
+		t.Fatalf("want 503 before the upgrade, got %d", status)
+	}
+	if rooms, clients := h.Stats(); rooms != 1 || clients != 1 {
+		t.Fatalf("refused join changed the hub: rooms=%d clients=%d", rooms, clients)
+	}
 }
 
 func TestOriginAllowList(t *testing.T) {

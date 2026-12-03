@@ -4,19 +4,37 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import {
+import { registerHooks } from 'node:module';
+
+import type { CaptureStream, CaptureTrack, ScreenShareState } from '../src/services/screenShare.ts';
+import { MAX_SCREEN_STREAM_ID, parseScreenInfo, sdpPayload } from '../src/types/screenInfo.ts';
+
+// screenShare.ts importa copy/screenShareText sem extensão (padrão do Vite): o Node precisa do `.ts`.
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (
+      context.parentURL?.includes('/client/src/') &&
+      (specifier.startsWith('./') || specifier.startsWith('../')) &&
+      !specifier.endsWith('.ts')
+    ) {
+      return nextResolve(`${specifier}.ts`, context);
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+const {
   audioCapability,
+  audioHint,
   classifyDisplayError,
   contentHintFor,
   createScreenShare,
   displayMediaOptions,
   isScreenShareSupported,
+  shareBanner,
+  shareNoticeAfterStart,
   surfaceLabel,
-  type CaptureStream,
-  type CaptureTrack,
-  type ScreenShareState,
-} from '../src/services/screenShare.ts';
-import { MAX_SCREEN_STREAM_ID, parseScreenInfo, sdpPayload } from '../src/types/screenInfo.ts';
+} = await import('../src/services/screenShare.ts');
 
 class FakeTrack implements CaptureTrack {
   readyState: MediaStreamTrackState = 'live';
@@ -344,4 +362,28 @@ test('sem screen ou com screen inválido = não está compartilhando (mensagem s
 
 test('campos extras dentro de screen não passam adiante', () => {
   assert.deepEqual(sdpPayload('v=0', { streamId: 's', extra: 1 }), { sdp: 'v=0', screen: { streamId: 's' } });
+});
+
+// --- Avisos (T37) -------------------------------------------------------------
+
+test('aviso depois de compartilhar: cancelar, navegador sem áudio, áudio não marcado', () => {
+  assert.equal(shareNoticeAfterStart('cancelled', 'system', false), 'cancelled');
+  assert.equal(shareNoticeAfterStart('started', 'none', false), 'audio-unsupported', 'Firefox/Safari');
+  assert.equal(shareNoticeAfterStart('started', 'system', false), 'audio-not-captured', 'não marcou o áudio');
+  assert.equal(shareNoticeAfterStart('replaced', 'tab', false), 'audio-not-captured', 'janela no Mac/Linux');
+  assert.equal(shareNoticeAfterStart('started', 'system', true), null);
+  assert.equal(shareNoticeAfterStart('failed', 'system', false), null, 'erro tem aviso próprio');
+  assert.equal(shareNoticeAfterStart('busy', 'none', false), null);
+});
+
+test('faixa do cabeçalho: você compartilhando tem prioridade; senão quem compartilha', () => {
+  assert.deepEqual(shareBanner(true, ['Ana']), { kind: 'self' });
+  assert.deepEqual(shareBanner(false, ['Ana', 'Bia']), { kind: 'remote', names: ['Ana', 'Bia'] });
+  assert.equal(shareBanner(false, []), null);
+});
+
+test('dica de áudio vem de copy/ e fala a língua do usuário', () => {
+  assert.equal(audioHint('none'), 'Este navegador não envia o som da tela, só a imagem.');
+  assert.match(audioHint('system'), /marque a opção de áudio/);
+  assert.match(audioHint('tab'), /aba/);
 });

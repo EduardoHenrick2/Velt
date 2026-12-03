@@ -2,16 +2,14 @@
 //
 // Tela 1 — Hub do Servidor (wireframe Cyber Ciano):
 // - Banner hero do servidor (ícone, badge verificado/cargo, membros online clicável, descrição, Convidar)
-// - Grid 2 colunas (lg:grid-cols-3):
-//   • Esquerda (2 cols): "Salas de Voz" + "Salas de Contexto Dinâmico" + "Canais de Texto"
-//   • Direita (1 col): Card destaque "Chamadas P2P de baixa latência" com métricas e CTA rápido
+// - Coluna única em largura total: "Salas de voz" (grade de cards, até 3 por linha em telas
+//   largas) + "Salas de Contexto Dinâmico" + "Canais de Texto". Sem card de marketing (T12).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   ArrowRight,
   AudioLines,
   BookOpen,
-  CheckCircle2,
   ChevronDown,
   Clock,
   Code2,
@@ -23,18 +21,28 @@ import {
   MessageSquare,
   Music,
   Pin,
-  Play,
   Plus,
   RefreshCw,
   RotateCcw,
-  Settings,
   Sparkles,
+  UserRound,
   Utensils,
   Volume2,
   X,
-  Zap,
 } from 'lucide-react';
+import {
+  activeTemporaryRooms,
+  archivedTemporaryRooms,
+  LABELS,
+  onlineInServerCount,
+  ROLE_BADGE_TOOLTIP,
+  roleBadge,
+} from '../../copy/labels';
+import { EMPTY_STATES } from '../../copy/emptyStates';
 import { cn } from '../../lib/utils';
+import { contextRoomAction, shouldShowTemporaryRooms } from '../../lib/hubSections';
+import { occupantsFor, toRoomPreviews, totalInVoice } from '../../lib/voiceOccupancy';
+import type { SelfInCall, VoiceStateMap } from '../../lib/voiceOccupancy';
 import {
   detectTopicFromMessages,
   isRoomMatchingTags,
@@ -44,6 +52,9 @@ import {
 import type { ContextRoom, ContextRoomIconKey } from '../../swarm';
 import type { Channel, Member, ServerSummary } from '../../types/api';
 import { Avatar } from '../ui/Avatar';
+import { Tooltip } from '../ui/Tooltip';
+import { TOOLTIPS } from '../../copy/tooltips';
+import { ServerActionsMenu } from '../server/ServerActionsMenu';
 import { MemberList } from './MemberList';
 import { RoomCard } from './RoomCard';
 import { serverInitials } from './ServerSidebar';
@@ -89,6 +100,10 @@ export interface ServerHubViewProps {
   currentUserId: string;
   presenceConnected: boolean;
   callChannelId: string | null;
+  /** Ocupação das salas de voz do servidor (voice_state): fonte única dos contadores. */
+  voiceState: VoiceStateMap;
+  /** Você (para corrigir o atraso do voice_state na sua própria sala). */
+  self: SelfInCall;
   micOn: boolean;
   camOn: boolean;
   canInvite: boolean;
@@ -97,8 +112,13 @@ export interface ServerHubViewProps {
   onEnterVoiceDirect: (channel: Channel) => void;
   onOpenTextChannel: (channel: Channel) => void;
   onOpenAudioTest?: () => void;
-  onOpenSettings: () => void;
   onInvite?: () => void;
+  /** Exclui o servidor (só dono; mutation useDeleteServer). */
+  onDeleteServer: () => Promise<void>;
+  /** Renomeia o servidor (só dono; mutation useUpdateServer). */
+  onRenameServer?: (name: string) => Promise<void>;
+  /** Depois de excluir: encerrar a chamada deste servidor e sair da tela. */
+  onServerDeleted?: () => void;
 }
 
 export function ServerHubView({
@@ -112,6 +132,8 @@ export function ServerHubView({
   currentUserId,
   presenceConnected,
   callChannelId,
+  voiceState,
+  self,
   micOn,
   camOn,
   canInvite,
@@ -120,8 +142,10 @@ export function ServerHubView({
   onEnterVoiceDirect,
   onOpenTextChannel,
   onOpenAudioTest,
-  onOpenSettings,
   onInvite,
+  onDeleteServer,
+  onRenameServer,
+  onServerDeleted,
 }: ServerHubViewProps) {
   const [membersOpen, setMembersOpen] = useState(false);
   const membersRef = useRef<HTMLDivElement>(null);
@@ -144,8 +168,11 @@ export function ServerHubView({
 
   const voiceChannels = channels.filter((c) => c.type === 'voice');
   const textChannels = channels.filter((c) => c.type === 'text');
-  const primaryVoiceChannel = voiceChannels[0] ?? null;
-  const currentUserMember = members.find((m) => m.userId === currentUserId);
+  const peopleInVoice = totalInVoice(
+    voiceState,
+    voiceChannels.map((c) => c.id),
+    self,
+  );
 
   const { profile } = useProfileEngine();
   const {
@@ -155,10 +182,21 @@ export function ServerHubView({
     spawnContextRoom,
     morphRoomTopic,
     touchRoomActivity,
-    joinContextRoom,
     archiveExpiredRooms,
     archiveRoom,
+    joinContextRoom,
+    leaveContextRoom,
   } = useContextRooms(server.id, members, profile.tags);
+
+  // T14: participar do tópico sem entrar em chamada (o "Entrar" é só o do card da sala de voz).
+  const toggleParticipation = (room: ContextRoom): void => {
+    if (contextRoomAction(room.activeParticipantIds, currentUserId) === 'join') {
+      joinContextRoom(room.id, currentUserId);
+    } else {
+      leaveContextRoom(room.id, currentUserId);
+    }
+    setNowMs(Date.now());
+  };
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [spawnOpen, setSpawnOpen] = useState(false);
@@ -166,6 +204,13 @@ export function ServerHubView({
   const [morphingRoomId, setMorphingRoomId] = useState<string | null>(null);
   const [morphText, setMorphText] = useState('');
   const [showArchived, setShowArchived] = useState(false);
+  // T13: a seção inteira some quando não há sala ativa; volta ao criar uma ou ao abrir as arquivadas.
+  const showTemporarySection = shouldShowTemporaryRooms({
+    activeCount: activeRooms.length,
+    spawnOpen,
+    showArchived,
+    archivedCount,
+  });
 
   const memberById = useMemo(() => {
     const map = new Map<string, { userId: string; username: string; avatarUrl: string | null }>();
@@ -215,14 +260,6 @@ export function ServerHubView({
     setSpawnOpen(false);
   };
 
-  const handleEnterContextRoom = (room: ContextRoom): void => {
-    joinContextRoom(room.id, currentUserId);
-    setNowMs(Date.now());
-    if (primaryVoiceChannel) {
-      onEnterVoiceDirect(primaryVoiceChannel);
-    }
-  };
-
   const handleMorphRoom = (roomId: string, rawTopic: string): void => {
     const clean = rawTopic.trim();
     if (!clean) return;
@@ -237,22 +274,22 @@ export function ServerHubView({
       <div className="mx-auto flex max-w-6xl flex-col gap-5">
         {/* Banner Hero do Servidor */}
         <header
-          className="relative flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#1a2d3f] p-5"
+          className="relative flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#1a2d3f] p-4 sm:p-5"
           style={{
             background: 'linear-gradient(125deg, #0c1724 0%, #09131e 55%, #072638 100%)',
           }}
         >
-          <div className="flex min-w-0 items-center gap-4">
+          <div className="flex min-w-0 items-center gap-3 sm:gap-4">
             {server.iconUrl ? (
               <img
                 src={server.iconUrl}
                 alt=""
-                className="h-14 w-14 shrink-0 rounded-2xl border border-velt-accent/40 object-cover"
+                className="h-10 w-10 shrink-0 rounded-xl border border-velt-accent/40 object-cover sm:h-14 sm:w-14 sm:rounded-2xl"
                 referrerPolicy="no-referrer"
               />
             ) : (
               <div
-                className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-velt-accent/40 bg-velt-accent/12 font-display text-2xl font-black text-velt-accent"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-velt-accent/40 bg-velt-accent/12 font-display text-lg font-black text-velt-accent sm:h-14 sm:w-14 sm:rounded-2xl sm:text-2xl"
                 aria-hidden="true"
               >
                 {serverInitials(server.name)}
@@ -267,10 +304,16 @@ export function ServerHubView({
                 >
                   {server.name}
                 </h1>
-                <span className="inline-flex items-center gap-1 rounded-full bg-velt-accent/16 px-2 py-0.5 text-xs font-medium text-velt-accent">
-                  <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                  {server.role === 'owner' ? 'Seu servidor' : 'Verificado'}
-                </span>
+                {/* Papel real no servidor (T24) no lugar do "Verificado" que não significava nada */}
+                <Tooltip content={ROLE_BADGE_TOOLTIP[server.role]}>
+                  <span
+                    tabIndex={0}
+                    className="inline-flex items-center gap-1 rounded-full bg-velt-accent/16 px-2 py-0.5 text-xs font-medium text-velt-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-velt-accent"
+                  >
+                    <UserRound className="h-3 w-3" aria-hidden="true" />
+                    {roleBadge(server.role)}
+                  </span>
+                </Tooltip>
               </div>
 
               <div
@@ -282,26 +325,28 @@ export function ServerHubView({
                   {voiceChannels.length + textChannels.length === 1 ? 'canal' : 'canais'}
                 </span>
                 <span aria-hidden="true">•</span>
-                <button
-                  type="button"
-                  onClick={() => setMembersOpen((v) => !v)}
-                  aria-expanded={membersOpen}
-                  aria-haspopup="true"
-                  className="inline-flex items-center gap-1.5 text-[#4ade80] transition-opacity hover:opacity-85"
-                >
-                  <span className="h-2 w-2 rounded-full bg-velt-success" aria-hidden="true" />
-                  <span>Online agora: {members.length}</span>
-                  <ChevronDown
-                    className={cn('h-3 w-3 transition-transform', membersOpen && 'rotate-180')}
-                    aria-hidden="true"
-                  />
-                </button>
+                <Tooltip content={TOOLTIPS.membersList}>
+                  <button
+                    type="button"
+                    onClick={() => setMembersOpen((v) => !v)}
+                    aria-expanded={membersOpen}
+                    aria-haspopup="true"
+                    className="inline-flex items-center gap-1.5 text-[#4ade80] transition-opacity hover:opacity-85"
+                  >
+                    <span className="h-2 w-2 rounded-full bg-velt-success" aria-hidden="true" />
+                    <span>{onlineInServerCount(members.length)}</span>
+                    <ChevronDown
+                      className={cn('h-3 w-3 transition-transform', membersOpen && 'rotate-180')}
+                      aria-hidden="true"
+                    />
+                  </button>
+                </Tooltip>
                 {!presenceConnected && (
-                  <span className="font-mono text-[11px] text-velt-warning">• reconectando</span>
+                  <span className="text-[11px] text-velt-warning">• {LABELS.status.reconnecting}</span>
                 )}
 
                 {membersOpen && (
-                  <div className="velt-glass absolute left-0 top-[calc(100%+8px)] z-40 w-72 rounded-2xl border border-[#1a2d3f] py-1 shadow-2xl">
+                  <div className="velt-glass absolute left-0 top-[calc(100%+8px)] z-40 w-72 max-w-[calc(100vw-6rem)] rounded-2xl border border-[#1a2d3f] py-1 shadow-2xl">
                     <MemberList
                       members={members}
                       isLoading={membersLoading}
@@ -312,44 +357,45 @@ export function ServerHubView({
                   </div>
                 )}
               </div>
-
-              <p className="mt-1 text-xs text-[#7e97b0]">
-                Salas de voz P2P em baixa latência e canais de texto em tempo real.
-              </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             {onOpenAudioTest && (
-              <button
-                type="button"
-                onClick={onOpenAudioTest}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#22384f] bg-[#0f1b28] px-3 py-2 text-xs font-medium text-velt-text-primary transition hover:border-velt-accent/50 hover:bg-white/5"
-              >
-                <AudioLines className="h-3.5 w-3.5 text-velt-accent" aria-hidden="true" />
-                <span className="hidden sm:inline">Testar áudio</span>
-              </button>
+              <Tooltip content={TOOLTIPS.audioTest}>
+                <button
+                  type="button"
+                  onClick={onOpenAudioTest}
+                  aria-label={TOOLTIPS.audioTest}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#22384f] bg-[#0f1b28] px-3 py-2 text-xs font-medium text-velt-text-primary transition hover:border-velt-accent/50 hover:bg-white/5"
+                >
+                  <AudioLines className="h-3.5 w-3.5 text-velt-accent" aria-hidden="true" />
+                  <span className="hidden sm:inline">Testar áudio</span>
+                </button>
+              </Tooltip>
             )}
             {canInvite && onInvite && (
-              <button
-                type="button"
-                onClick={onInvite}
-                aria-label="Convidar pessoas"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#22384f] bg-[#0f1b28] px-3.5 py-2 text-xs font-medium text-velt-text-primary transition hover:border-velt-accent/50 hover:bg-white/5"
-              >
-                <Link2 className="h-3.5 w-3.5 text-velt-accent" aria-hidden="true" />
-                <span>Convidar</span>
-              </button>
+              <Tooltip content={TOOLTIPS.invite}>
+                <button
+                  type="button"
+                  onClick={onInvite}
+                  aria-label={TOOLTIPS.invite}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#22384f] bg-[#0f1b28] px-3.5 py-2 text-xs font-medium text-velt-text-primary transition hover:border-velt-accent/50 hover:bg-white/5"
+                >
+                  <Link2 className="h-3.5 w-3.5 text-velt-accent" aria-hidden="true" />
+                  <span>Convidar</span>
+                </button>
+              </Tooltip>
             )}
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              aria-label="Configurações"
-              title="Configurações"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#22384f] bg-[#0f1b28] text-velt-text-secondary transition hover:border-velt-accent/50 hover:text-velt-text-primary"
-            >
-              <Settings className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
+            {/* Engrenagem = configurações DESTE servidor (as do usuário ficam na barra do topo e na lateral). */}
+            <ServerActionsMenu
+              server={server}
+              canInvite={canInvite}
+              onInvite={onInvite}
+              onRename={onRenameServer}
+              onDelete={onDeleteServer}
+              onDeleted={onServerDeleted}
+            />
           </div>
         </header>
 
@@ -370,35 +416,57 @@ export function ServerHubView({
         )}
 
         {!channelsLoading && !channelsError && (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-            {/* Coluna Esquerda (2/3): Salas de Voz + Canais de Texto */}
-            <div className="space-y-5 lg:col-span-2">
+          <div className="space-y-5">
               {/* Salas de Voz */}
-              <section aria-label="Salas de Voz" className="space-y-3">
+              <section aria-label={LABELS.voiceRooms} className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="flex items-center gap-2 text-sm font-semibold text-velt-text-primary">
                     <Volume2 className="h-4 w-4 text-velt-accent" aria-hidden="true" />
-                    <span>Salas de Voz</span>
+                    <span>{LABELS.voiceRooms}</span>
                   </h2>
-                  <span className="inline-flex items-center gap-1.5 text-xs text-[#4ade80]">
-                    <span className="h-2 w-2 rounded-full bg-velt-success" aria-hidden="true" />
-                    {members.length} online
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {/* Ao lado de "Salas de voz", o número é de quem está em chamada (voice_state), não de quem está online. */}
+                    <span className="inline-flex items-center gap-1.5 text-xs text-[#4ade80]">
+                      <span className="h-2 w-2 rounded-full bg-velt-success" aria-hidden="true" />
+                      {LABELS.inVoiceNow(peopleInVoice)}
+                    </span>
+                    {/* Ponto de entrada discreto para salas temporárias enquanto a seção está escondida (T13) */}
+                    {!showTemporarySection && (
+                      <>
+                        {archivedCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setShowArchived(true)}
+                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#9db2c7] transition-colors duration-200 hover:bg-white/5 hover:text-velt-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-velt-accent motion-reduce:transition-none"
+                          >
+                            <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>{archivedTemporaryRooms(archivedCount)}</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setSpawnOpen(true)}
+                          aria-expanded={spawnOpen}
+                          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#9db2c7] transition-colors duration-200 hover:bg-white/5 hover:text-velt-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-velt-accent motion-reduce:transition-none"
+                        >
+                          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{LABELS.newTemporaryRoom}</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
 
                 {voiceChannels.length === 0 ? (
-                  <div className="rounded-2xl border border-velt-border bg-velt-bg-secondary p-5 text-sm text-velt-text-secondary">
-                    Este servidor ainda não tem salas de voz.
+                  <div className="rounded-2xl border border-velt-border bg-velt-bg-secondary p-5 text-sm">
+                    <p className="font-semibold text-velt-text-primary">{EMPTY_STATES.noVoiceChannels.title}</p>
+                    <p className="mt-1 text-velt-text-secondary">{EMPTY_STATES.noVoiceChannels.body}</p>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div data-tour="voice-rooms" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                     {voiceChannels.map((ch, idx) => {
                       const isLive = ch.id === callChannelId;
-                      const participants = isLive
-                        ? currentUserMember
-                          ? [{ name: currentUserMember.username, avatarUrl: currentUserMember.avatarUrl }]
-                          : [{ name: 'Você' }]
-                        : [];
+                      const participants = toRoomPreviews(occupantsFor(voiceState, ch.id, self), members);
 
                       return (
                         <RoomCard
@@ -420,17 +488,20 @@ export function ServerHubView({
                 )}
               </section>
 
-              {/* Salas de Contexto Dinâmico (Feature 1) */}
-              <section aria-label="Salas de Contexto Dinâmico" className="space-y-3">
+              {/* Salas temporárias: só aparece com sala ativa, criando uma ou vendo arquivadas (T13) */}
+              {showTemporarySection && (
+              <section aria-label={LABELS.temporaryRooms} className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="flex items-center gap-2 text-sm font-semibold text-velt-text-primary">
                       <Sparkles className="h-4 w-4 text-velt-accent" aria-hidden="true" />
-                      <span>Salas de Contexto Dinâmico</span>
+                      <span>{LABELS.temporaryRooms}</span>
                     </h2>
-                    <span className="rounded-full border border-[#1a2d3f] bg-[#0c1622] px-2 py-0.5 font-mono text-[11px] text-[#8ba1b8]">
-                      {activeRooms.length} {activeRooms.length === 1 ? 'ativa' : 'ativas'}
-                    </span>
+                    {activeRooms.length > 0 && (
+                      <span className="rounded-full border border-[#1a2d3f] bg-[#0c1622] px-2 py-0.5 font-mono text-[11px] text-[#8ba1b8]">
+                        {activeTemporaryRooms(activeRooms.length)}
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -442,7 +513,7 @@ export function ServerHubView({
                         className="inline-flex items-center gap-1.5 rounded-xl border border-[#1f3144] bg-[#0c1520] px-2.5 py-1.5 text-xs font-medium text-[#9db2c7] transition hover:border-velt-accent/40 hover:text-velt-text-primary"
                       >
                         <Archive className="h-3.5 w-3.5 text-[#7e97b0]" aria-hidden="true" />
-                        <span>Arquivadas ({archivedCount})</span>
+                        <span>{archivedTemporaryRooms(archivedCount)}</span>
                       </button>
                     )}
                     <button
@@ -452,7 +523,7 @@ export function ServerHubView({
                       className="inline-flex items-center gap-1.5 rounded-xl border border-velt-accent/40 bg-velt-accent/12 px-3 py-1.5 text-xs font-semibold text-velt-accent transition hover:bg-velt-accent/20"
                     >
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Nova Sala Efêmera</span>
+                      <span>{LABELS.newTemporaryRoom}</span>
                     </button>
                   </div>
                 </div>
@@ -470,16 +541,18 @@ export function ServerHubView({
                         htmlFor={`context-spawn-${server.id}`}
                         className="text-xs font-semibold text-velt-text-primary"
                       >
-                        Criar sala efêmera por tema, conversa ou link
+                        {LABELS.newTemporaryRoomField}
                       </label>
-                      <button
-                        type="button"
-                        onClick={() => setSpawnOpen(false)}
-                        aria-label="Fechar formulário de nova sala efêmera"
-                        className="rounded-lg p-1 text-[#6d849b] transition hover:text-velt-text-primary"
-                      >
-                        <X className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
+                      <Tooltip content={LABELS.closeNewTemporaryRoom}>
+                        <button
+                          type="button"
+                          onClick={() => setSpawnOpen(false)}
+                          aria-label={LABELS.closeNewTemporaryRoom}
+                          className="rounded-lg p-1 text-[#6d849b] transition hover:text-velt-text-primary"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </Tooltip>
                     </div>
                     <div className="flex flex-col gap-2 sm:flex-row">
                       <input
@@ -487,7 +560,8 @@ export function ServerHubView({
                         type="text"
                         value={spawnText}
                         onChange={(e) => setSpawnText(e.target.value)}
-                        placeholder="Ex: React Hooks, Planejamento Jantar, https://..."
+                        placeholder={LABELS.newTemporaryRoomPlaceholder}
+                        aria-describedby={`context-spawn-hint-${server.id}`}
                         className="min-w-0 flex-1 rounded-xl border border-[#1d3043] bg-[#070f18] px-3 py-2 text-xs text-velt-text-primary placeholder:text-[#5c7288] focus:border-velt-accent focus:outline-none"
                       />
                       <button
@@ -496,11 +570,14 @@ export function ServerHubView({
                         className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-velt-accent px-4 py-2 text-xs font-bold text-[#041016] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
                       >
                         <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Criar Sala</span>
+                        <span>{LABELS.createRoom}</span>
                       </button>
                     </div>
+                    <p id={`context-spawn-hint-${server.id}`} className="text-[11px] leading-relaxed text-[#8ba1b8]">
+                      {LABELS.temporaryRoomsHint} {LABELS.temporaryRoomsLocalOnly}
+                    </p>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] text-[#6d849b]">Sugestões rápidas:</span>
+                      <span className="text-[11px] text-[#8ba1b8]">{LABELS.quickSuggestions}</span>
                       {QUICK_CONTEXT_TOPICS.map((preset) => (
                         <button
                           key={preset}
@@ -515,15 +592,7 @@ export function ServerHubView({
                   </form>
                 )}
 
-                {activeRooms.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-[#1f3347] bg-[#0a131d]/70 p-4 text-xs text-[#8ba1b8]">
-                    <p>
-                      Nenhuma sala efêmera ativa no momento. Crie uma acima ou converse nos canais de texto — o
-                      Swarm detecta tópicos automaticamente e arquiva após <strong className="text-velt-text-primary">10 min</strong> de
-                      inatividade.
-                    </p>
-                  </div>
-                ) : (
+                {activeRooms.length > 0 && (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     {activeRooms.map((room) => (
                       <ContextRoomCard
@@ -533,7 +602,6 @@ export function ServerHubView({
                         currentUserId={currentUserId}
                         profileTags={profile.tags}
                         memberById={memberById}
-                        hasVoiceChannel={primaryVoiceChannel !== null}
                         isMorphOpen={morphingRoomId === room.id}
                         morphText={morphingRoomId === room.id ? morphText : ''}
                         onMorphTextChange={setMorphText}
@@ -542,7 +610,7 @@ export function ServerHubView({
                           setMorphText('');
                         }}
                         onApplyMorph={(topic) => handleMorphRoom(room.id, topic)}
-                        onEnter={() => handleEnterContextRoom(room)}
+                        onToggleParticipation={() => toggleParticipation(room)}
                         onArchive={() => {
                           archiveRoom(room.id);
                           if (morphingRoomId === room.id) setMorphingRoomId(null);
@@ -607,13 +675,14 @@ export function ServerHubView({
                   </div>
                 )}
               </section>
+              )}
 
               {/* Canais de Texto */}
-              <section aria-label="Canais de Texto" className="space-y-2.5">
+              <section aria-label={LABELS.textChannels} className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <h2 className="flex items-center gap-2 text-sm font-semibold text-velt-text-primary">
                     <MessageSquare className="h-4 w-4 text-velt-accent" aria-hidden="true" />
-                    <span>Canais de Texto</span>
+                    <span>{LABELS.textChannels}</span>
                   </h2>
                   <span className="text-xs text-[#4ade80]">
                     • {textChannels.length} {textChannels.length === 1 ? 'ativo' : 'ativos'}
@@ -621,11 +690,12 @@ export function ServerHubView({
                 </div>
 
                 {textChannels.length === 0 ? (
-                  <div className="rounded-2xl border border-velt-border bg-velt-bg-secondary p-5 text-sm text-velt-text-secondary">
-                    Este servidor ainda não tem canais de texto.
+                  <div className="rounded-2xl border border-velt-border bg-velt-bg-secondary p-5 text-sm">
+                    <p className="font-semibold text-velt-text-primary">{EMPTY_STATES.noTextChannels.title}</p>
+                    <p className="mt-1 text-velt-text-secondary">{EMPTY_STATES.noTextChannels.body}</p>
                   </div>
                 ) : (
-                  <div className="space-y-2">
+                  <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
                     {textChannels.map((ch) => (
                       <button
                         key={ch.id}
@@ -658,65 +728,6 @@ export function ServerHubView({
                   </div>
                 )}
               </section>
-            </div>
-
-            {/* Coluna Direita (1/3): Card Destaque P2P */}
-            <aside
-              aria-label="Destaque P2P de baixa latência"
-              className="flex flex-col justify-between gap-5 rounded-2xl border border-[#182b3d] p-5"
-              style={{
-                background: 'linear-gradient(180deg, #0c1926 0%, #08111a 100%)',
-              }}
-            >
-              <div className="space-y-3">
-                <div
-                  className="flex h-11 w-11 items-center justify-center rounded-2xl bg-velt-accent/14 text-velt-accent"
-                  aria-hidden="true"
-                >
-                  <Zap className="h-5 w-5" />
-                </div>
-
-                <h3 className="text-base font-bold leading-snug text-velt-text-primary">
-                  Chamadas P2P de baixa latência
-                </h3>
-
-                <p className="text-xs leading-relaxed text-[#8ba1b8]">
-                  Conexão direta entre amigos sem servidor de mídia no meio. Compartilhe tela em{' '}
-                  <strong className="text-velt-text-primary">1080p60 a 8 Mbps</strong> consumindo
-                  menos de 50 MB de RAM.
-                </p>
-
-                <div className="grid grid-cols-2 gap-2 pt-1">
-                  <div className="rounded-xl border border-[#162535] bg-[#0b141e] p-2.5">
-                    <div className="text-[11px] text-[#6d849b]">Latência média</div>
-                    <div className="mt-0.5 font-mono text-sm font-bold text-[#4ade80]">18–24 ms</div>
-                  </div>
-                  <div className="rounded-xl border border-[#162535] bg-[#0b141e] p-2.5">
-                    <div className="text-[11px] text-[#6d849b]">Stream</div>
-                    <div className="mt-0.5 font-mono text-sm font-bold text-velt-accent">1080p60</div>
-                  </div>
-                </div>
-              </div>
-
-              {primaryVoiceChannel ? (
-                <button
-                  type="button"
-                  onClick={() => onEnterVoiceDirect(primaryVoiceChannel)}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-velt-accent py-2.5 text-xs font-bold text-[#041016] transition hover:brightness-110"
-                >
-                  <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                  <span>
-                    {callChannelId === primaryVoiceChannel.id
-                      ? `Voltar para ${primaryVoiceChannel.name}`
-                      : `Entrar em ${primaryVoiceChannel.name}`}
-                  </span>
-                </button>
-              ) : (
-                <div className="rounded-xl border border-velt-border bg-[#0b141e] px-3 py-2.5 text-center text-xs text-velt-text-secondary">
-                  Nenhuma sala de voz disponível
-                </div>
-              )}
-            </aside>
           </div>
         )}
       </div>
@@ -736,13 +747,13 @@ interface ContextRoomCardProps {
   currentUserId: string;
   profileTags: readonly string[];
   memberById: Map<string, ContextRoomMemberSummary>;
-  hasVoiceChannel: boolean;
   isMorphOpen: boolean;
   morphText: string;
   onMorphTextChange: (value: string) => void;
   onToggleMorph: () => void;
   onApplyMorph: (topic: string) => void;
-  onEnter: () => void;
+  /** Marca/desmarca você como participante do tópico (sem entrar em chamada). */
+  onToggleParticipation: () => void;
   onArchive: () => void;
 }
 
@@ -752,20 +763,19 @@ function ContextRoomCard({
   currentUserId,
   profileTags,
   memberById,
-  hasVoiceChannel,
   isMorphOpen,
   morphText,
   onMorphTextChange,
   onToggleMorph,
   onApplyMorph,
-  onEnter,
+  onToggleParticipation,
   onArchive,
 }: ContextRoomCardProps) {
+  const isUserActive = room.activeParticipantIds.includes(currentUserId);
   const Icon = CONTEXT_ROOM_ICONS[room.iconKey] ?? Sparkles;
   const remainingMs = Math.max(0, room.expiresAt - nowMs);
   const expiringSoon = remainingMs <= 120_000;
   const matchesProfile = isRoomMatchingTags(room, profileTags);
-  const isUserActive = room.activeParticipantIds.includes(currentUserId);
 
   const orderedParticipantIds = useMemo(() => {
     const seen = new Set<string>();
@@ -795,7 +805,7 @@ function ContextRoomCard({
 
   return (
     <article
-      aria-label={`Sala de contexto ${room.title}`}
+      aria-label={LABELS.temporaryRoomAria(room.title)}
       className="flex flex-col justify-between gap-3 rounded-2xl border border-[#1d3347] bg-gradient-to-br from-[#0b1824] to-[#09121b] p-4 shadow-[0_0_24px_rgba(6,214,240,0.06)] transition hover:border-velt-accent/50"
     >
       <div className="space-y-2.5">
@@ -822,7 +832,7 @@ function ContextRoomCard({
               <p className="text-[11px] text-[#7e97b0]">
                 {room.activeParticipantIds.length > 0
                   ? `${room.activeParticipantIds.length} ${room.activeParticipantIds.length === 1 ? 'ativo na sala' : 'ativos na sala'}`
-                  : 'Sala efêmera automática'}
+                  : LABELS.temporaryRoomIdle}
               </p>
             </div>
           </div>
@@ -962,19 +972,25 @@ function ContextRoomCard({
       )}
 
       {/* Ações do card */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <button
-          type="button"
-          onClick={onEnter}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-velt-accent px-3.5 py-1.5 text-xs font-bold text-[#041016] transition hover:brightness-110"
-        >
-          <Play className="h-3 w-3 fill-current" aria-hidden="true" />
-          <span>
-            {hasVoiceChannel ? (isUserActive ? 'Voltar à call' : 'Entrar') : isUserActive ? 'Na sala' : 'Entrar'}
-          </span>
-        </button>
-
+      {/* T14: sem "Entrar" aqui (só levava à 1ª sala de voz); o único CTA de entrada é o do RoomCard.
+          "Participar" só marca você no tópico (activeParticipantIds), sem chamada. */}
+      <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
         <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onToggleParticipation}
+            aria-pressed={isUserActive}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition',
+              isUserActive
+                ? 'border-velt-accent/60 bg-velt-accent/15 text-velt-accent'
+                : 'border-[#203448] bg-[#0f1b28] text-[#9db2c7] hover:border-velt-accent/40 hover:text-velt-text-primary',
+            )}
+          >
+            <UserRound className="h-3 w-3" aria-hidden="true" />
+            <span>{isUserActive ? LABELS.joinedTopic : LABELS.joinTopic}</span>
+          </button>
+
           <button
             type="button"
             onClick={onToggleMorph}

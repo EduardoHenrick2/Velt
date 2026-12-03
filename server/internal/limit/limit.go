@@ -8,6 +8,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -49,6 +50,23 @@ func (b *Bucket) Allow(now time.Time) bool {
 	return true
 }
 
+// wait is how long until the next token, right after an Allow at now that
+// found none. 0 when a token is available or the limit is off.
+func (b *Bucket) wait() time.Duration {
+	if b.rate <= 0 || b.tokens >= 1 {
+		return 0
+	}
+	return time.Duration((1 - b.tokens) / b.rate * float64(time.Second))
+}
+
+// fullAfter is how long an untouched bucket takes to refill completely.
+func (b *Bucket) fullAfter() time.Duration {
+	if b.rate <= 0 {
+		return 0
+	}
+	return time.Duration(b.burst / b.rate * float64(time.Second))
+}
+
 // Refund gives back one token taken by Allow, never above the burst.
 func (b *Bucket) Refund() {
 	b.tokens = math.Min(b.burst, b.tokens+1)
@@ -74,27 +92,62 @@ func NewIPRate(rate float64, burst int) *IPRate {
 
 // Allow takes one token from the bucket of ip.
 func (r *IPRate) Allow(ip string, now time.Time) bool {
+	ok, _ := r.AllowAt(ip, now)
+	return ok
+}
+
+// AllowAt is Allow that also says, when refused, how long until the key gets
+// a token back (for Retry-After). The key is an IP or, for per-account
+// limits, an account id or e-mail.
+func (r *IPRate) AllowAt(key string, now time.Time) (bool, time.Duration) {
 	if r == nil || r.rate <= 0 {
-		return true
+		return true, 0
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	if now.Sub(r.lastSweep) > time.Minute {
-		for key, b := range r.buckets {
-			if now.Sub(b.last) > idleBucketTTL {
-				delete(r.buckets, key)
+		for k, b := range r.buckets {
+			// Forget a bucket only once it has refilled completely: for slow
+			// limits (10 per hour) that takes longer than idleBucketTTL, and
+			// forgetting it earlier would hand out a fresh burst.
+			ttl := idleBucketTTL
+			if full := b.fullAfter(); full > ttl {
+				ttl = full
+			}
+			if now.Sub(b.last) > ttl {
+				delete(r.buckets, k)
 			}
 		}
 		r.lastSweep = now
 	}
 
-	b := r.buckets[ip]
+	b := r.buckets[key]
 	if b == nil {
 		b = NewBucket(r.rate, r.burst)
-		r.buckets[ip] = b
+		r.buckets[key] = b
 	}
-	return b.Allow(now)
+	if b.Allow(now) {
+		return true, 0
+	}
+	return false, b.wait()
+}
+
+// TooManyRequests answers a plain-text 429 with Retry-After (for the
+// WebSocket handshakes and /ice-servers; the REST API answers JSON).
+func TooManyRequests(w http.ResponseWriter, wait time.Duration, message string) {
+	w.Header().Set("Retry-After", strconv.Itoa(RetryAfterSeconds(wait)))
+	http.Error(w, message, http.StatusTooManyRequests)
+}
+
+// RetryAfterSeconds rounds a wait up to whole seconds, at least 1, for the
+// Retry-After header.
+func RetryAfterSeconds(d time.Duration) int {
+	s := int(math.Ceil(d.Seconds()))
+	if s < 1 {
+		return 1
+	}
+	return s
 }
 
 // Refund gives back a token that Allow took from ip. It makes "count only

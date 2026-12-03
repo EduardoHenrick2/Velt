@@ -46,7 +46,12 @@ import {
   Zap,
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import { activeTemporaryRooms, LABELS } from '../../copy/labels';
+import { EMPTY_STATES } from '../../copy/emptyStates';
 import { initialsFor } from '../../lib/avatar';
+import { contextRoomAction } from '../../lib/hubSections';
+import { occupantsFor, toRoomPreviews } from '../../lib/voiceOccupancy';
+import type { SelfInCall, VoiceStateMap } from '../../lib/voiceOccupancy';
 import { cn } from '../../lib/utils';
 import {
   friendFromMember,
@@ -62,7 +67,6 @@ import {
   useUsageInsights,
 } from '../../swarm';
 import type {
-  ContextRoom,
   ContextRoomIconKey,
   InnovationIdea,
   PresenceMode,
@@ -78,6 +82,10 @@ export interface HomeOverviewProps {
   channels: Channel[];
   members: Member[];
   callChannelId: string | null;
+  /** Ocupação das salas de voz do servidor selecionado (voice_state). */
+  voiceState?: VoiceStateMap;
+  /** Você na chamada (corrige o atraso do voice_state na sua sala). */
+  self?: SelfInCall | null;
   micOn: boolean;
   camOn: boolean;
   canInvite: boolean;
@@ -99,6 +107,8 @@ export interface HomeOverviewProps {
   onOpenAudioTest?: () => void;
   onOpenSettings?: () => void;
 }
+
+const EMPTY_VOICE_STATE: VoiceStateMap = new Map();
 
 interface NetworkGraphNode {
   id: string;
@@ -184,6 +194,8 @@ export function HomeOverview({
   channels,
   members,
   callChannelId,
+  voiceState = EMPTY_VOICE_STATE,
+  self = null,
   micOn,
   camOn,
   canInvite,
@@ -292,15 +304,6 @@ export function HomeOverview({
 
   const serendipity = useSerendipityEngine(user, profile, socialInputs);
 
-  const handleJoinContextRoom = (room: ContextRoom) => {
-    contextRooms.joinContextRoom(room.id, user?.id ?? 'self');
-    if (voiceChannels[0]) {
-      onSelectChannel(voiceChannels[0]);
-    } else if (selectedServer) {
-      onSelectServer(selectedServer.id);
-    }
-  };
-
   const innovationFeed = useInnovationFeed({
     hasAudioTested: effectiveAudioTested,
     serverCount: servers.length,
@@ -353,7 +356,7 @@ export function HomeOverview({
         kind: 'voice',
         label: vc.name,
         shortLabel: vc.name.slice(0, 12),
-        subtitle: live ? 'Sala P2P ao vivo (clique para voltar)' : 'Sala de voz • 1 clique para entrar',
+        subtitle: live ? LABELS.liveCallSubtitle : 'Sala de voz • 1 clique para entrar',
         active: live,
         onActivate: () => onSelectChannel(vc),
       });
@@ -404,7 +407,7 @@ export function HomeOverview({
           kind: 'cta',
           label: 'Criar Hub',
           shortLabel: '+HUB',
-          subtitle: 'Crie seu primeiro servidor P2P',
+          subtitle: LABELS.createFirstServer,
           active: true,
           onActivate: onCreateServer,
         },
@@ -450,7 +453,6 @@ export function HomeOverview({
   const activeNode =
     networkNodes.find((n) => n.id === hoveredNodeId) ?? networkNodes[0] ?? null;
 
-  const currentUserMember = user ? members.find((m) => m.userId === user.id) : undefined;
   const centerLabel = user?.username ?? 'Você';
 
   const healthDotClass =
@@ -666,7 +668,7 @@ export function HomeOverview({
                   </div>
                   <div className="space-y-1">
                     <h3 className="text-sm font-semibold text-velt-text-primary">
-                      Pronto para sua primeira sala P2P
+                      {LABELS.readyForFirstCall}
                     </h3>
                     <p className="max-w-md text-xs text-velt-text-secondary">
                       Crie seu próprio servidor com salas de voz em 1080p60 ou entre diretamente usando
@@ -695,14 +697,10 @@ export function HomeOverview({
                 <>
                   {/* Salas de Voz */}
                   {voiceChannels.length > 0 ? (
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div data-tour="voice-rooms" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       {voiceChannels.map((ch, idx) => {
                         const isLive = ch.id === callChannelId;
-                        const participants = isLive
-                          ? currentUserMember
-                            ? [{ name: currentUserMember.username, avatarUrl: currentUserMember.avatarUrl }]
-                            : [{ name: centerLabel, avatarUrl: user?.avatarUrl }]
-                          : [];
+                        const participants = toRoomPreviews(occupantsFor(voiceState, ch.id, self), members);
 
                         return (
                           <RoomCard
@@ -723,21 +721,21 @@ export function HomeOverview({
                     </div>
                   ) : (
                     <div className="rounded-xl border border-[#192839] bg-[#09111a] px-4 py-3 text-xs text-velt-text-secondary">
-                      Nenhuma sala de voz configurada em {selectedServer.name}.
+                      <p className="font-semibold text-velt-text-primary">{EMPTY_STATES.noVoiceChannels.title}</p>
+                      <p className="mt-0.5">{EMPTY_STATES.noVoiceChannels.body}</p>
                     </div>
                   )}
 
-                  {/* Salas de Contexto Dinâmico ativas no servidor selecionado */}
+                  {/* Salas temporárias ativas no servidor selecionado (seção some com 0 ativas, T13) */}
                   {scopedActiveContextRooms.length > 0 && (
                     <div className="space-y-2 pt-1">
                       <div className="flex items-center justify-between">
                         <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-velt-text-secondary">
                           <Sparkles className="h-3.5 w-3.5 text-velt-accent" aria-hidden="true" />
-                          <span>Salas de Contexto Dinâmico</span>
+                          <span>{LABELS.temporaryRooms}</span>
                         </h3>
                         <span className="font-mono text-[11px] text-velt-accent">
-                          {scopedActiveContextRooms.length}{' '}
-                          {scopedActiveContextRooms.length === 1 ? 'ativa' : 'ativas'}
+                          {activeTemporaryRooms(scopedActiveContextRooms.length)}
                         </span>
                       </div>
                       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -765,14 +763,29 @@ export function HomeOverview({
                                   </div>
                                 </div>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => handleJoinContextRoom(room)}
-                                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-velt-accent/15 px-2.5 py-1.5 text-[11px] font-semibold text-velt-accent transition hover:bg-velt-accent/25"
-                              >
-                                <span>Entrar</span>
-                                <ArrowRight className="h-3 w-3" aria-hidden="true" />
-                              </button>
+                              {/* T14: sem "Entrar" aqui; o único CTA de entrada é o do RoomCard acima.
+                                  "Participar" só marca você no tópico (sem chamada), como no hub. */}
+                              {user && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (contextRoomAction(room.activeParticipantIds, user.id) === 'join') {
+                                      contextRooms.joinContextRoom(room.id, user.id);
+                                    } else {
+                                      contextRooms.leaveContextRoom(room.id, user.id);
+                                    }
+                                  }}
+                                  aria-pressed={room.activeParticipantIds.includes(user.id)}
+                                  className={cn(
+                                    'inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition',
+                                    room.activeParticipantIds.includes(user.id)
+                                      ? 'border-velt-accent/60 bg-velt-accent/15 text-velt-accent'
+                                      : 'border-[#203448] bg-[#0f1b28] text-[#9db2c7] hover:border-velt-accent/40 hover:text-velt-text-primary',
+                                  )}
+                                >
+                                  {room.activeParticipantIds.includes(user.id) ? LABELS.joinedTopic : LABELS.joinTopic}
+                                </button>
+                              )}
                             </div>
                           );
                         })}
@@ -1117,7 +1130,7 @@ export function HomeOverview({
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-velt-text-primary">
                     <Zap className="h-3.5 w-3.5 text-velt-accent" aria-hidden="true" />
-                    <span>Alvo P2P</span>
+                    <span>{LABELS.qualityTarget}</span>
                   </span>
                   <span
                     className={cn(
@@ -1142,7 +1155,7 @@ export function HomeOverview({
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   <span className="inline-flex items-center gap-1 rounded-md border border-[#1d3145] bg-[#0c1724] px-2 py-0.5 text-[11px] text-velt-text-secondary">
                     <Monitor className="h-3 w-3 text-velt-accent" aria-hidden="true" />
-                    <span>{isDesktop ? 'App Desktop' : 'Web P2P'}</span>
+                    <span>{isDesktop ? LABELS.desktopApp : LABELS.webApp}</span>
                   </span>
                   <span className="inline-flex items-center gap-1 rounded-md border border-[#1d3145] bg-[#0c1724] px-2 py-0.5 text-[11px] text-velt-text-secondary">
                     <Cpu className="h-3 w-3 text-velt-accent" aria-hidden="true" />

@@ -68,8 +68,8 @@ func NewPresence(o PresenceOptions) *Presence {
 // the client goes away.
 func (p *Presence) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ip := limit.ClientIP(r, p.trustProxy)
-	if !p.rate.Allow(ip, time.Now()) {
-		http.Error(w, "too many connection attempts", http.StatusTooManyRequests)
+	if ok, wait := p.rate.AllowAt(ip, time.Now()); !ok {
+		limit.TooManyRequests(w, wait, "too many connection attempts")
 		return
 	}
 	if p.conns != nil {
@@ -79,8 +79,16 @@ func (p *Presence) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		defer p.conns.Release(ip)
 	}
-	conn, err := p.upgrader.Upgrade(w, r, nil)
-	if err != nil {
+	// Everything that can fail temporarily (the database reads) is decided
+	// before the upgrade and answered with 503: a browser then sees a failed
+	// handshake and keeps backing off. A close with 1011 after the upgrade made
+	// onopen fire and reset the client's backoff (1 s reconnect loop).
+	if !websocket.IsWebSocketUpgrade(r) {
+		http.Error(w, "websocket upgrade required", http.StatusBadRequest)
+		return
+	}
+	if !p.upgrader.CheckOrigin(r) {
+		http.Error(w, "origin not allowed", http.StatusForbidden)
 		return
 	}
 
@@ -90,20 +98,20 @@ func (p *Presence) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	claims, err := p.tokens.Parse(raw)
 	if err != nil {
-		closeWith(conn, models.CloseUnauthorized, "unauthorized")
+		p.refuse(w, r, models.CloseUnauthorized, "unauthorized")
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), presenceLoadTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), presenceLoadTimeout)
 	defer cancel()
 	profile, ok, err := p.store.Profile(ctx, claims.UserID)
 	if err != nil {
 		log.Printf("presence: load profile user=%q: %v", claims.UserID, err)
-		closeWith(conn, websocket.CloseInternalServerErr, "internal error")
+		refuseTemporarily(w, busyRetryAfter)
 		return
 	}
 	if !ok {
-		closeWith(conn, models.CloseUnauthorized, "unauthorized") // account deleted
+		p.refuse(w, r, models.CloseUnauthorized, "unauthorized") // account deleted
 		return
 	}
 
@@ -111,16 +119,23 @@ func (p *Presence) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// reaches this connection through Hub.AddMembership, and Subscribe is
 	// idempotent when the read sees it too.
 	client := presence.NewClient(claims.UserID, profile.Username, profile.AvatarURL)
+	client.SessionID = claims.SessionID
 	p.hub.Register(client)
 	roles, err := p.store.Roles(ctx, claims.UserID)
 	if err != nil {
 		log.Printf("presence: load memberships user=%q: %v", claims.UserID, err)
 		p.hub.Unregister(client)
-		closeWith(conn, websocket.CloseInternalServerErr, "internal error")
+		refuseTemporarily(w, busyRetryAfter)
 		return
 	}
 	for serverID, role := range roles {
 		p.hub.Subscribe(client, serverID, role)
+	}
+
+	conn, err := p.upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		p.hub.Unregister(client) // Upgrade already replied with an HTTP error.
+		return
 	}
 
 	writerDone := make(chan struct{})
@@ -131,6 +146,15 @@ func (p *Presence) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.readPump(conn)
 	p.hub.Unregister(client) // closes client.Send, which ends writePump
 	<-writerDone
+}
+
+// refuse upgrades only to close with a final code the client can read.
+func (p *Presence) refuse(w http.ResponseWriter, r *http.Request, code int, reason string) {
+	conn, err := p.upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	closeWith(conn, code, reason)
 }
 
 // readPump only keeps the connection alive: the client sends nothing, and
@@ -160,8 +184,11 @@ func (p *Presence) writePump(conn *websocket.Conn, c *presence.Client) {
 		case data, open := <-c.Send:
 			_ = conn.SetWriteDeadline(time.Now().Add(models.WriteWait))
 			if !open {
-				_ = conn.WriteMessage(websocket.CloseMessage,
-					websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
+				code, reason := websocket.CloseNormalClosure, ""
+				if c.CloseCode() == models.CloseUnauthorized {
+					code, reason = models.CloseUnauthorized, "session revoked"
+				}
+				_ = conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(code, reason))
 				return
 			}
 			if err := conn.WriteMessage(websocket.TextMessage, data); err != nil {

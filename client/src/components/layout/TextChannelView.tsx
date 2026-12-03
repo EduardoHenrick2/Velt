@@ -13,6 +13,7 @@ import {
   ArrowLeft,
   ChevronDown,
   Compass,
+  Download,
   FileText,
   Hash,
   LoaderCircle,
@@ -36,6 +37,7 @@ import {
 import { useAuth } from '../../hooks/useAuth';
 import { useVeltChannelMessages } from '../../hooks/useVeltChannelMessages';
 import { useVeltChatSocket } from '../../hooks/useVeltChatSocket';
+import { ApiError, api } from '../../services/api';
 import { cn } from '../../lib/utils';
 import { LOAD_OLDER_PX, isNearBottom } from '../../services/channelChat';
 import type { ChatSocketStatus } from '../../services/chatSocket';
@@ -50,6 +52,18 @@ import type { Channel, Member, ServerSummary } from '../../types/api';
 import { CHAT_LIMITS } from '../../types/channelChat';
 import { ChannelMessageItem, PendingMessageItem } from '../chat/ChannelMessageItem';
 import { Button } from '../ui/Button';
+import { Tooltip } from '../ui/Tooltip';
+import { TOOLTIPS } from '../../copy/tooltips';
+import {
+  createTemporaryRoomFor,
+  EXPORT_COPY,
+  joinedTemporaryRoom,
+  onlineInServerCount,
+  SUMMARY_COPY,
+  temporaryRoomCreated,
+} from '../../copy/labels';
+import { ERRORS } from '../../copy/errors';
+import { textChannelEmpty } from '../../copy/emptyStates';
 
 export interface TextChannelViewProps {
   channel: Channel;
@@ -154,7 +168,8 @@ function TextChannelWorkspace({
       ? primaryVoiceChannel ?? effectiveVoiceChannels[0] ?? null
       : null);
 
-  const liveCount = voiceParticipantCount && voiceParticipantCount > 0 ? voiceParticipantCount : 1;
+  // Quem está na sala ao vivo, segundo o voice_state (App: occupantsFor). Sem número fixo.
+  const liveCount = voiceParticipantCount ?? 0;
   const serverInitial = (server?.name?.trim()[0] ?? 'V').toUpperCase();
 
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
@@ -168,6 +183,28 @@ function TextChannelWorkspace({
     const timer = window.setTimeout(() => setToast(null), TOAST_MS);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  // Exportar conversa (T38): baixa o histórico inteiro como JSON.
+  const [exporting, setExporting] = useState(false);
+  const exportConversation = useCallback(async (): Promise<void> => {
+    if (!token || exporting) return;
+    setExporting(true);
+    try {
+      const { blob, filename } = await api.exportChannelMessages(token, channel.id);
+      const href = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = href;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(href), 10_000);
+    } catch (error) {
+      notify(error instanceof ApiError && error.status === 429 ? error.message : EXPORT_COPY.failed);
+    } finally {
+      setExporting(false);
+    }
+  }, [token, exporting, channel.id, notify]);
 
   const chat = useVeltChannelMessages(channel.id, socket, notify);
   const { messages } = chat;
@@ -301,7 +338,7 @@ function TextChannelWorkspace({
         messages: recentTopicMessages,
         creatorUserId: user?.id,
       });
-      notify(`Sala efêmera "${created.title}" criada!`);
+      notify(temporaryRoomCreated(created.title));
       return;
     }
 
@@ -319,7 +356,7 @@ function TextChannelWorkspace({
     if (primaryVoiceChannel) {
       onEnterVoice(primaryVoiceChannel);
     } else {
-      notify(`Você entrou na sala efêmera "${activeContextRoom.title}".`);
+      notify(joinedTemporaryRoom(activeContextRoom.title));
     }
   };
 
@@ -343,7 +380,7 @@ function TextChannelWorkspace({
       if (primaryVoiceChannel) {
         onEnterVoice(primaryVoiceChannel);
       } else {
-        notify(`Você entrou na sala efêmera "${rec.label}".`);
+        notify(joinedTemporaryRoom(rec.label));
       }
     }
   };
@@ -369,15 +406,17 @@ function TextChannelWorkspace({
       {/* Topbar do Canal */}
       <header className="relative z-20 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[#15212e] bg-[#0a1017] px-3 sm:px-4">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-          <button
-            type="button"
-            onClick={onBackToServer}
-            aria-label="Voltar ao hub do servidor"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-[#8ba1b8] transition-colors hover:bg-white/5 hover:text-[#e6f1f8]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Hub</span>
-          </button>
+          <Tooltip content={TOOLTIPS.backToServer}>
+            <button
+              type="button"
+              onClick={onBackToServer}
+              aria-label={TOOLTIPS.backToServer}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-[#8ba1b8] transition-colors hover:bg-white/5 hover:text-[#e6f1f8]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Hub</span>
+            </button>
+          </Tooltip>
 
           <div className="flex min-w-0 items-center gap-2 text-sm font-semibold text-[#e6f1f8]">
             {server?.iconUrl ? (
@@ -410,8 +449,8 @@ function TextChannelWorkspace({
             aria-expanded={showTldrCard}
             title={
               tldr
-                ? 'Mostrar ou ocultar TL;DR gerado pelo Swarm'
-                : 'TL;DR Swarm (disponível a partir de 3 mensagens)'
+                ? SUMMARY_COPY.toggle
+                : SUMMARY_COPY.unavailable
             }
             className={cn(
               'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition',
@@ -421,7 +460,7 @@ function TextChannelWorkspace({
             )}
           >
             <FileText className="h-3.5 w-3.5 text-[#06d6f0]" aria-hidden="true" />
-            <span>TL;DR</span>
+            <span>{SUMMARY_COPY.button}</span>
             {tldrPinned && <Pin className="h-3 w-3 text-[#06d6f0]" aria-hidden="true" />}
           </button>
 
@@ -456,14 +495,16 @@ function TextChannelWorkspace({
                       <ShieldCheck className="h-4 w-4 text-[#06d6f0]" aria-hidden="true" />
                       <span>Escudo de Conteúdo</span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setShieldPopoverOpen(false)}
-                      aria-label="Fechar painel do Escudo de Conteúdo"
-                      className="rounded-md p-0.5 text-[#6d849b] hover:text-[#e6f1f8]"
-                    >
-                      <X className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
+                    <Tooltip content={TOOLTIPS.closeShieldPanel}>
+                      <button
+                        type="button"
+                        onClick={() => setShieldPopoverOpen(false)}
+                        aria-label={TOOLTIPS.closeShieldPanel}
+                        className="rounded-md p-0.5 text-[#6d849b] hover:text-[#e6f1f8]"
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </Tooltip>
                   </div>
 
                   <div className="space-y-2 text-xs">
@@ -557,9 +598,25 @@ function TextChannelWorkspace({
           {typeof onlineCount === 'number' && (
             <span className="hidden md:inline-flex items-center gap-1.5 text-[#4ade80]">
               <span className="h-2 w-2 rounded-full bg-[#22c55e]" aria-hidden="true" />
-              <span>{onlineCount} online</span>
+              <span>{onlineInServerCount(onlineCount)}</span>
             </span>
           )}
+          <Tooltip content={EXPORT_COPY.tooltip}>
+            <button
+              type="button"
+              onClick={() => void exportConversation()}
+              disabled={exporting || !token}
+              aria-label={exporting ? EXPORT_COPY.exporting : EXPORT_COPY.button}
+              aria-busy={exporting}
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-[#8ba1b8] transition-colors hover:bg-white/5 hover:text-[#e6f1f8] disabled:opacity-50"
+            >
+              {exporting ? (
+                <LoaderCircle className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              ) : (
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+            </button>
+          </Tooltip>
           {onOpenSearch && (
             <button
               type="button"
@@ -918,14 +975,16 @@ function ChannelChatArea({
         >
           <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#06d6f0]" aria-hidden="true" />
           <span className="min-w-0 break-words">{toast.text}</span>
-          <button
-            type="button"
-            onClick={onDismissToast}
-            aria-label="Fechar aviso"
-            className="shrink-0 rounded-sm text-[#6d849b] transition-colors hover:text-[#e6f1f8]"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+          <Tooltip content={TOOLTIPS.dismissToast}>
+            <button
+              type="button"
+              onClick={onDismissToast}
+              aria-label={TOOLTIPS.dismissToast}
+              className="shrink-0 rounded-sm text-[#6d849b] transition-colors hover:text-[#e6f1f8]"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
       )}
 
@@ -952,7 +1011,7 @@ function ChannelChatArea({
                     {!activeContextRoomTopic ? (
                       <>
                         <Plus className="h-3 w-3" aria-hidden="true" />
-                        <span>Criar Sala Efêmera: {hotTopic.title}</span>
+                        <span>{createTemporaryRoomFor(hotTopic.title)}</span>
                       </>
                     ) : activeContextRoomTopic !== hotTopic.topic ? (
                       <>
@@ -966,14 +1025,16 @@ function ChannelChatArea({
                       </>
                     )}
                   </button>
-                  <button
-                    type="button"
-                    onClick={onDismissHotTopic}
-                    aria-label="Dispensar sugestão de sala efêmera"
-                    className="rounded-md p-1 text-[#6d849b] transition hover:text-[#e6f1f8]"
-                  >
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
+                  <Tooltip content={TOOLTIPS.dismissRoomSuggestion}>
+                    <button
+                      type="button"
+                      onClick={onDismissHotTopic}
+                      aria-label={TOOLTIPS.dismissRoomSuggestion}
+                      className="rounded-md p-1 text-[#6d849b] transition hover:text-[#e6f1f8]"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </Tooltip>
                 </div>
               </div>
             )}
@@ -1002,14 +1063,16 @@ function ChannelChatArea({
                     <PhoneCall className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Abrir call de mediação</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={onDismissFriction}
-                    aria-label="Dispensar banner de mediação"
-                    className="rounded-lg p-1 text-[#9db2c7] transition hover:bg-white/5 hover:text-[#e6f1f8]"
-                  >
-                    <X className="h-4 w-4" aria-hidden="true" />
-                  </button>
+                  <Tooltip content={TOOLTIPS.dismissCallSuggestion}>
+                    <button
+                      type="button"
+                      onClick={onDismissFriction}
+                      aria-label={TOOLTIPS.dismissCallSuggestion}
+                      className="rounded-lg p-1 text-[#9db2c7] transition hover:bg-white/5 hover:text-[#e6f1f8]"
+                    >
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </Tooltip>
                 </div>
               </div>
             )}
@@ -1017,13 +1080,13 @@ function ChannelChatArea({
             {/* Curadoria Automática — TL;DR gerado pelo Swarm (Feature 2) */}
             {showTldrCard && (
               <section
-                aria-label="TL;DR gerado pelo Swarm"
+                aria-label={SUMMARY_COPY.title}
                 className="space-y-1.5 rounded-xl border border-[#06d6f0]/35 bg-[#0a1622] p-2.5 sm:space-y-2 sm:p-3"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-semibold text-[#06d6f0]">
                     <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>TL;DR gerado pelo Swarm</span>
+                    <span>{SUMMARY_COPY.title}</span>
                     {tldr && (
                       <span className="rounded-full bg-[#06d6f0]/12 px-2 py-0.5 font-mono text-[10px] text-[#7fe7f6]">
                         {tldr.messageCount} msgs
@@ -1056,14 +1119,16 @@ function ChannelChatArea({
                         )}
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={onCloseTldr}
-                      aria-label="Ocultar TL;DR"
-                      className="rounded-lg p-1 text-[#6d849b] transition hover:text-[#e6f1f8]"
-                    >
-                      <X className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
+                    <Tooltip content={TOOLTIPS.hideSummary}>
+                      <button
+                        type="button"
+                        onClick={onCloseTldr}
+                        aria-label={TOOLTIPS.hideSummary}
+                        className="rounded-lg p-1 text-[#6d849b] transition hover:text-[#e6f1f8]"
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </Tooltip>
                   </div>
                 </div>
 
@@ -1095,7 +1160,7 @@ function ChannelChatArea({
                   </>
                 ) : (
                   <p className="text-xs text-[#8ba1b8]">
-                    O Swarm precisa de pelo menos 3 mensagens carregadas neste canal para gerar um resumo automático.
+                    {SUMMARY_COPY.needsMessages}
                   </p>
                 )}
               </section>
@@ -1128,14 +1193,16 @@ function ChannelChatArea({
                     </div>
                     <p className="text-[11px] text-[#9db2c7]">{onboarding.summary}</p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={onDismissOnboarding}
-                    aria-label="Dispensar onboarding inteligente"
-                    className="shrink-0 rounded-lg p-1 text-[#6d849b] transition hover:text-[#e6f1f8]"
-                  >
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
+                  <Tooltip content={TOOLTIPS.dismissTips}>
+                    <button
+                      type="button"
+                      onClick={onDismissOnboarding}
+                      aria-label={TOOLTIPS.dismissTips}
+                      className="shrink-0 rounded-lg p-1 text-[#6d849b] transition hover:text-[#e6f1f8]"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </Tooltip>
                 </div>
 
                 {onboarding.recommendations.length > 0 && (
@@ -1217,10 +1284,8 @@ function ChannelChatArea({
             <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[#15212e] bg-[#0c131d] text-[#06d6f0]">
               <MessageSquareDashed className="h-6 w-6" aria-hidden="true" />
             </div>
-            <h3 className="text-base font-semibold text-[#e6f1f8]">Bem-vindo a #{channel.name}</h3>
-            <p className="max-w-sm text-xs text-[#8ba1b8]">
-              Ainda não há mensagens. Escreva a primeira abaixo.
-            </p>
+            <h3 className="text-base font-semibold text-[#e6f1f8]">{textChannelEmpty(channel.name).title}</h3>
+            <p className="max-w-sm text-xs text-[#8ba1b8]">{textChannelEmpty(channel.name).body}</p>
           </div>
         )}
 
@@ -1307,7 +1372,7 @@ function ChannelChatArea({
                   </span>
                 </div>
                 <div className="truncate text-[11px] text-[#8ba1b8]">
-                  Chamada P2P ativa neste servidor
+                  Chamada ativa neste servidor
                 </div>
               </div>
             </div>
@@ -1352,16 +1417,18 @@ function ChannelChatArea({
                 tooLong && 'text-velt-error',
               )}
             />
-            <button
-              type="button"
-              onClick={submit}
-              disabled={!canSend}
-              aria-label="Enviar mensagem"
-              className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#06d6f0] px-3 text-xs font-bold text-[#041016] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <SendHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Enviar</span>
-            </button>
+            <Tooltip content={TOOLTIPS.sendMessage}>
+              <button
+                type="button"
+                onClick={submit}
+                disabled={!canSend}
+                aria-label={TOOLTIPS.sendMessage}
+                className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#06d6f0] px-3 text-xs font-bold text-[#041016] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <SendHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Enviar</span>
+              </button>
+            </Tooltip>
           </div>
 
           {length >= COUNTER_FROM && (
@@ -1436,7 +1503,7 @@ function ConnectionBanner({ status }: { status: ChatSocketStatus }) {
         className="flex shrink-0 items-center gap-2 border-b border-velt-warning/30 bg-velt-warning/10 px-4 py-1.5 text-xs text-velt-warning"
       >
         <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
-        Reconectando... as mensagens novas podem demorar a aparecer.
+        {ERRORS.textChatReconnecting}
       </p>
     );
   }

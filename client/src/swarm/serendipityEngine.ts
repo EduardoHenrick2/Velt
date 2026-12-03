@@ -41,7 +41,7 @@ export interface RandomCoffeeParticipant {
 
 export interface RandomCoffeeEvent {
   id: string;
-  title: 'Café Aleatório do Swarm';
+  title: 'Café Aleatório do Velt';
   scheduledLabel: string;
   participants: RandomCoffeeParticipant[];
   icebreakers: string[];
@@ -109,7 +109,7 @@ const COMPLEMENTARY_PAIRINGS: Record<string, PairingTemplate> = {
     icebreaker: 'Qual trilha sonora de jogo você ouviria em loop fora da partida?',
   },
   'músico::streamer': {
-    groupName: 'Estúdio Criativo P2P',
+    groupName: 'Estúdio Criativo',
     reason: 'Identidade sonora e transmissão ao vivo elevam qualquer sala ou conteúdo compartilhado.',
     icebreaker: 'Que vibe musical combina mais com a abertura de uma transmissão sua?',
   },
@@ -406,7 +406,7 @@ export function generateRandomCoffeeEvent(
 
   return {
     id: `coffee-${now}-${shuffleNonce}`,
-    title: 'Café Aleatório do Swarm',
+    title: 'Café Aleatório do Velt',
     scheduledLabel,
     participants,
     icebreakers,
@@ -437,7 +437,7 @@ function sanitizeRandomCoffee(raw: unknown): RandomCoffeeEvent | null {
 
   return {
     id: rec.id,
-    title: 'Café Aleatório do Swarm',
+    title: 'Café Aleatório do Velt',
     scheduledLabel:
       typeof rec.scheduledLabel === 'string' && rec.scheduledLabel.trim()
         ? rec.scheduledLabel
@@ -616,7 +616,7 @@ export function useSerendipityEngine(
       shuffleNonce: nextNonce,
       lastShuffledAt: now,
     };
-    commitState(nextState, 'Novo Café Aleatório do Swarm sorteado', {
+    commitState(nextState, 'Novo Café Aleatório do Velt sorteado', {
       action: 'shuffle_coffee',
       coffeeId: nextCoffee.id,
     });

@@ -9,6 +9,9 @@
 // - o ciclo de vida: iniciar, trocar a fonte, parar, fim pelo sistema e
 //   descarte ao sair da sala, inclusive com o seletor ainda aberto.
 
+// Texto de copy/ sem imports (o teste resolve o '.ts' com registerHooks).
+import { SCREEN_SHARE_AUDIO } from '../copy/screenShareText';
+
 /** Tipo de superfície capturada (MediaTrackSettings.displaySurface). */
 export type DisplaySurface = 'monitor' | 'window' | 'browser' | 'unknown';
 
@@ -118,11 +121,11 @@ export function audioCapability(userAgent: string): AudioCapability {
 export function audioHint(capability: AudioCapability): string {
   switch (capability) {
     case 'system':
-      return 'Para enviar áudio, marque a opção de áudio no seletor (áudio da aba ou do sistema).';
+      return SCREEN_SHARE_AUDIO.audioPickOption;
     case 'tab':
-      return 'Áudio só ao compartilhar uma aba (marque a opção no seletor).';
+      return SCREEN_SHARE_AUDIO.audioTabOnly;
     case 'none':
-      return 'Este navegador não captura áudio da tela: só o vídeo é compartilhado.';
+      return SCREEN_SHARE_AUDIO.audioNotCaptured;
   }
 }
 
@@ -322,4 +325,37 @@ export function createScreenShare<S extends CaptureStream>(host: ScreenShareHost
       disposed = true;
     },
   };
+}
+
+// --- Avisos para quem compartilha e para os outros (T37) ---------------------
+
+export type ShareNotice = 'cancelled' | 'audio-unsupported' | 'audio-not-captured';
+
+/**
+ * Aviso depois de tentar compartilhar:
+ * - cancelou o seletor: lembrete curto (nada foi compartilhado);
+ * - navegador sem áudio de tela (Firefox, Safari): "só a imagem";
+ * - navegador com áudio, mas a captura veio sem (não marcou a opção, ou
+ *   escolheu uma janela, que nunca tem áudio): como ligar o áudio.
+ * Sem nada a dizer: null. Não bloqueia nada.
+ */
+export function shareNoticeAfterStart(
+  result: StartResult,
+  capability: AudioCapability,
+  hasAudio: boolean,
+): ShareNotice | null {
+  if (result === 'cancelled') return 'cancelled';
+  if (result !== 'started' && result !== 'replaced') return null;
+  if (capability === 'none') return 'audio-unsupported';
+  if (!hasAudio) return 'audio-not-captured';
+  return null;
+}
+
+/** Faixa no cabeçalho da sala: você compartilhando (com "Parar") ou quem está compartilhando. */
+export type ShareBanner = { kind: 'self' } | { kind: 'remote'; names: string[] } | null;
+
+export function shareBanner(localSharing: boolean, remoteSharers: readonly string[]): ShareBanner {
+  if (localSharing) return { kind: 'self' };
+  if (remoteSharers.length > 0) return { kind: 'remote', names: [...remoteSharers] };
+  return null;
 }

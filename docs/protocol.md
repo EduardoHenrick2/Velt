@@ -88,6 +88,7 @@ Mover a MESMA conexão WebSocket de uma sala para outra, sem fechar o socket nem
 - Pedido com payload inválido (sem `to`, `to` ou `password` grandes demais) fecha a conexão com 4003, como um `chat` inválido.
 - Limite: 2 trocas por segundo por conexão, rajada de 4. Acima disso o servidor fecha com 1013 (não fatal).
 - Se a troca for recusada, o servidor fecha a conexão com o mesmo código de uma entrada recusada (4001, 4002, 4004, 1013). Não existe mensagem de erro em JSON. A conexão nunca fica "sem sala".
+- Com contas, a troca para um canal de voz de um servidor de que a conta não é membro é recusada com 4004 (o mesmo código e `reason` de senha errada, de propósito: a recusa não revela se o canal existe). Falha na consulta de membership: 1013.
 
 #### Aviso de conclusão (servidor para quem trocou)
 
@@ -136,7 +137,7 @@ Com `DATABASE_URL` e `JWT_SECRET` configurados, o servidor tem contas persistent
 - A validação do token vem antes de qualquer outra (4005, depois 4003, 4004, 4001).
 - Como o `userId` é o id da conta, o mesmo usuário não pode estar duas vezes na mesma sala. Uma nova conexão autenticada com o mesmo `userId` **substitui** a anterior (em vez de 4002): a conexão antiga é fechada com 4006, os demais participantes recebem `user-left` e depois `user-joined` para o mesmo id, e o novo cliente recebe o sync normal. Isso cobre a reconexão logo após uma queda (o servidor leva até 25 s para notar a conexão morta) e uma segunda aba ou dispositivo.
 - Sem `JWT_SECRET`, o servidor mantém o comportamento anterior (anônimo, `userId` aleatório por conexão, 4002 em duplicata).
-- Limitação da Fase 1: o servidor de sinalização ainda não confere se a conta é membro do servidor dono do canal de voz. O nome da sala é o id (UUID) do canal, que só quem é membro enxerga.
+- Membership (com contas): quando a sala é o `id` de um canal de voz, o servidor confere no banco, ANTES do upgrade e antes da senha, se a conta do token é membro do servidor dono do canal. Quem não é membro recebe HTTP 404 (`sala não encontrada`) e não entra, não aparece para a sala nem no `voice_state`. Se a consulta falhar, a entrada é recusada como temporária (HTTP 503 com `Retry-After: 5`); nunca se entra sem a checagem. Salas cujo nome não é um canal de voz (inexistente, canal de texto, nome livre) seguem abertas como antes e não geram `voice_state`. Sem contas (modo anônimo, sem banco) nada muda.
 
 ### Senha da sala
 
@@ -149,7 +150,10 @@ Com `DATABASE_URL` e `JWT_SECRET` configurados, o servidor tem contas persistent
 
 Regras:
 
-- O servidor faz o upgrade e SÓ DEPOIS valida. Se a validação falhar, fecha a conexão com um código da seção "Error Codes" (o cliente consegue ler o código; um HTTP 400 seria opaco no navegador).
+- Recusas **definitivas** (token, parâmetros, senha, `userId` repetido, sala cheia) usam o upgrade seguido do fechamento com um código da seção "Error Codes": o cliente consegue ler o código (um HTTP 400 seria opaco no navegador) e não deve reconectar.
+- Recusas **temporárias** (limite de salas, limite de senhas erradas por IP, capacidade de hash esgotada, falha interna) são respondidas ANTES do upgrade com HTTP 503 e o header `Retry-After` (segundos). No navegador isso aparece como falha de conexão (`onerror` e `onclose` com 1006, sem `onopen`), então o backoff do cliente continua crescendo em vez de recomeçar. Antes, essas recusas faziam o upgrade e fechavam com 1013/1011; como o `onopen` disparava, o cliente zerava o backoff e reconectava a cada 1 s para sempre.
+- Para decidir a entrada antes do upgrade, o servidor confere primeiro `Origin` (403) e se o pedido é mesmo um upgrade WebSocket (400). Só depois disso a conexão entra na sala; se o upgrade ainda assim falhar, ela sai na hora (os demais recebem `user-left`).
+- Não há encerramento por inatividade de aplicação: numa chamada estabelecida a sinalização fica em silêncio (a mídia vai P2P), então "5 min sem mensagem" derrubaria chamadas saudáveis. Conexões mortas são detectadas pelo ping/pong abaixo.
 - Ao entrar, o servidor envia `user-joined` aos demais participantes e, ao novo usuário, um `user-joined` para cada participante já presente (ver "Connection Handshake & State Sync").
 - Ao sair (ou cair), o servidor envia `user-left` aos demais.
 - Os campos `room` e `sender` de toda mensagem recebida são SOBRESCRITOS pelo servidor com a identidade da conexão. O cliente ainda deve enviá-los preenchidos (são obrigatórios), mas o valor enviado é ignorado.
@@ -192,8 +196,9 @@ Códigos de fechamento WebSocket (faixa de aplicação 4000-4999). O servidor n�
 
 | 4005   | Unauthorized     | Token ausente, inválido ou expirado (só com `JWT_SECRET` configurado). O cliente deve renovar o login. |
 | 4006   | Session Replaced | Outra conexão da mesma conta entrou na mesma sala e substituiu esta (ver "Autenticação"). |
+| 4007   | Channel Removed  | O servidor dono da sala de voz foi excluído (`DELETE /api/servers/{id}`). A chamada acabou e a sala não existe mais. |
 
-Os códigos 4001, 4002, 4003, 4004, 4005 e 4006 NÃO devem causar reconexão automática com os mesmos parâmetros.
+Os códigos 4001, 4002, 4003, 4004, 4005, 4006 e 4007 NÃO devem causar reconexão automática com os mesmos parâmetros.
 
 Identidade por conexão (cliente): cada conexão, inclusive cada reconexão automática, usa um `userId` novo, gerado aleatoriamente (UUID). O servidor pode levar até 25 s (pong) para notar que uma conexão caiu; reaproveitar o `userId` nesse intervalo resultaria em 4002. Para os demais participantes, uma reconexão aparece como `user-left` do id antigo e `user-joined` do novo.
 
@@ -203,11 +208,12 @@ Proteção contra abuso, configurável no servidor (`server/.env.example`). Não
 
 | Situação | Resposta do servidor | Comportamento esperado do cliente |
 | --- | --- | --- |
-| Muitas tentativas de conexão do mesmo IP | HTTP 429 antes do upgrade | Falha de conexão comum: reconectar com backoff |
+| Muitas tentativas de conexão do mesmo IP | HTTP 429 antes do upgrade, com `Retry-After` | Falha de conexão comum: reconectar com backoff |
 | Limite total de conexões ou por IP atingido | HTTP 503 antes do upgrade | Idem |
-| Limite de salas simultâneas atingido (só ao criar sala nova) | Upgrade e fechamento com código padrão 1013 (Try Again Later) | Idem (1013 não é fatal) |
-| Muitas senhas erradas do mesmo IP (5 fichas; cada senha errada gasta uma; volta 1 a cada 30 s) | Entradas COM senha: upgrade e fechamento com 1013, antes de conferir a senha. Cada entrada com senha ocupa uma ficha durante a verificação e a devolve se a senha estiver certa, então mais de 5 entradas simultâneas com senha do mesmo IP também podem receber 1013. Entradas sem senha não são afetadas | Idem: reconectar com backoff; entra quando o limite libera |
-| Capacidade de cálculo de hash esgotada (espera > 5 s) | Upgrade e fechamento com 1013 | Idem |
+| Limite de salas simultâneas atingido (só ao criar sala nova) | HTTP 503 antes do upgrade, `Retry-After: 5` | Idem (falha de conexão comum: o backoff continua crescendo) |
+| Muitas senhas erradas do mesmo IP (5 fichas; cada senha errada gasta uma; volta 1 a cada 30 s) | Entradas COM senha: HTTP 503 antes do upgrade, `Retry-After: 30`, antes de conferir a senha. Cada entrada com senha ocupa uma ficha durante a verificação e a devolve se a senha estiver certa, então mais de 5 entradas simultâneas com senha do mesmo IP também podem receber 503. Entradas sem senha não são afetadas | Idem: reconectar com backoff; entra quando o limite libera |
+| Capacidade de cálculo de hash esgotada (espera > 5 s) ou falha interna ao entrar | HTTP 503 antes do upgrade, `Retry-After: 5` | Idem |
+| Troca de canal (`channel_switch`) recusada por limite ou capacidade | A conexão já está aberta: fechamento com 1013 | Reconectar com backoff. O cliente deve zerar o backoff só depois de a conexão ficar estável por alguns segundos, não no `onopen` |
 | `Origin` fora de `ALLOWED_ORIGINS` | HTTP 403 antes do upgrade | Erro de configuração, não de rede |
 | Mensagens acima da taxa por conexão | Mensagem descartada em silêncio, conexão mantida | Nenhum (limites bem acima do uso real) |
 
@@ -239,23 +245,50 @@ Resposta 200:
 - `iceServers` segue o formato `RTCIceServer` do navegador e pode ser passado direto para `RTCPeerConnection`.
 - A credencial segue o esquema "TURN REST API" do coturn (`use-auth-secret`): `username = "<expiração unix>:<rótulo aleatório>"`, `credential = base64(HMAC-SHA1(TURN_SECRET, username))`.
 - `ttl`: validade da credencial em segundos (0 quando não há TURN configurado). O cliente deve buscar de novo antes de expirar.
-- Se o endpoint falhar, o cliente usa só STUN público (sem relay).
+- Se o endpoint falhar, o cliente tenta 3 vezes (até 10 s cada, espera de ~2 s e ~4 s entre elas; falhas de rede, timeout, 5xx, 408 e 429). Outros 4xx e resposta malformada não são repetidos. Esgotadas as tentativas, segue com o que já valia (STUN público, ou a credencial de uma busca anterior) e busca de novo em ~60 s, em vez de ficar sem TURN pela chamada inteira. O log do cliente registra só a tentativa e a categoria da falha, nunca o corpo (que traz a credencial).
 
 ## HTTP: API REST (contas e servidores)
 
 Só existe com `DATABASE_URL` e `JWT_SECRET` configurados; sem eles os caminhos `/api/*` respondem 404 e o servidor segue só como sinalização. Corpo e resposta são JSON (`Content-Type: application/json`). CORS e `Origin` seguem a mesma regra de `/ice-servers` (`ALLOWED_ORIGINS`); requisições sem `Origin` (curl) são aceitas, pois a autorização é o token. Rotas protegidas exigem `Authorization: Bearer <jwt>`.
 
-Erros: `{"error": "mensagem"}` com o status HTTP adequado (400 dados inválidos, 401 sem token ou credenciais erradas, 404 não existe ou sem acesso, 409 já existe, 413 corpo grande, 429 limite por IP).
+Erros: `{"error": "mensagem"}` com o status HTTP adequado (400 dados inválidos, 401 sem token ou credenciais erradas, 404 não existe ou sem acesso, 409 já existe, 413 corpo grande, 429 limite de taxa).
+
+Limites de taxa (429):
+
+- **Todo** 429 (API, `/ws`, `/ws/presence`, `/ws/chat`, `/ice-servers`) traz o header `Retry-After` com os segundos inteiros até o limite liberar de novo (arredondado para cima, no mínimo 1). O cliente deve esperar pelo menos isso antes de repetir.
+- Cada limite é um balde de fichas (rajada + reposição contínua), configurável por variável de ambiente (`server/.env.example`):
+
+| O que | Chave | Padrão | Variáveis |
+| --- | --- | --- | --- |
+| `register`, `login`, `google` | IP | rajada 10, 1 a cada 2 s | `AUTH_RATE`, `AUTH_BURST` |
+| Senha errada no `login` | e-mail | 5 falhas, 1 a cada 3 min (5 por 15 min) | `LOGIN_EMAIL_RATE`, `LOGIN_EMAIL_BURST` |
+| Criar servidor | conta | 10 por hora | `SERVER_CREATE_RATE`, `SERVER_CREATE_BURST` |
+| Renomear servidor (`PATCH`) | conta | 30 por hora | `SERVER_EDIT_RATE`, `SERVER_EDIT_BURST` |
+| Criar convite | conta | rajada 10, 1 a cada 10 s | `INVITE_RATE`, `INVITE_BURST` |
+| Aceitar convite | IP (como o auth) e conta | conta: 20 por hora | `INVITE_ACCEPT_RATE`, `INVITE_ACCEPT_BURST` |
+| Enviar ou remover foto de perfil (orçamento único) | conta | 5 por minuto | `AVATAR_RATE`, `AVATAR_BURST` |
+| Mensagem em canal | conta | rajada 10, 2 por segundo | `CHANNEL_MESSAGE_RATE`, `CHANNEL_MESSAGE_BURST` |
+| Exportar conversa | conta | 5 por hora | `EXPORT_RATE`, `EXPORT_BURST` |
+
+- Orçamento por e-mail no login: cada tentativa gasta uma ficha ANTES de consultar o banco e a ficha volta se a senha estiver certa, então só falhas contam. Vale igual para e-mail cadastrado e inexistente, com a mesma mensagem (`muitas tentativas, aguarde um pouco`) e o mesmo momento da resposta: o 429 não revela se a conta existe. Efeito colateral aceito: quem errar a senha de outra pessoa 5 vezes trava o login dela por alguns minutos (só 429 temporário, nunca bloqueio da conta).
+- Os contadores ficam na memória de cada instância do servidor. Com N instâncias atrás de um balanceador, o limite efetivo pode chegar a N vezes o configurado, e reiniciar o processo zera tudo. Para mais de uma instância, o caminho é mover os contadores para Redis (junto com a presença).
 
 | Método e caminho | Auth | Corpo | Resposta |
 | --- | --- | --- | --- |
 | `GET /api/terms` | não | | 200 `{"version"}`: versão vigente dos termos de uso e da política de privacidade |
-| `POST /api/auth/register` | não | `{"username","email","password","termsVersion"?}` | 201 `{"token","user"}` |
-| `POST /api/auth/login` | não | `{"email","password"}` | 200 `{"token","user"}` |
-| `POST /api/auth/google` | não | `{"idToken","termsVersion"?}` | 200 `{"token","user"}` (conta existente) ou 201 (conta nova). Só existe com `GOOGLE_CLIENT_ID` configurado; sem ele, 404 |
+| `POST /api/auth/register` | não | `{"username","email","password","termsVersion"?}` | 201 `AuthResponse` |
+| `POST /api/auth/login` | não | `{"email","password"}` | 200 `AuthResponse` |
+| `POST /api/auth/refresh` | não (o refresh token é a credencial) | `{"refreshToken"}` | 200 `AuthResponse` com um par NOVO (ver "Sessão e renovação") |
+| `POST /api/auth/logout` | não | `{"refreshToken"}` | 204 sempre (revoga a sessão se o token for conhecido) |
+| `POST /api/auth/google` | não | `{"idToken","termsVersion"?}` | 200 `AuthResponse` (conta existente) ou 201 (conta nova). Só existe com `GOOGLE_CLIENT_ID` configurado; sem ele, 404 |
 | `GET /api/me` | sim | | 200 `{"user"}` |
+| `PUT /api/me/avatar` | sim | `multipart/form-data`, campo `avatar` (arquivo) | 200 `{"user"}` com o `avatarUrl` novo |
+| `DELETE /api/me/avatar` | sim | | 200 `{"user"}` (volta para a foto do Google, ou `avatarUrl: null`) |
+| `GET /api/users/{id}/avatar` | não | | 200 imagem JPEG 256×256 (ver "Avatar") |
 | `GET /api/servers` | sim | | 200 `{"servers":[Server]}` (só os de que a conta é membro) |
 | `POST /api/servers` | sim | `{"name"}` | 201 `{"server":Server}` com os canais padrão `geral` (texto) e `Sala de voz` (voz); quem cria vira `owner` |
+| `PATCH /api/servers/{id}` | sim (só o dono) | `{"name"}` | 200 `{"server":Server}` (com `role: owner`) |
+| `DELETE /api/servers/{id}` | sim (só o dono) | | 204 |
 | `GET /api/servers/{id}/channels` | sim | | 200 `{"channels":[Channel]}`. Conta que não é membro recebe 404 |
 | `GET /api/servers/{id}/members` | sim | | 200 `{"members":[Member]}`: só quem está online agora. Não membro recebe 404 |
 | `POST /api/servers/{id}/invite` | sim (dono/admin) | `{"expiresInHours"?,"maxUses"?}` | 201 `{"invite":Invite}` |
@@ -263,6 +296,36 @@ Erros: `{"error": "mensagem"}` com o status HTTP adequado (400 dados inválidos,
 | `GET /api/invites/{code}` | não | | 200 `{"server":InvitePreview}`. Não altera nada |
 | `POST /api/invites/{code}/accept` | sim | | 200 `{"server":Server,"alreadyMember":bool}`: a conta vira membro |
 | `DELETE /api/invites/{code}` | sim (dono/admin) | | 204 |
+
+Avatar (foto de perfil):
+
+- `avatarUrl` pode ser uma URL `https://` (foto do Google) ou um caminho do próprio servidor, `/api/users/{id}/avatar?v=<versão>`, que o cliente resolve contra a origem HTTP da API (a mesma de `/ice-servers`).
+- **Login com Google:** a foto (`picture`) é guardada só se for `https://` num host `googleusercontent.com` (ou subdomínio), até 2048 caracteres; senão é ignorada. Conta nova já nasce com ela. Em cada login a foto do Google é atualizada, mas só vira o `avatarUrl` se a pessoa não enviou uma foto própria.
+- **Envio (`PUT /api/me/avatar`):**
+  - Corpo `multipart/form-data` com o arquivo no campo `avatar`. Outro formato de corpo ou campo ausente: 400 `envie a imagem no campo avatar`.
+  - Até 5 MB (5.242.880 bytes) de arquivo. Acima: 413 `imagem maior que 5 MB`.
+  - O tipo é decidido pelos primeiros bytes do arquivo (assinatura), nunca pelo nome nem pelo `Content-Type` enviado: PNG (`89 50 4E 47 0D 0A 1A 0A`), JPEG (`FF D8 FF`) ou GIF (`GIF87a`/`GIF89a`). Qualquer outro (WebP, SVG, HEIC...): 415 `formato não suportado, use PNG, JPG ou GIF`.
+  - Dimensões lidas do cabeçalho antes de decodificar: até 2048×2048 (2048 passa, 2049 não). Acima, ou arquivo corrompido: 400 `imagem inválida ou grande demais (máximo 2048×2048)`. A imagem decodificada também é conferida (um quadro de GIF maior que a tela declarada, ou dados que não batem com o cabeçalho, são recusados com o mesmo 400). O app reduz a foto para no máximo 2048 px no lado maior antes de enviar, então fotos de celular passam; outros clientes precisam fazer o mesmo.
+  - Arquivos "poliglotas" (uma imagem válida com HTML, ZIP ou script anexado depois do fim da imagem) são aceitos só como imagem: o que vem depois é descartado na regravação e nunca é servido.
+  - GIF animado: só o primeiro quadro é decodificado; os demais não são lidos.
+  - A imagem é recortada no centro para ficar quadrada, reduzida para 256×256 e regravada como JPEG. Só o resultado é guardado (o original não). A regravação descarta metadados como EXIF e localização GPS. GIF animado vira a primeira imagem; transparência vira fundo branco.
+  - Limite: 5 por minuto por conta, somando envios e remoções (429 `muitas trocas de foto, aguarde um pouco` + `Retry-After`).
+  - A resposta traz o `user` com `avatarUrl = /api/users/{id}/avatar?v=<16 primeiros hex do SHA-256 da imagem>`. A versão muda a cada foto nova, então a URL pode ficar em cache para sempre.
+- **Remoção (`DELETE /api/me/avatar`):** apaga a foto enviada; `avatarUrl` volta a ser a foto do Google, se houver, ou `null`. Sem foto enviada também responde 200.
+- **Leitura (`GET /api/users/{id}/avatar`):** pública (um `<img>` não envia token). Id malformado ou sem foto enviada: 404. Resposta `Content-Type: image/jpeg`, `Cache-Control: public, max-age=31536000, immutable`, `ETag` (a versão), `X-Content-Type-Options: nosniff` e `Content-Security-Policy: default-src 'none'`. `If-None-Match` igual ao `ETag`: 304 sem corpo. O parâmetro `v` não é conferido; serve só para trocar a URL.
+- Depois de enviar ou remover, e quando um login com Google troca o `avatarUrl` (foto do Google nova e nenhuma foto enviada), os membros online dos servidores da conta recebem `member_update` (`status: online`) com o `avatarUrl` novo. Login sem mudança de foto não gera evento.
+- Armazenamento: tabela `user_avatars` no PostgreSQL (`bytea`, ~20 a 40 KB por foto), apagada junto com a conta.
+
+Editar e excluir servidor:
+
+- Só o dono (`role: owner`). Membro ou admin: 403 `só o dono pode alterar o servidor` (PATCH) ou `só o dono pode excluir o servidor` (DELETE). Quem não é membro, id malformado ou inexistente: 404 `servidor não encontrado`, como nas outras rotas.
+- `PATCH`: `name` com as mesmas regras da criação (1 a 64 caracteres depois de remover espaços nas pontas; 400 `nome do servidor: 1 a 64 caracteres`). Campos desconhecidos são ignorados. Os membros online recebem `server_update` com `action: "updated"` (ver presença).
+- `DELETE`: apaga o servidor e, em cascata, membros, canais, mensagens e convites. Não há como desfazer. Em seguida:
+  1. quem está numa sala de voz do servidor é desconectado do `/ws` com 4007 (os membros recebem `voice_state` com a sala vazia);
+  2. quem assinou um canal do servidor no `/ws/chat` recebe `error` com `code: "not_found"` e perde a assinatura;
+  3. os membros online recebem `server_update` com `action: "deleted"` e deixam de receber eventos desse servidor.
+- Um segundo `DELETE` responde 404.
+- CORS: o preflight libera `GET, POST, PUT, PATCH, DELETE, OPTIONS` (PUT: avatar).
 
 Convites:
 
@@ -287,7 +350,25 @@ Regras dos campos:
 - `email`: endereço válido, até 254 caracteres; guardado em minúsculas e único.
 - `password`: 8 a 72 bytes (limite do bcrypt). Guardada só como hash bcrypt.
 - `name` do servidor: 1 a 64 caracteres.
-- `token`: JWT HS256 com `sub` = id da conta (UUID), `username`, `iss` = `velt`, `iat` e `exp` (`JWT_TTL`, padrão 168h).
+- `token`: JWT HS256 com `sub` = id da conta (UUID), `username`, `iss` = `velt`, `sid` = id da sessão, `iat` e `exp` (`JWT_TTL`, padrão 15 min).
+
+```json
+AuthResponse { "token": "jwt", "refreshToken": "string opaca", "expiresAt": "RFC3339 (validade do token)", "user": User }
+```
+
+Sessão e renovação (refresh token rotativo):
+
+- Login, cadastro e login com Google abrem uma **sessão** e devolvem um par: `token` (access token, JWT de 15 min) e `refreshToken` (32 bytes aleatórios em base64url, sem significado; não é JWT). O id da sessão vai no JWT como `sid`.
+- O servidor guarda só o SHA-256 do refresh token (tabela `refresh_tokens`), nunca o valor.
+- `POST /api/auth/refresh` troca um refresh token válido por um par novo e marca o antigo como usado (**rotação**). Cada refresh token vale **uma vez**.
+- Validade: 7 dias sem uso (cada renovação empurra para mais 7 dias) e no máximo 30 dias desde o login. Depois disso, novo login.
+- **Detecção de reuso:** apresentar um refresh token já usado revoga a sessão inteira (todos os tokens da família, inclusive o mais novo, que pode estar com um atacante ou com a vítima) e responde 401. Não há janela de tolerância: duas abas que renovam ao mesmo tempo com o mesmo token derrubam a sessão, então o cliente precisa serializar a renovação entre abas (o app usa Web Locks, `navigator.locks.request('velt-refresh')`, e relê o armazenamento depois de pegar a trava).
+- Recusas (token desconhecido, vencido, revogado, reusado, conta apagada) respondem igual: 401 `sessão expirada, entre de novo`. Corpo inválido: 400. Limite por IP igual ao de login: 429 com `Retry-After`.
+- `POST /api/auth/logout` revoga a sessão do refresh token informado e responde 204 mesmo se ele não existir (não serve de oráculo).
+- **Revogação derruba conexões abertas:** ao revogar uma sessão (logout ou reuso), as conexões `/ws`, `/ws/presence` e `/ws/chat` abertas com um JWT daquela sessão (`sid`) são fechadas com 4005 na hora.
+- **Conexões abertas não caem quando o JWT vence:** o token só é conferido no handshake. Uma chamada aberta continua; só a próxima reconexão precisa de um token válido (o cliente usa o mais recente).
+- O cliente renova sozinho antes de vencer (por volta de 80% da validade, com variação aleatória), ao voltar de segundo plano e, uma única vez, ao receber 401 de uma chamada autenticada ou 4005 num WebSocket; se a renovação falhar, volta para o login.
+- **Compatibilidade:** tokens emitidos antes desta versão (7 dias, sem `sid`) continuam aceitos até vencerem, mas não são revogáveis (logout e reuso não alcançam as conexões abertas com eles). Esses logins antigos não têm refresh token: quando o token vence, a pessoa entra de novo uma vez e passa a ter sessão renovável.
 - Login com e-mail inexistente e com senha errada respondem igual (401 `credenciais inválidas`).
 
 Aceite dos termos (LGPD):
@@ -322,6 +403,7 @@ O nome da sala de um canal de voz no `/ws` é o `id` do canal.
 Presença por servidor, separada da sinalização: `/ws` só existe dentro de uma chamada, e quem está online precisa aparecer também fora dela. O app abre uma conexão `/ws/presence?token=<jwt>` ao entrar e a mantém aberta. Só existe com contas ligadas.
 
 - Autenticação, `Origin`, limites por IP, ping de 10 s e pong de 25 s: iguais ao `/ws`. Token ausente ou inválido: fechamento 4005.
+- Falha ao carregar o perfil ou os servidores da conta no banco: HTTP 503 com `Retry-After: 5` ANTES do upgrade (antes era upgrade e fechamento com 1011, o que fazia o cliente reconectar a cada 1 s enquanto o banco estivesse fora).
 - O cliente não envia nada. O servidor envia JSON de texto:
 
 ```json
@@ -329,23 +411,72 @@ Presença por servidor, separada da sinalização: `/ws` só existe dentro de um
 ```
 
 - `member_update` vai para todas as conexões de membros do servidor quando a conta passa a ter alguma conexão (`online`) ou perde a última (`offline`). Várias abas da mesma conta contam como uma presença. Quando alguém entra pelo convite, os membros online recebem o `online` dele com `role: member`.
-- O estado fica em memória do processo (uma instância). Ao conectar não há snapshot: o cliente busca `GET /api/servers/{id}/members` e refaz a busca a cada reconexão.
+- O estado fica em memória do processo (uma instância). Ao conectar não há snapshot de `member_update`: o cliente busca `GET /api/servers/{id}/members` e refaz a busca a cada reconexão. (Para as salas de voz há snapshot: ver `voice_state` abaixo.)
 - Os eventos só chegam para servidores de que a conta era membro ao conectar, mais os que ela entrar depois pelo convite.
+
+### `voice_state` (ocupação das salas de voz)
+
+Quem está em qual sala de voz do servidor, para quem está fora da chamada (contador do card da sala, aviso de "fulano entrou na chamada"). A fonte é o hub de sinalização (`/ws`): o evento sai no mesmo instante em que a sala muda, na mesma seção crítica que gera `user-joined`/`user-left`/`channel_switch`.
+
+```json
+{ "type": "voice_state", "serverId": "uuid", "channelId": "uuid", "participants": [ { "userId": "uuid", "username": "string" } ], "snapshot": true }
+```
+
+- `participants` é a lista COMPLETA da sala depois da mudança (não é um delta). Lista vazia = sala vazia. A ordem é por `userId` e não tem significado. O cliente substitui o que tinha para esse `channelId`; para notificar entradas e saídas, compara com a lista anterior.
+- Enviado a todas as conexões de presença do servidor dono do canal sempre que alguém entra na sala, sai (inclusive por queda, detectada em até 25 s), troca de sala (`channel_switch` gera um evento para cada uma das duas salas) ou é substituído por outra conexão da mesma conta (a lista não muda, mas o evento pode se repetir).
+- **Snapshot:** ao conectar em `/ws/presence`, logo depois de se inscrever em cada servidor, a conexão recebe um `voice_state` com `"snapshot": true` para cada sala de voz ocupada desse servidor. Salas vazias não aparecem no snapshot. O mesmo vale para um servidor em que a conta entra pelo convite com a conexão aberta. Eventos ao vivo não têm o campo `snapshot` (ou vêm com `false`): o cliente não deve tocar som nem mostrar aviso para um snapshot.
+- Garantia de ordem: para uma mesma conexão de presença, os eventos de uma sala chegam na ordem em que as mudanças aconteceram, e o snapshot chega antes de qualquer evento ao vivo desse servidor. Ao reconectar, o cliente descarta o que tinha e espera o snapshot novo.
+- `username` é o nome da conta (o mesmo do `user-joined` com token). Uma conta com duas abas em salas diferentes aparece nas duas.
+- Só salas de voz de servidores (a sala do `/ws` cujo nome é o `id` de um canal de voz) geram `voice_state`. O servidor descobre o servidor dono do canal no banco ao entrar na sala, na mesma consulta que confere a membership (ver "Autenticação"): só membros entram, então só membros aparecem na ocupação. Se a consulta falhar, a entrada é recusada (503 ou 1013), nunca liberada sem checagem. Sem contas (modo anônimo) não há `voice_state`.
+- Salas com senha também aparecem para os membros (a senha protege a chamada, não a lista de quem está nela).
+- Clientes antigos ignoram `type` desconhecido.
+
+### `server_update` (servidor editado ou excluído)
+
+```json
+{ "type": "server_update", "serverId": "uuid", "action": "updated", "name": "string" }
+{ "type": "server_update", "serverId": "uuid", "action": "deleted" }
+```
+
+- Vai para todas as conexões de presença dos membros do servidor (inclusive o dono que fez a mudança).
+- `updated`: o cliente troca o nome do servidor na lista. `name` só vem em `updated`.
+- `deleted`: o cliente tira o servidor da lista e descarta canais e membros em cache; se estiver numa chamada dele, ela já foi encerrada com 4007. Depois desse evento a conexão não recebe mais nada desse servidor.
+- Sem snapshot: ao (re)conectar, o cliente já busca `GET /api/servers`.
 
 ## HTTP: mensagens dos canais de texto
 
-Mesmas regras da "API REST" (token, CORS, formato de erro). Só membros do servidor dono do canal leem e escrevem. Canal inexistente, id mal formado e conta que não é membro respondem igual (404), então o endpoint não revela quais ids existem. Canal de voz não tem chat (400).
+Mesmas regras da "API REST" (token, CORS, formato de erro). Só membros do servidor dono do canal leem e escrevem. Canal inexistente, id mal formado e conta que não é membro respondem igual (404), então o endpoint não revela quais ids existem.
+
+Chat da chamada: um canal de **voz** também tem chat persistido, com as mesmas rotas, regras e eventos de um canal de texto, usando o `id` do canal de voz (que é o nome da sala no `/ws`). É assim que o painel de chat da chamada guarda o histórico: quem entra depois, ou recarrega a página, vê as mensagens anteriores. Qualquer membro do servidor pode ler e escrever, mesmo fora da chamada. Antes, canal de voz respondia 400 `canal de voz não tem chat`; um tipo de canal sem chat (não existe hoje) continuaria respondendo 400 `este canal não tem chat`. Sem contas (modo anônimo) não há API: o chat da chamada segue efêmero pela mensagem `chat` da sinalização.
 
 | Método e caminho | Auth | Corpo | Resposta |
 | --- | --- | --- | --- |
 | `POST /api/channels/{id}/messages` | sim | `{"content"}` | 201 `{"message":Message}` |
 | `GET /api/channels/{id}/messages?before={cursor}&limit=50` | sim | | 200 `{"messages":[Message],"nextCursor":"string\|null"}` |
+| `GET /api/channels/{id}/messages/export?format=json` | sim | | 200 arquivo JSON (download, ver "Exportar a conversa") |
 
 - `content`: 1 a 2000 caracteres depois de remover espaços e quebras de linha nas pontas. Não pode conter o caractere NUL. O texto é Markdown e o servidor o guarda como veio; quem exibe é responsável por não interpretar HTML. Mais de 10 mensagens em rajada ou 2 por segundo por conta: 429.
 - `GET` devolve as mensagens mais recentes primeiro na paginação, mas cada página vem em ordem cronológica (a mais antiga primeiro). Sem `before`, devolve a página mais recente. `before` é o `nextCursor` da página anterior: devolve só mensagens mais antigas que ele. `nextCursor` é `null` quando não há mais nada para carregar. O cursor é opaco; o cliente só o repassa. Cursor inválido: 400.
 - `limit`: 1 a 100, padrão 50. Acima de 100 vale 100. Não numérico ou menor que 1: 400.
 - Ordem total: `(createdAt, id)`. `createdAt` sempre tem 6 casas decimais e fuso UTC (`2025-01-31T14:03:09.123456Z`), então comparar as strings dá a mesma ordem do servidor.
 - Uma mensagem enviada aparece na resposta do `POST` e também no evento `new_message` (inclusive para quem enviou). O cliente deduplica por `id`.
+
+Exportar a conversa (`GET /api/channels/{id}/messages/export?format=json`):
+
+- Baixa o histórico INTEIRO de um canal com chat (texto ou voz, ver "Chat da chamada") como um arquivo JSON. Mesmas regras de acesso das outras rotas de mensagens: token obrigatório; quem não é membro, id malformado ou inexistente recebem 404 `canal não encontrado`.
+- `format`: só `json` (padrão quando ausente). `pdf` e qualquer outro valor: 400 `formato não suportado`. (TODO: PDF ainda não existe; quando existir, entra aqui como `format=pdf`.)
+- Limite: 5 exportações por hora por conta (`EXPORT_RATE`, `EXPORT_BURST`); acima, 429 com `Retry-After`.
+- Resposta 200, `Content-Type: application/json; charset=utf-8`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store` e `Content-Disposition: attachment` com nome seguro:
+  - `filename="velt-<canal>-<AAAA-MM-DD>.json"`: o nome do canal reduzido a letras ASCII, dígitos, `-`, `_` e `.` (o resto vira `-`, sem pontos nas pontas, no máximo 60 caracteres; vazio vira `canal`). Aspas, barras, `..`, quebras de linha e caracteres de controle nunca chegam ao header.
+  - `filename*=UTF-8''<mesmo nome, percent-encoded>` (RFC 6266/5987).
+- Corpo, gerado aos poucos (streaming, lotes de 500 mensagens pela mesma ordem `(createdAt, id)`), sem carregar o canal inteiro na memória:
+
+```json
+{ "channel": { "id": "uuid", "serverId": "uuid", "name": "string", "type": "text|voice" }, "exportedAt": "RFC3339 UTC", "messages": [Message] }
+```
+
+- `messages` vai da mais antiga para a mais recente, no formato `Message` acima. O conteúdo é o Markdown guardado, sem interpretação: quem abrir o arquivo não deve renderizar HTML.
+- Se o banco falhar no meio da exportação, a conexão é abortada (o download fica incompleto e o cliente vê erro), em vez de entregar um JSON que parece completo.
 
 ```json
 Message { "id": "uuid", "channelId": "uuid", "userId": "uuid", "content": "string", "createdAt": "RFC3339 UTC, 6 casas", "author": { "id": "uuid", "username": "string", "avatarUrl": "string|null" } }
@@ -376,7 +507,7 @@ Servidor para cliente:
 | `subscribed` | `channelId` | Depois de `subscribe` aceito. |
 | `new_message` | `channelId`, `message` (Message) | Uma mensagem foi criada no canal. Vai para todos os assinantes, inclusive a conexão de quem enviou. |
 | `typing` | `channelId`, `userId`, `username` | Outra conta está digitando. Nunca volta para a conexão de origem. |
-| `error` | `channelId`, `code`, `message` | `subscribe` recusado. `code`: `invalid` (id mal formado ou canal de voz), `not_found` (inexistente ou sem acesso), `limit` (mais de 20 canais), `unavailable` (falha interna, tente de novo). A conexão continua aberta. |
+| `error` | `channelId`, `code`, `message` | `subscribe` recusado, ou canal assinado que deixou de existir (servidor excluído: `code: "not_found"`, a assinatura é cancelada). `code`: `invalid` (id mal formado ou canal sem chat; canais de texto e de voz têm chat), `not_found` (inexistente ou sem acesso), `limit` (mais de 20 canais), `unavailable` (falha interna, tente de novo). A conexão continua aberta. |
 
 Reservado para a fase 2 (ainda não enviado): `message_edited` e `message_deleted`. O cliente deve ignorar `type` desconhecido vindo do servidor.
 

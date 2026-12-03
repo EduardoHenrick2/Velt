@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { ChatSession, type ChatSnapshot, type SendResult } from '@/services/chat';
+import { useVeltCallStore } from '@/store/useVeltCallStore';
 import { MessageType } from '@/types/protocol';
 import type { SignalingApi } from './useSignaling';
 
@@ -33,6 +34,10 @@ export function useRoomChat(signaling: SignalingApi): RoomChatApi {
     () =>
       new ChatSession({
         transport: { send: (payload) => sendRef.current({ type: MessageType.Chat, payload }) },
+        // Entradas e saídas viram aviso fora do painel (CallToast no App): a sala
+        // fica oculta quando a chamada está minimizada.
+        onParticipantEvent: ({ kind, userId, name }) =>
+          useVeltCallStore.getState().pushCallNotice({ kind, userId, name, channelId: null }),
       }),
   );
 

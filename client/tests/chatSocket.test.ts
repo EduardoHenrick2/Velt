@@ -118,8 +118,33 @@ test('depois de cair, reconecta com backoff e assina de novo', () => {
   assert.equal(h.chat.status, 'open');
   assert.deepEqual(h.sockets[2]!.sent, [{ type: 'subscribe', channelId: 'c1' }], 'as assinaturas morrem com a conexão');
 
-  h.sockets[2]!.drop(); // abriu com sucesso, então o backoff recomeça de 1 s
+  mock.timers.tick(10_000); // ficou de pé por 10 s: conexão estável
+  h.sockets[2]!.drop(); // então o backoff recomeça de 1 s
   mock.timers.tick(1_000);
+  assert.equal(h.sockets.length, 4);
+});
+
+test('abrir e cair logo em seguida não zera o backoff (sem loop de 1 s)', () => {
+  const h = harness();
+  h.chat.connect();
+  h.sockets[0]!.open();
+  h.sockets[0]!.drop(1013);
+  mock.timers.tick(1_000);
+  assert.equal(h.sockets.length, 2);
+
+  // O servidor aceita e fecha de novo em seguida: espera 2 s, não 1 s.
+  h.sockets[1]!.open();
+  h.sockets[1]!.drop(1013);
+  mock.timers.tick(1_999);
+  assert.equal(h.sockets.length, 2, 'ainda esperando 2 s');
+  mock.timers.tick(1);
+  assert.equal(h.sockets.length, 3);
+
+  h.sockets[2]!.open();
+  h.sockets[2]!.drop(1011);
+  mock.timers.tick(3_999);
+  assert.equal(h.sockets.length, 3, 'depois 4 s');
+  mock.timers.tick(1);
   assert.equal(h.sockets.length, 4);
 });
 

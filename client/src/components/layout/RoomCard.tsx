@@ -3,11 +3,14 @@
 // Card ao vivo de Sala de Voz (wireframe Cyber Ciano):
 // - Ocupada/AO VIVO: borda ciano com glow, waveform animada (.wave-bar), badge laranja AO VIVO,
 //   pilha de avatares, contador X / 6 e botão ciano "Entrar" / "Voltar à sala".
-// - Disponível: fundo #0c131d, badge "P2P • 1080p60", controles rápidos de mic/câmera e botão "Entrar".
+// - Disponível: fundo #0c131d, badge "Conexão direta", controles rápidos de mic/câmera e botão "Entrar".
 import { Headphones, Mic, MicOff, Video, VideoOff, Volume2 } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { inCallCountAria, inRoomCount, LABELS } from '../../copy/labels';
+import { TOOLTIPS } from '../../copy/tooltips';
 import { MAX_ROOM_USERS } from '../../services/roomLimits';
 import { Avatar } from '../ui/Avatar';
+import { Tooltip } from '../ui/Tooltip';
 
 export interface RoomParticipantPreview {
   name: string;
@@ -41,7 +44,8 @@ export function RoomCard({
   onToggleCam,
   onEnter,
 }: RoomCardProps) {
-  const count = participants.length > 0 ? participants.length : isLive ? 1 : 0;
+  // Fonte única: quem está na sala segundo o voice_state (lib/voiceOccupancy). Sem número fixo.
+  const count = participants.length;
   const active = isLive || count > 0;
   const visibleAvatars = participants.slice(0, 3);
   const extraCount = Math.max(0, participants.length - visibleAvatars.length);
@@ -90,7 +94,7 @@ export function RoomCard({
               </span>
             ) : (
               <span className="mb-1 inline-block rounded-full bg-[#152232] px-2 py-0.5 text-[10px] font-medium text-[#8ba1b8]">
-                P2P • 1080p60
+                {LABELS.roomCardBadge}
               </span>
             )}
             <h3
@@ -107,9 +111,9 @@ export function RoomCard({
             'shrink-0 rounded-md px-2 py-0.5 font-mono text-xs',
             active ? 'bg-[#0f2233] text-velt-accent' : 'bg-[#131f2e] text-velt-text-secondary',
           )}
-          aria-label={`${count} de ${MAX_ROOM_USERS} participantes`}
+          aria-label={inCallCountAria(count, MAX_ROOM_USERS)}
         >
-          {count} / {MAX_ROOM_USERS}
+          {inRoomCount(count)}
         </span>
       </div>
 
@@ -141,50 +145,55 @@ export function RoomCard({
           )}
 
           <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={onToggleMic}
-              aria-pressed={micOn}
-              aria-label={micOn ? 'Microfone ligado ao entrar' : 'Microfone desligado ao entrar'}
-              title={micOn ? 'Entrar com microfone ligado' : 'Entrar com microfone desligado'}
-              className={cn(
-                'flex h-7 w-7 items-center justify-center rounded-lg border transition-colors',
-                micOn
-                  ? 'border-velt-accent/40 bg-velt-accent/10 text-velt-accent'
-                  : 'border-[#1f3042] bg-[#0f1824] text-[#7e97b0] hover:border-velt-accent/40 hover:text-velt-text-primary',
-              )}
-            >
-              {micOn ? <Mic className="h-3.5 w-3.5" aria-hidden="true" /> : <MicOff className="h-3.5 w-3.5" aria-hidden="true" />}
-            </button>
-            <button
-              type="button"
-              onClick={onToggleCam}
-              aria-pressed={camOn}
-              aria-label={camOn ? 'Câmera ligada ao entrar' : 'Câmera desligada ao entrar'}
-              title={camOn ? 'Entrar com câmera ligada' : 'Entrar com câmera desligada'}
-              className={cn(
-                'flex h-7 w-7 items-center justify-center rounded-lg border transition-colors',
-                camOn
-                  ? 'border-velt-accent/40 bg-velt-accent/10 text-velt-accent'
-                  : 'border-[#1f3042] bg-[#0f1824] text-[#7e97b0] hover:border-velt-accent/40 hover:text-velt-text-primary',
-              )}
-            >
-              {camOn ? <Video className="h-3.5 w-3.5" aria-hidden="true" /> : <VideoOff className="h-3.5 w-3.5" aria-hidden="true" />}
-            </button>
+            <Tooltip content={micOn ? TOOLTIPS.joinWithMicOn : TOOLTIPS.joinWithMicOff}>
+              <button
+                type="button"
+                onClick={onToggleMic}
+                aria-pressed={micOn}
+                aria-label={micOn ? TOOLTIPS.joinWithMicOn : TOOLTIPS.joinWithMicOff}
+                className={cn(
+                  'flex h-7 w-7 items-center justify-center rounded-lg border transition-colors',
+                  micOn
+                    ? 'border-velt-accent/40 bg-velt-accent/10 text-velt-accent'
+                    : 'border-[#1f3042] bg-[#0f1824] text-[#7e97b0] hover:border-velt-accent/40 hover:text-velt-text-primary',
+                )}
+              >
+                {micOn ? <Mic className="h-3.5 w-3.5" aria-hidden="true" /> : <MicOff className="h-3.5 w-3.5" aria-hidden="true" />}
+              </button>
+            </Tooltip>
+            <Tooltip content={camOn ? TOOLTIPS.joinWithCameraOn : TOOLTIPS.joinWithCameraOff}>
+              <button
+                type="button"
+                onClick={onToggleCam}
+                aria-pressed={camOn}
+                aria-label={camOn ? TOOLTIPS.joinWithCameraOn : TOOLTIPS.joinWithCameraOff}
+                className={cn(
+                  'flex h-7 w-7 items-center justify-center rounded-lg border transition-colors',
+                  camOn
+                    ? 'border-velt-accent/40 bg-velt-accent/10 text-velt-accent'
+                    : 'border-[#1f3042] bg-[#0f1824] text-[#7e97b0] hover:border-velt-accent/40 hover:text-velt-text-primary',
+                )}
+              >
+                {camOn ? <Video className="h-3.5 w-3.5" aria-hidden="true" /> : <VideoOff className="h-3.5 w-3.5" aria-hidden="true" />}
+              </button>
+            </Tooltip>
           </div>
         </div>
 
+        {/* Único CTA de entrada numa sala de voz (T14): tamanho médio, sempre em destaque. */}
         <button
           type="button"
           onClick={onEnter}
+          aria-label={isLive ? `Voltar para ${channelName}` : `Entrar em ${channelName}`}
           className={cn(
-            'inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition',
+            'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl px-4 text-sm font-bold transition duration-200 ease-out motion-reduce:transition-none',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-velt-accent focus-visible:ring-offset-2 focus-visible:ring-offset-velt-bg-secondary',
             active
               ? 'bg-velt-accent text-[#041016] hover:brightness-110'
-              : 'border border-[#23374d] bg-[#121e2c] text-velt-text-primary hover:border-velt-accent/50 hover:bg-white/5',
+              : 'border border-velt-accent/60 bg-velt-accent/10 text-velt-accent hover:bg-velt-accent/20',
           )}
         >
-          <Headphones className="h-3.5 w-3.5" aria-hidden="true" />
+          <Headphones className="h-4 w-4" aria-hidden="true" />
           <span>{isLive ? 'Voltar' : 'Entrar'}</span>
         </button>
       </div>

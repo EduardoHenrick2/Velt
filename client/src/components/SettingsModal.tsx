@@ -35,7 +35,9 @@ import {
   User,
   X,
 } from 'lucide-react';
+import { useAuth } from '../hooks/useAuth';
 import { useMediaDevices } from '../hooks/useMediaDevices';
+import { api } from '../services/api';
 import { cn } from '../lib/utils';
 import { A11Y_TEXT_SCALES, DEFAULT_A11Y_PREFS } from '../services/a11yPrefs';
 import type { A11yPrefs } from '../services/a11yPrefs';
@@ -60,10 +62,12 @@ import {
 import type { AuthUser } from '../types/api';
 import { SUPPORTS_AUDIO_OUTPUT } from './DeviceSelector';
 import type { LobbyDeviceKind } from './PreCallLobby';
+import { AvatarUploader } from './AvatarUploader';
 import { PushToTalkSettings } from './PushToTalkSettings';
 import { Avatar } from './ui/Avatar';
 import { Button } from './ui/Button';
 import { Chip } from './ui/Chip';
+import { assistantsCount, bitratePerPerson, SETTINGS_COPY } from '../copy/labels';
 
 type TabId = 'identity' | 'media' | 'quality' | 'privacy' | 'notifications' | 'a11y' | 'swarm';
 
@@ -74,7 +78,7 @@ const TABS: { id: TabId; label: string; Icon: typeof User }[] = [
   { id: 'privacy', label: 'Privacidade & Segurança', Icon: Shield },
   { id: 'notifications', label: 'Notificações', Icon: Bell },
   { id: 'a11y', label: 'Temas & Acessibilidade', Icon: Accessibility },
-  { id: 'swarm', label: 'Integrações & Swarm', Icon: Cpu },
+  { id: 'swarm', label: SETTINGS_COPY.tabIntegrations, Icon: Cpu },
 ];
 
 export interface SettingsModalProps {
@@ -108,7 +112,7 @@ const inputClass =
   'placeholder:text-[#5c7288] transition-colors hover:border-velt-accent/50 focus:border-velt-accent focus:outline-none';
 
 const QUALITY_OPTIONS: Array<{ value: AdaptiveQualityPreset; label: string; hint: string }> = [
-  { value: 'auto', label: 'Auto', hint: 'Adapta pela malha P2P' },
+  { value: 'auto', label: 'Auto', hint: SETTINGS_COPY.qualityAutoHint },
   { value: '1080p', label: '1080p', hint: 'Até 8 Mbps (60 fps)' },
   { value: '720p', label: '720p', hint: 'Equilibrado (4 Mbps)' },
   { value: '480p', label: '480p', hint: 'Ultra leve (1.5 Mbps)' },
@@ -169,8 +173,8 @@ const INTEGRATION_ITEMS: Array<{
 
 const QUALITY_SCENARIOS = [
   { id: '1v1', label: '1×1 Direto (35ms)', peerCount: 1, rttMs: 35 },
-  { id: 'squad', label: 'Squad 3 peers (55ms)', peerCount: 3, rttMs: 55 },
-  { id: 'group', label: 'Grupo 5 peers (110ms)', peerCount: 5, rttMs: 110 },
+  { id: 'squad', label: SETTINGS_COPY.scenarioSmallGroup, peerCount: 3, rttMs: 55 },
+  { id: 'group', label: SETTINGS_COPY.scenarioGroup, peerCount: 5, rttMs: 110 },
   { id: 'high-rtt', label: 'Rede instável (190ms)', peerCount: 2, rttMs: 190 },
 ] as const;
 
@@ -299,6 +303,13 @@ export function SettingsModal({
   const [shieldKeywordInput, setShieldKeywordInput] = useState('');
   const tabBaseId = useId();
   const devices = useMediaDevices(open, stream);
+  const { token, updateUser } = useAuth();
+  // Envia a foto (PUT /api/me/avatar) e atualiza a conta logada sem relogar.
+  const uploadAvatar = async (file: File): Promise<string> => {
+    const { user: updated } = await api.uploadAvatar(token ?? '', file);
+    updateUser({ username: updated.username, avatarUrl: updated.avatarUrl });
+    return updated.avatarUrl ?? '';
+  };
 
   const {
     profile,
@@ -431,7 +442,7 @@ export function SettingsModal({
         }),
       },
       {
-        label: 'Squad (3 peers)',
+        label: SETTINGS_COPY.smallGroup,
         rec: computeQualityRecommendation({
           adaptiveQuality: profile.adaptiveQuality,
           qualityPriority: profile.qualityPriority,
@@ -441,7 +452,7 @@ export function SettingsModal({
         }),
       },
       {
-        label: 'Grupo (5 peers)',
+        label: SETTINGS_COPY.group,
         rec: computeQualityRecommendation({
           adaptiveQuality: profile.adaptiveQuality,
           qualityPriority: profile.qualityPriority,
@@ -477,7 +488,7 @@ export function SettingsModal({
                 </div>
                 <DialogPrimitive.Description className="truncate text-xs text-velt-text-secondary">
                   {user.username} {shortTag(user.id)}
-                  {profile.customStatus.trim() ? ` • "${profile.customStatus.trim()}"` : ' • Painel contextual Velt Swarm'}
+                  {profile.customStatus.trim() ? ` • "${profile.customStatus.trim()}"` : ` • ${SETTINGS_COPY.profileSubtitle}`}
                 </DialogPrimitive.Description>
               </div>
             </div>
@@ -534,8 +545,8 @@ export function SettingsModal({
             {tab === 'identity' && (
               <div className="space-y-5">
                 <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#15212e] bg-[#0c131d] p-4">
-                  <div className="flex min-w-0 items-center gap-3.5">
-                    <Avatar name={user.username} size={64} src={user.avatarUrl} decorative />
+                  <div className="flex min-w-0 flex-wrap items-center gap-3.5">
+                    <AvatarUploader name={user.username} currentSrc={user.avatarUrl} upload={uploadAvatar} />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="truncate font-display text-xl font-bold text-velt-text-primary">
@@ -920,7 +931,7 @@ export function SettingsModal({
                       checked={profile.dataSaver}
                       onChange={(dataSaver) => updateProfile({ dataSaver })}
                       title="Modo Economia de Dados"
-                      hint="Força teto de 480p30 (1.2–1.5 Mbps por peer) para economizar franquia e CPU."
+                      hint={SETTINGS_COPY.dataSaverHint}
                       badge={
                         profile.dataSaver ? (
                           <Chip variant="warning" size="sm">
@@ -944,7 +955,7 @@ export function SettingsModal({
                           {liveRecommendation.resolutionLabel}
                         </span>
                         <span className="font-mono text-sm font-semibold text-velt-accent">
-                          {liveRecommendation.maxBitrateMbps} Mbps/peer
+                          {bitratePerPerson(liveRecommendation.maxBitrateMbps)}
                         </span>
                       </div>
                     </div>
@@ -1294,7 +1305,7 @@ export function SettingsModal({
                     <div className="flex items-center gap-2">
                       <Activity className="h-4 w-4 text-velt-accent" aria-hidden="true" />
                       <h3 className="text-sm font-semibold text-velt-text-primary">
-                        Swarm Audit Log
+                        {SETTINGS_COPY.activityLog}
                       </h3>
                       <span className="rounded-full bg-[#132130] px-2 py-0.5 font-mono text-[11px] text-velt-accent">
                         {latestAudit12.length} recentes
@@ -1603,7 +1614,7 @@ export function SettingsModal({
                     <div className="flex items-center gap-2">
                       <Sparkles className="h-4 w-4 text-velt-accent" aria-hidden="true" />
                       <h3 className="text-xs font-semibold uppercase tracking-wider text-velt-text-secondary">
-                        Velt Swarm ({SWARM_AGENTS_REGISTRY.length} Agentes)
+                        {assistantsCount(SWARM_AGENTS_REGISTRY.length)}
                       </h3>
                     </div>
                     <Button

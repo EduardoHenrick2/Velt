@@ -1,14 +1,15 @@
 // client/src/components/VideoGrid.tsx
-import { memo, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 
+import { spotlightAria } from '../copy/labels';
+import { stageLayout } from '../lib/stageLayout';
 import { cn } from '../lib/utils';
+import { INITIAL_SPEAKER_STATE, nextActiveSpeaker } from '../services/activeSpeaker';
 import type { MediaStatus } from '../services/mediaRecovery';
-import { playbackPlan } from '../services/peerVolume';
 import type { DisplaySurface } from '../services/screenShare';
-import { usePeerAudioPref } from '../store/useVolumeStore';
 import { ScreenShareTile } from './ScreenShareTile';
-import { TileVideo, VideoTile } from './VideoTile';
+import { VideoTile } from './VideoTile';
 
 export interface GridParticipant {
   userId: string;
@@ -52,6 +53,9 @@ const LAYOUTS: Record<number, string> = {
   6: 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3 max-w-6xl',
 };
 
+/** Reavalia o destaque enquanto alguém fala (para os prazos da histerese vencerem). */
+const SPEAKER_TICK_MS = 500;
+
 function layoutFor(count: number): string {
   return LAYOUTS[Math.min(Math.max(count, 1), 6)];
 }
@@ -71,35 +75,18 @@ function pickFeatured(screens: ScreenEntry[], chosen: string | null): ScreenEntr
 }
 
 /**
- * Mantém a reprodução de áudio (com volume individual e audioOutputId) de peers
- * remotos quando o palco está dedicado à tela compartilhada e os VideoTiles não
- * estão montados.
- */
-const HiddenRemoteAudio = memo(function HiddenRemoteAudio({
-  nickname,
-  stream,
-  audioOutputId,
-}: {
-  nickname: string;
-  stream: MediaStream;
-  audioOutputId: string | null;
-}) {
-  const audioPref = usePeerAudioPref(nickname);
-  const plan = useMemo(() => playbackPlan(audioPref), [audioPref]);
-  return (
-    <div className="sr-only" aria-hidden="true">
-      <TileVideo stream={stream} isLocal={false} audioOutputId={audioOutputId} plan={plan} />
-    </div>
-  );
-});
-
-/**
  * Palco principal da sala de chamada (1 a 6 participantes).
  *
- * - Quando há compartilhamento de tela ativo: destaca o ScreenShareTile em tela
- *   cheia no palco (com alternador de miniaturas se houver mais de uma tela) e
- *   mantém o áudio dos peers remotos ativo em segundo plano.
- * - Quando é chamada de voz/câmera: exibe a grade Cyber Ciano de VideoTiles.
+ * Os VideoTiles ficam SEMPRE montados no mesmo pai, com key = userId: trocar
+ * entre grade, destaque de quem fala e tela compartilhada muda só classes CSS
+ * (lib/stageLayout.ts). Assim o <video> de ninguém é recriado: a imagem não
+ * pisca e o áudio não corta a cada troca de falante.
+ *
+ * - Tela compartilhada: o ScreenShareTile ocupa o palco (com miniaturas se
+ *   houver mais de uma tela) e os tiles ficam fora de vista, ainda tocando o áudio.
+ * - Destaque (3+ pessoas e alguém falando): o falante fica grande na primeira
+ *   linha e o resto numa faixa abaixo.
+ * - Senão: a grade Cyber Ciano.
  */
 export function VideoGrid({
   participants,
@@ -116,33 +103,54 @@ export function VideoGrid({
     return 0;
   });
 
+  // Quem está falando agora (cada VideoTile avisa) → quem fica no tile principal (T29).
+  const [speakingIds, setSpeakingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [speaker, setSpeaker] = useState(INITIAL_SPEAKER_STATE);
+  const handleSpeakingChange = useCallback((id: string, speaking: boolean) => {
+    setSpeakingIds((current) => {
+      if (current.has(id) === speaking) return current;
+      const next = new Set(current);
+      if (speaking) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+  const participantKey = ordered.map((p) => p.userId).join('|');
+  useEffect(() => {
+    const ids = participantKey === '' ? [] : participantKey.split('|');
+    const step = (): void =>
+      setSpeaker((state) => {
+        const next = nextActiveSpeaker(state, {
+          speaking: speakingIds,
+          participants: ids,
+          selfId: localUserId,
+          now: performance.now(),
+        });
+        return next.featured === state.featured &&
+          Object.keys(next.speakingSince).join() === Object.keys(state.speakingSince).join()
+          ? state
+          : next;
+      });
+    step();
+    if (speakingIds.size === 0) return;
+    const timer = window.setInterval(step, SPEAKER_TICK_MS);
+    return () => window.clearInterval(timer);
+  }, [speakingIds, participantKey, localUserId]);
+
   const screens: ScreenEntry[] = [];
   for (const p of ordered) {
     if (p.screenStream) screens.push({ owner: p, stream: p.screenStream, isLocal: p.userId === localUserId });
   }
   const featured = pickFeatured(screens, chosenScreen);
+  const secondaryScreens = screens.filter((s) => s !== featured);
 
-  const cameraTile = (p: GridParticipant, tileClass?: string) => (
-    <VideoTile
-      key={p.userId}
-      userId={p.userId}
-      nickname={p.nickname}
-      stream={p.stream}
-      isLocal={p.userId === localUserId}
-      isSpeaking={p.isSpeaking}
-      isMuted={p.isMuted}
-      isCameraOff={p.isCameraOff}
-      connectionState={p.connectionState}
-      peerConnection={p.peerConnection}
-      mediaStatus={p.mediaStatus}
-      recoveryAttempt={p.recoveryAttempt}
-      recoveryMaxAttempts={p.recoveryMaxAttempts}
-      onRetryMedia={p.onRetryMedia}
-      audioOutputId={audioOutputId}
-      isSharingScreen={Boolean(p.screenStream)}
-      className={tileClass}
-    />
-  );
+  const layout = stageLayout({
+    participantIds: ordered.map((p) => p.userId),
+    featuredSpeaker: speaker.featured,
+    hasScreen: featured !== null,
+  });
+  const sizeOf = new Map(layout.tiles.map((t) => [t.userId, t.size]));
+  const spotlightName = layout.mode === 'spotlight' ? ordered.find((p) => p.userId === speaker.featured)?.nickname : undefined;
 
   const screenTile = (s: ScreenEntry, thumbnail: boolean) => (
     <ScreenShareTile
@@ -160,35 +168,77 @@ export function VideoGrid({
     />
   );
 
-  // Modo voz / câmera (sem tela compartilhada): palco limpo com grade Cyber Ciano.
-  if (!featured) {
-    return (
+  return (
+    <div
+      className={cn(
+        'flex h-full w-full flex-col gap-2.5 overflow-hidden',
+        layout.mode !== 'screen' &&
+          'rounded-2xl border border-[#192b3d] bg-[radial-gradient(circle_at_60%_40%,#092638_0%,#071019_58%,#050a10_100%)] p-3 sm:p-4',
+        className,
+      )}
+    >
+      {featured && (
+        <section
+          aria-label="Compartilhamento em destaque"
+          className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center"
+        >
+          {screenTile(featured, false)}
+        </section>
+      )}
+
+      {/* Mesmo pai e mesma ordem em todos os modos: só as classes mudam (nenhum <video> é recriado). */}
       <div
+        aria-hidden={layout.mode === 'screen' || undefined}
+        aria-label={spotlightName ? spotlightAria(spotlightName) : undefined}
+        role={spotlightName ? 'region' : undefined}
         className={cn(
-          'flex h-full w-full items-center justify-center overflow-auto rounded-2xl border border-[#192b3d] bg-[radial-gradient(circle_at_60%_40%,#092638_0%,#071019_58%,#050a10_100%)] p-3 sm:p-4',
-          className,
+          layout.mode === 'screen'
+            ? 'sr-only'
+            : 'flex min-h-0 flex-1 items-center justify-center overflow-auto',
         )}
       >
-        <div className={cn('grid w-full gap-3 sm:gap-4', layoutFor(ordered.length))}>
-          <AnimatePresence>{ordered.map((p) => cameraTile(p))}</AnimatePresence>
+        <div
+          className={cn(
+            'grid w-full',
+            layout.mode === 'grid' && cn('gap-3 sm:gap-4', layoutFor(ordered.length)),
+            layout.mode === 'spotlight' && 'max-w-5xl grid-cols-3 gap-2.5 sm:grid-cols-4 lg:grid-cols-5',
+          )}
+        >
+          <AnimatePresence>
+            {ordered.map((p) => {
+              const size = sizeOf.get(p.userId) ?? 'cell';
+              return (
+                <VideoTile
+                  key={p.userId}
+                  userId={p.userId}
+                  nickname={p.nickname}
+                  stream={p.stream}
+                  isLocal={p.userId === localUserId}
+                  isSpeaking={p.isSpeaking}
+                  isMuted={p.isMuted}
+                  isCameraOff={p.isCameraOff}
+                  connectionState={p.connectionState}
+                  peerConnection={p.peerConnection}
+                  mediaStatus={p.mediaStatus}
+                  recoveryAttempt={p.recoveryAttempt}
+                  recoveryMaxAttempts={p.recoveryMaxAttempts}
+                  onRetryMedia={p.onRetryMedia}
+                  audioOutputId={audioOutputId}
+                  isSharingScreen={Boolean(p.screenStream)}
+                  onSpeakingChange={handleSpeakingChange}
+                  featured={size === 'main'}
+                  className={cn(
+                    // Falante: primeira linha inteira (order-first), largura limitada e centralizado.
+                    size === 'main' && 'order-first col-span-full mx-auto max-w-4xl',
+                  )}
+                />
+              );
+            })}
+          </AnimatePresence>
         </div>
       </div>
-    );
-  }
 
-  // Modo compartilhamento de tela: palco principal dedicado ao ScreenShareTile.
-  const secondaryScreens = screens.filter((s) => s !== featured);
-
-  return (
-    <div className={cn('flex h-full w-full flex-col gap-2.5 overflow-hidden', className)}>
-      <section
-        aria-label="Compartilhamento em destaque"
-        className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center"
-      >
-        {screenTile(featured, false)}
-      </section>
-
-      {secondaryScreens.length > 0 && (
+      {featured && secondaryScreens.length > 0 && (
         <aside
           aria-label="Outras telas compartilhadas"
           className="flex shrink-0 items-center gap-2.5 overflow-x-auto pb-0.5"
@@ -196,18 +246,6 @@ export function VideoGrid({
           <AnimatePresence>{secondaryScreens.map((s) => screenTile(s, true))}</AnimatePresence>
         </aside>
       )}
-
-      {/* Mantém o áudio de todos os peers remotos tocando com volume/sinkId preservados. */}
-      {ordered
-        .filter((p) => p.userId !== localUserId && p.stream !== null)
-        .map((p) => (
-          <HiddenRemoteAudio
-            key={`audio-${p.userId}`}
-            nickname={p.nickname}
-            stream={p.stream!}
-            audioOutputId={audioOutputId}
-          />
-        ))}
     </div>
   );
 }

@@ -26,10 +26,15 @@ var ErrInvalidToken = errors.New("invalid token")
 type Claims struct {
 	UserID   string
 	Username string
+	// SessionID is the session (refresh token family) the token belongs to
+	// (JWT "sid"). Empty for tokens issued before sessions existed: those
+	// cannot be revoked (protocol.md, "Sessão e renovação").
+	SessionID string
 }
 
 type tokenClaims struct {
-	Username string `json:"username"`
+	Username  string `json:"username"`
+	SessionID string `json:"sid,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -46,24 +51,44 @@ func NewTokens(secret string, ttl time.Duration) *Tokens {
 	return &Tokens{secret: []byte(secret), ttl: ttl, now: time.Now}
 }
 
-// Issue signs a token for the account.
+// Issue signs a token for the account, without a session (not revocable).
 func (t *Tokens) Issue(userID, username string) (string, error) {
+	token, _, err := t.IssueSession(userID, username, "")
+	return token, err
+}
+
+// IssueSession signs a token for the account in session sid and returns it
+// with its expiry.
+func (t *Tokens) IssueSession(userID, username, sid string) (string, time.Time, error) {
 	now := t.now()
+	expires := now.Add(t.ttl)
 	claims := tokenClaims{
-		Username: username,
+		Username:  username,
+		SessionID: sid,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    Issuer,
 			Subject:   userID,
 			IssuedAt:  jwt.NewNumericDate(now),
-			ExpiresAt: jwt.NewNumericDate(now.Add(t.ttl)),
+			ExpiresAt: jwt.NewNumericDate(expires),
 		},
 	}
 	signed, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(t.secret)
 	if err != nil {
-		return "", fmt.Errorf("sign token: %w", err)
+		return "", time.Time{}, fmt.Errorf("sign token: %w", err)
 	}
-	return signed, nil
+	// The JWT keeps whole seconds: report the expiry the token really has.
+	return signed, expires.Truncate(time.Second), nil
 }
+
+// WithClock makes the Tokens read time from now (tests: short-lived tokens
+// without sleeping). It returns t for chaining.
+func (t *Tokens) WithClock(now func() time.Time) *Tokens {
+	t.now = now
+	return t
+}
+
+// TTL is how long issued access tokens stay valid.
+func (t *Tokens) TTL() time.Duration { return t.ttl }
 
 // Parse verifies the signature (HS256 only, which blocks the "alg: none" and
 // RSA/HMAC confusion attacks), the expiry and the issuer.
@@ -79,7 +104,7 @@ func (t *Tokens) Parse(raw string) (Claims, error) {
 	if err != nil || !token.Valid || tc.Subject == "" || tc.Username == "" {
 		return Claims{}, ErrInvalidToken
 	}
-	return Claims{UserID: tc.Subject, Username: tc.Username}, nil
+	return Claims{UserID: tc.Subject, Username: tc.Username, SessionID: tc.SessionID}, nil
 }
 
 // FromRequestHeader extracts the token from an "Authorization: Bearer <jwt>"

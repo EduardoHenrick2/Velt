@@ -9,7 +9,7 @@
 //   • Hover Preview desktop com saúde, canais ativos e entrada rápida
 // - Rodapé com Perfil Expandível (useProfileEngine) que abre o Drawer direito
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { DragEvent, FocusEvent, KeyboardEvent } from 'react';
+import type { DragEvent, FocusEvent, KeyboardEvent, MouseEvent } from 'react';
 import {
   Activity,
   ArrowDown,
@@ -32,6 +32,9 @@ import {
 import { Link } from 'react-router-dom';
 import { avatarColorIndex } from '../../lib/avatar';
 import { cn } from '../../lib/utils';
+import { LABELS, onlineInServerCount } from '../../copy/labels';
+import { presenceModeTooltip, TOOLTIPS } from '../../copy/tooltips';
+import { Tooltip } from '../ui/Tooltip';
 import { veltAvatarBackgrounds } from '../../styles/tokens';
 import {
   PRESENCE_MODES,
@@ -47,6 +50,10 @@ import {
 import type { AuthUser, Channel, ServerRole, ServerSummary } from '../../types/api';
 import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
+import { canDeleteServer, canRenameServer } from '../../lib/serverActions';
+import { useUpdateServer } from '../../hooks/useVeltServers';
+import { ServerActionsMenu } from '../server/ServerActionsMenu';
+import { ReplayTourButton } from '../onboarding/OnboardingTour';
 import type { TopViewMode } from './TopNavBar';
 
 export interface ServerSidebarProps {
@@ -65,6 +72,10 @@ export interface ServerSidebarProps {
   onSelect: (serverId: string) => void;
   onCreate: () => void;
   onOpenSettings: () => void;
+  /** Exclui um servidor (só dono). Ausente = sem menu de contexto. */
+  onDeleteServer?: (serverId: string) => Promise<void>;
+  /** Depois de excluir: encerrar a chamada do servidor e sair da tela dele. */
+  onServerDeleted?: (serverId: string) => void;
   /** Canais do servidor atualmente selecionado para prévia contextual no tile/hover. */
   selectedServerChannels?: Channel[];
   /** Quantidade de membros online no servidor selecionado. */
@@ -180,6 +191,8 @@ export function ServerSidebar({
   onSelect,
   onCreate,
   onOpenSettings,
+  onDeleteServer,
+  onServerDeleted,
   selectedServerChannels,
   serverOnlineCount,
   mobileOpen = false,
@@ -194,6 +207,23 @@ export function ServerSidebar({
     healthScore,
     healthLabel,
   } = useServerHubAgent(servers, callServerId, presenceConnected);
+
+  // Renomear pelo menu de contexto (T25): a mutation já atualiza o cache da lista de servidores.
+  const updateServer = useUpdateServer();
+
+  // Menu de contexto (clique direito ou tecla de menu) no servidor: "Renomear" e "Excluir servidor" para o dono.
+  // O servidor fica guardado depois de o menu fechar: a confirmação de exclusão vive dentro dele.
+  const [menuServer, setMenuServer] = useState<ServerSummary | null>(null);
+  const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
+  const openServerMenu = (event: MouseEvent<HTMLElement>, server: ServerSummary): void => {
+    if (!onDeleteServer || !(canDeleteServer(server) || canRenameServer(server))) return;
+    event.preventDefault();
+    // Pela tecla de menu (Shift+F10) não há posição do mouse: usa a do próprio item.
+    const rect = event.currentTarget.getBoundingClientRect();
+    const fromKeyboard = event.clientX === 0 && event.clientY === 0;
+    setMenuServer(server);
+    setMenuPosition(fromKeyboard ? { x: rect.left + 16, y: rect.bottom } : { x: event.clientX, y: event.clientY });
+  };
 
   const { profile: initialProfile, setPresenceMode } = useProfileEngine();
   const [liveProfile, setLiveProfile] = useState<UserProfilePrefs>(initialProfile);
@@ -316,10 +346,10 @@ export function ServerSidebar({
     const firstText = channelsForTile.find((c) => c.type === 'text');
 
     if (live) {
-      return firstVoice ? `Em chamada • ${firstVoice.name}` : 'Em chamada P2P';
+      return firstVoice ? `Em chamada • ${firstVoice.name}` : 'Em chamada';
     }
     if (isCurrentSelected && typeof serverOnlineCount === 'number' && serverOnlineCount > 0) {
-      const onlineLabel = serverOnlineCount === 1 ? '1 online' : `${serverOnlineCount} online`;
+      const onlineLabel = onlineInServerCount(serverOnlineCount);
       return firstText ? `${onlineLabel} • #${firstText.name}` : onlineLabel;
     }
     if (firstText) {
@@ -491,6 +521,7 @@ export function ServerSidebar({
               <button
                 type="button"
                 onClick={closeAnd(onCreate)}
+                data-tour="create-server"
                 title="Criar servidor"
                 aria-label="Criar servidor"
                 className="flex h-6 w-6 items-center justify-center rounded-md text-[#8ba1b8] transition-colors hover:bg-white/10 hover:text-velt-accent"
@@ -509,10 +540,11 @@ export function ServerSidebar({
             <button
               type="button"
               onClick={closeAnd(onCreate)}
+              data-tour="create-server"
               className="flex w-full items-center gap-2 rounded-xl border border-dashed border-velt-border px-2.5 py-2.5 text-left text-xs text-velt-text-secondary transition-colors hover:border-velt-accent/50 hover:text-velt-accent"
             >
               <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Criar primeiro servidor</span>
+              <span>{LABELS.createFirstServerButton}</span>
             </button>
           ) : (
             <ul className="space-y-1.5" role="list" aria-label="Lista interativa de servidores">
@@ -528,7 +560,7 @@ export function ServerSidebar({
                 const tileHealth: ServerHealthStatus = live && !presenceConnected ? 'degraded' : health;
                 const tileHealthScore = live && !presenceConnected ? 55 : healthScore;
                 const tileHealthTooltip = `Saúde: ${tileHealthScore}/100 • ${
-                  live && !presenceConnected ? 'Chamada P2P ativa (presença reconectando)' : healthLabel
+                  live && !presenceConnected ? `Em chamada (${TOOLTIPS.presenceReconnecting.toLowerCase()})` : healthLabel
                 }`;
 
                 const canMoveUp =
@@ -574,6 +606,7 @@ export function ServerSidebar({
                     <button
                       type="button"
                       onClick={closeAnd(() => onSelect(server.id))}
+                      onContextMenu={(e) => openServerMenu(e, server)}
                       onKeyDown={(e) => handleTileKeyDown(e, index, server.id)}
                       aria-current={selected ? 'page' : undefined}
                       className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1 py-0.5 text-left focus:outline-none"
@@ -691,13 +724,16 @@ export function ServerSidebar({
 
       {/* Presence Mode Switcher + Bottom Profile Card */}
       <div className="mt-3 space-y-1.5">
+        {/* Rever o tour de boas-vindas (T26) */}
+        <ReplayTourButton className="w-full justify-start" />
         <div data-presence-switcher="true" className="relative">
+          <Tooltip content={presenceModeTooltip(presenceMeta.label)}>
           <button
             type="button"
             onClick={() => setPresenceMenuOpen((prev) => !prev)}
             aria-haspopup="listbox"
             aria-expanded={presenceMenuOpen}
-            aria-label={`Modo de presença: ${presenceMeta.label}`}
+            aria-label={presenceModeTooltip(presenceMeta.label)}
             className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#15212e] bg-[#0a111a] px-2.5 py-1.5 text-left text-xs transition-colors hover:border-velt-accent/40 hover:bg-[#0e1724]"
           >
             <span className="flex min-w-0 items-center gap-2">
@@ -732,6 +768,7 @@ export function ServerSidebar({
               />
             </span>
           </button>
+          </Tooltip>
 
           {presenceMenuOpen && (
             <div
@@ -789,10 +826,11 @@ export function ServerSidebar({
         </div>
 
         {/* Bottom Profile Card -> abre Drawer Direito de Perfil & Configurações */}
+        <Tooltip content={TOOLTIPS.profileAndSettings}>
         <button
           type="button"
           onClick={closeAnd(onOpenSettings)}
-          aria-label={`Perfil de ${user.username} — abrir configurações`}
+          aria-label={TOOLTIPS.profileAndSettings}
           className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#15212e] bg-[#0c131d]/90 px-2.5 py-2.5 text-left transition-colors hover:border-velt-accent/40 hover:bg-[#101b29]"
         >
           <div className="flex min-w-0 items-center gap-2.5">
@@ -829,14 +867,15 @@ export function ServerSidebar({
                     (liveProfile.presenceMode !== 'online'
                       ? presenceMeta.label
                       : presenceConnected
-                        ? 'P2P Ready'
-                        : 'Reconectando')}
+                        ? TOOLTIPS.presenceConnected
+                        : LABELS.status.reconnecting)}
                 </span>
               </div>
             </div>
           </div>
           <ChevronRight className="h-4 w-4 shrink-0 text-[#6d849b]" aria-hidden="true" />
         </button>
+        </Tooltip>
       </div>
 
       {/* Desktop Hover Preview Card (position: fixed para evitar clipping de overflow-y-auto) */}
@@ -882,7 +921,7 @@ export function ServerSidebar({
                   {roleLabel(previewServer.role)}
                   {isPinned(previewServer.id) ? ' • Fixado' : ''}
                   {previewServer.id === selectedServerId && typeof serverOnlineCount === 'number'
-                    ? ` • ${serverOnlineCount} online`
+                    ? ` • ${onlineInServerCount(serverOnlineCount)}`
                     : ''}
                 </p>
               </div>
@@ -933,7 +972,7 @@ export function ServerSidebar({
                     {previewServer.id === callServerId ? (
                       <span className="font-mono text-[10px] font-semibold text-velt-live">AO VIVO</span>
                     ) : (
-                      <span className="font-mono text-[10px] text-[#6d849b]">Voz P2P</span>
+                      <span className="font-mono text-[10px] text-[#8ba1b8]">Voz</span>
                     )}
                   </div>
                 ))}
@@ -950,7 +989,7 @@ export function ServerSidebar({
             ) : (
               <p className="rounded-lg bg-[#0f1722]/70 px-2.5 py-2 text-[11px] text-[#8ba1b8]">
                 {previewServer.id === callServerId
-                  ? 'Chamada de voz P2P em andamento neste servidor.'
+                  ? 'Chamada de voz em andamento neste servidor.'
                   : 'Entre no servidor para carregar salas de voz e canais em tempo real.'}
               </p>
             )}
@@ -1011,6 +1050,23 @@ export function ServerSidebar({
             className="flex-1 bg-black/60 backdrop-blur-xs"
           />
         </div>
+      )}
+
+      {menuServer && onDeleteServer && (
+        <ServerActionsMenu
+          server={menuServer}
+          onRename={
+            canRenameServer(menuServer)
+              ? async (name) => {
+                  await updateServer.mutateAsync({ serverId: menuServer.id, name });
+                }
+              : undefined
+          }
+          onDelete={() => onDeleteServer(menuServer.id)}
+          onDeleted={() => onServerDeleted?.(menuServer.id)}
+          contextPosition={menuPosition}
+          onContextClose={() => setMenuPosition(null)}
+        />
       )}
     </>
   );
