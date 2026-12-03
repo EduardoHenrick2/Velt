@@ -42,8 +42,8 @@ func ICEServers(cfg turn.Config, origins OriginPolicy, rate *limit.IPRate, trust
 			http.Error(w, "origin not allowed", http.StatusForbidden)
 			return
 		}
-		if !rate.Allow(limit.ClientIP(r, trustProxy), time.Now()) {
-			http.Error(w, "too many requests", http.StatusTooManyRequests)
+		if ok, wait := rate.AllowAt(limit.ClientIP(r, trustProxy), time.Now()); !ok {
+			limit.TooManyRequests(w, wait, "too many requests")
 			return
 		}
 

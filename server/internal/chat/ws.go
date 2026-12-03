@@ -73,8 +73,8 @@ func NewWebSocket(o WSOptions) http.Handler {
 
 func (h *wsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ip := limit.ClientIP(r, h.TrustProxy)
-	if !h.ConnRate.Allow(ip, time.Now()) {
-		http.Error(w, "too many connection attempts", http.StatusTooManyRequests)
+	if ok, wait := h.ConnRate.AllowAt(ip, time.Now()); !ok {
+		limit.TooManyRequests(w, wait, "too many connection attempts")
 		return
 	}
 	if h.Conns != nil {

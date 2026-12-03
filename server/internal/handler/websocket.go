@@ -97,8 +97,8 @@ func NewWebSocket(h *hub.Hub, allowedOrigins []string, opts ...Option) *WebSocke
 // that is the only way a browser can read why it was refused.
 func (s *WebSocket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ip := limit.ClientIP(r, s.limits.TrustProxy)
-	if !s.limits.JoinRate.Allow(ip, time.Now()) {
-		http.Error(w, "too many connection attempts", http.StatusTooManyRequests)
+	if ok, wait := s.limits.JoinRate.AllowAt(ip, time.Now()); !ok {
+		limit.TooManyRequests(w, wait, "too many connection attempts")
 		return
 	}
 	if s.limits.Conns != nil {

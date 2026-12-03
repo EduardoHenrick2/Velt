@@ -53,6 +53,9 @@ func (a *API) listServers(w http.ResponseWriter, r *http.Request) {
 // channel so there is somewhere to go right away.
 func (a *API) createServer(w http.ResponseWriter, r *http.Request) {
 	claims, _ := auth.FromContext(r.Context())
+	if !allowOr429(w, a.serverCreateRate, claims.UserID, serverCreateRateMessage) {
+		return
+	}
 	var req createServerRequest
 	if !decodeJSON(w, r, &req) {
 		return
@@ -112,6 +115,9 @@ const (
 	serverNotFoundMessage = "servidor não encontrado"
 	onlyOwnerEditMessage  = "só o dono pode alterar o servidor"
 	onlyOwnerDelMessage   = "só o dono pode excluir o servidor"
+	// 429 texts (protocol.md, "Limites de taxa").
+	serverCreateRateMessage = "muitos servidores criados, aguarde um pouco"
+	serverEditRateMessage   = "muitas alterações no servidor, aguarde um pouco"
 )
 
 // normalizeServerName trims the name and checks its length (1 to 64 characters).
@@ -178,6 +184,9 @@ type updateServerRequest struct {
 // 403, everyone else 404. The online members get server_update (updated).
 func (a *API) updateServer(w http.ResponseWriter, r *http.Request) {
 	claims, _ := auth.FromContext(r.Context())
+	if !allowOr429(w, a.serverEditRate, claims.UserID, serverEditRateMessage) {
+		return
+	}
 	serverID := r.PathValue("id")
 	if !a.requireOwner(w, r, serverID, claims.UserID, onlyOwnerEditMessage) {
 		return

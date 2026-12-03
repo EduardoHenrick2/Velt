@@ -68,8 +68,8 @@ func NewPresence(o PresenceOptions) *Presence {
 // the client goes away.
 func (p *Presence) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ip := limit.ClientIP(r, p.trustProxy)
-	if !p.rate.Allow(ip, time.Now()) {
-		http.Error(w, "too many connection attempts", http.StatusTooManyRequests)
+	if ok, wait := p.rate.AllowAt(ip, time.Now()); !ok {
+		limit.TooManyRequests(w, wait, "too many connection attempts")
 		return
 	}
 	if p.conns != nil {

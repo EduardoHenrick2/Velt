@@ -117,6 +117,12 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "credenciais inválidas")
 		return
 	}
+	// Budget per e-mail, besides the per-IP one: only failures count. The
+	// token is taken BEFORE the lookup and given back on success, so existing
+	// and unknown e-mails behave the same (protocol.md, "Limites de taxa").
+	if !allowOr429(w, a.loginEmailRate, email, tooManyAttemptsMessage) {
+		return
+	}
 	var user models.User
 	err := a.db.WithContext(r.Context()).Where("email = ?", email).Take(&user).Error
 	switch {
@@ -125,6 +131,7 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "credenciais inválidas")
 		return
 	case err != nil:
+		a.loginEmailRate.Refund(email) // our failure, not theirs
 		serverError(w, "find user", err)
 		return
 	}
@@ -132,6 +139,7 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "credenciais inválidas")
 		return
 	}
+	a.loginEmailRate.Refund(email)
 	a.respondWithToken(w, http.StatusOK, user)
 }
 

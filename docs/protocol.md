@@ -208,7 +208,7 @@ Proteção contra abuso, configurável no servidor (`server/.env.example`). Não
 
 | Situação | Resposta do servidor | Comportamento esperado do cliente |
 | --- | --- | --- |
-| Muitas tentativas de conexão do mesmo IP | HTTP 429 antes do upgrade | Falha de conexão comum: reconectar com backoff |
+| Muitas tentativas de conexão do mesmo IP | HTTP 429 antes do upgrade, com `Retry-After` | Falha de conexão comum: reconectar com backoff |
 | Limite total de conexões ou por IP atingido | HTTP 503 antes do upgrade | Idem |
 | Limite de salas simultâneas atingido (só ao criar sala nova) | HTTP 503 antes do upgrade, `Retry-After: 5` | Idem (falha de conexão comum: o backoff continua crescendo) |
 | Muitas senhas erradas do mesmo IP (5 fichas; cada senha errada gasta uma; volta 1 a cada 30 s) | Entradas COM senha: HTTP 503 antes do upgrade, `Retry-After: 30`, antes de conferir a senha. Cada entrada com senha ocupa uma ficha durante a verificação e a devolve se a senha estiver certa, então mais de 5 entradas simultâneas com senha do mesmo IP também podem receber 503. Entradas sem senha não são afetadas | Idem: reconectar com backoff; entra quando o limite libera |
@@ -251,7 +251,26 @@ Resposta 200:
 
 Só existe com `DATABASE_URL` e `JWT_SECRET` configurados; sem eles os caminhos `/api/*` respondem 404 e o servidor segue só como sinalização. Corpo e resposta são JSON (`Content-Type: application/json`). CORS e `Origin` seguem a mesma regra de `/ice-servers` (`ALLOWED_ORIGINS`); requisições sem `Origin` (curl) são aceitas, pois a autorização é o token. Rotas protegidas exigem `Authorization: Bearer <jwt>`.
 
-Erros: `{"error": "mensagem"}` com o status HTTP adequado (400 dados inválidos, 401 sem token ou credenciais erradas, 404 não existe ou sem acesso, 409 já existe, 413 corpo grande, 429 limite por IP).
+Erros: `{"error": "mensagem"}` com o status HTTP adequado (400 dados inválidos, 401 sem token ou credenciais erradas, 404 não existe ou sem acesso, 409 já existe, 413 corpo grande, 429 limite de taxa).
+
+Limites de taxa (429):
+
+- **Todo** 429 (API, `/ws`, `/ws/presence`, `/ws/chat`, `/ice-servers`) traz o header `Retry-After` com os segundos inteiros até o limite liberar de novo (arredondado para cima, no mínimo 1). O cliente deve esperar pelo menos isso antes de repetir.
+- Cada limite é um balde de fichas (rajada + reposição contínua), configurável por variável de ambiente (`server/.env.example`):
+
+| O que | Chave | Padrão | Variáveis |
+| --- | --- | --- | --- |
+| `register`, `login`, `google` | IP | rajada 10, 1 a cada 2 s | `AUTH_RATE`, `AUTH_BURST` |
+| Senha errada no `login` | e-mail | 5 falhas, 1 a cada 3 min (5 por 15 min) | `LOGIN_EMAIL_RATE`, `LOGIN_EMAIL_BURST` |
+| Criar servidor | conta | 10 por hora | `SERVER_CREATE_RATE`, `SERVER_CREATE_BURST` |
+| Renomear servidor (`PATCH`) | conta | 30 por hora | `SERVER_EDIT_RATE`, `SERVER_EDIT_BURST` |
+| Criar convite | conta | rajada 10, 1 a cada 10 s | `INVITE_RATE`, `INVITE_BURST` |
+| Aceitar convite | IP (como o auth) e conta | conta: 20 por hora | `INVITE_ACCEPT_RATE`, `INVITE_ACCEPT_BURST` |
+| Enviar ou remover foto de perfil (orçamento único) | conta | 5 por minuto | `AVATAR_RATE`, `AVATAR_BURST` |
+| Mensagem em canal | conta | rajada 10, 2 por segundo | `CHANNEL_MESSAGE_RATE`, `CHANNEL_MESSAGE_BURST` |
+
+- Orçamento por e-mail no login: cada tentativa gasta uma ficha ANTES de consultar o banco e a ficha volta se a senha estiver certa, então só falhas contam. Vale igual para e-mail cadastrado e inexistente, com a mesma mensagem (`muitas tentativas, aguarde um pouco`) e o mesmo momento da resposta: o 429 não revela se a conta existe. Efeito colateral aceito: quem errar a senha de outra pessoa 5 vezes trava o login dela por alguns minutos (só 429 temporário, nunca bloqueio da conta).
+- Os contadores ficam na memória de cada instância do servidor. Com N instâncias atrás de um balanceador, o limite efetivo pode chegar a N vezes o configurado, e reiniciar o processo zera tudo. Para mais de uma instância, o caminho é mover os contadores para Redis (junto com a presença).
 
 | Método e caminho | Auth | Corpo | Resposta |
 | --- | --- | --- | --- |
@@ -285,7 +304,7 @@ Avatar (foto de perfil):
   - O tipo é decidido pelos primeiros bytes do arquivo (assinatura), nunca pelo nome nem pelo `Content-Type` enviado: PNG (`89 50 4E 47 0D 0A 1A 0A`), JPEG (`FF D8 FF`) ou GIF (`GIF87a`/`GIF89a`). Qualquer outro (WebP, SVG, HEIC...): 415 `formato não suportado, use PNG, JPG ou GIF`.
   - Dimensões lidas do cabeçalho antes de decodificar: até 4096×4096. Acima, ou arquivo corrompido: 400 `imagem inválida ou grande demais (máximo 4096×4096)`.
   - A imagem é recortada no centro para ficar quadrada, reduzida para 256×256 e regravada como JPEG. Só o resultado é guardado (o original não). A regravação descarta metadados como EXIF e localização GPS. GIF animado vira a primeira imagem; transparência vira fundo branco.
-  - Limite: 5 envios por minuto por conta (429 `muitas trocas de foto, aguarde um pouco`).
+  - Limite: 5 por minuto por conta, somando envios e remoções (429 `muitas trocas de foto, aguarde um pouco` + `Retry-After`).
   - A resposta traz o `user` com `avatarUrl = /api/users/{id}/avatar?v=<16 primeiros hex do SHA-256 da imagem>`. A versão muda a cada foto nova, então a URL pode ficar em cache para sempre.
 - **Remoção (`DELETE /api/me/avatar`):** apaga a foto enviada; `avatarUrl` volta a ser a foto do Google, se houver, ou `null`. Sem foto enviada também responde 200.
 - **Leitura (`GET /api/users/{id}/avatar`):** pública (um `<img>` não envia token). Id malformado ou sem foto enviada: 404. Resposta `Content-Type: image/jpeg`, `Cache-Control: public, max-age=31536000, immutable`, `ETag` (a versão), `X-Content-Type-Options: nosniff` e `Content-Security-Policy: default-src 'none'`. `If-None-Match` igual ao `ETag`: 304 sem corpo. O parâmetro `v` não é conferido; serve só para trocar a URL.

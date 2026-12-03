@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"strconv"
-	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -177,8 +176,7 @@ func readAvatarField(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 // servers get member_update with the new avatarUrl.
 func (a *API) uploadAvatar(w http.ResponseWriter, r *http.Request) {
 	claims, _ := auth.FromContext(r.Context())
-	if !a.avatarRate.Allow(claims.UserID, time.Now()) {
-		writeError(w, http.StatusTooManyRequests, avatarRateMessage)
+	if !allowOr429(w, a.avatarRate, claims.UserID, avatarRateMessage) {
 		return
 	}
 	data, ok := readAvatarField(w, r)
@@ -220,6 +218,10 @@ func (a *API) uploadAvatar(w http.ResponseWriter, r *http.Request) {
 // avatarUrl goes back to the Google photo, or null. Answers 200 {"user"}.
 func (a *API) deleteAvatar(w http.ResponseWriter, r *http.Request) {
 	claims, _ := auth.FromContext(r.Context())
+	// Same budget as uploads: swapping the photo back and forth is one action.
+	if !allowOr429(w, a.avatarRate, claims.UserID, avatarRateMessage) {
+		return
+	}
 	user, err := a.avatars.RemoveUpload(r.Context(), claims.UserID)
 	switch {
 	case errors.Is(err, errAccountGone):

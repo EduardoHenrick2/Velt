@@ -9,7 +9,6 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"time"
 
 	"velt/server/internal/auth"
 	"velt/server/internal/chat"
@@ -31,8 +30,7 @@ func (a *API) postMessage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "canal não encontrado")
 		return
 	}
-	if !a.messageRate.Allow(claims.UserID, time.Now()) {
-		writeError(w, http.StatusTooManyRequests, "mensagens demais, aguarde um instante")
+	if !allowOr429(w, a.messageRate, claims.UserID, "mensagens demais, aguarde um instante") {
 		return
 	}
 

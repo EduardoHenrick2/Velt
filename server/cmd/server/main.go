@@ -123,8 +123,12 @@ func main() {
 			TrustProxy:     cfg.TrustProxy,
 			Google:         google,
 			Voice:          h,
-			// Profile photos: 5 per minute per account (protocol.md, "Avatar").
-			AvatarRate: limit.NewIPRate(5.0/60, 5),
+			// Per-account (and per-e-mail) limits: protocol.md, "Limites de taxa".
+			AvatarRate:       limit.NewIPRate(cfg.AvatarRate, cfg.AvatarBurst),
+			LoginEmailRate:   limit.NewIPRate(cfg.LoginEmailRate, cfg.LoginEmailBurst),
+			ServerCreateRate: limit.NewIPRate(cfg.ServerCreateRate, cfg.ServerCreateBurst),
+			ServerEditRate:   limit.NewIPRate(cfg.ServerEditRate, cfg.ServerEditBurst),
+			InviteAcceptRate: limit.NewIPRate(cfg.InviteAcceptRate, cfg.InviteAcceptBurst),
 		}))
 		mux.Handle("/ws/presence", handler.NewPresence(handler.PresenceOptions{
 			Hub:            presenceHub,

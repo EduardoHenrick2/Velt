@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -45,6 +46,12 @@ type API struct {
 	avatars     avatarStore
 	avatarRate  *limit.IPRate // keyed by account id, not by IP
 	avatarSlots chan struct{} // bounds concurrent image decoding
+
+	// Per-account limits (keyed by account id; loginEmailRate by e-mail).
+	loginEmailRate   *limit.IPRate
+	serverCreateRate *limit.IPRate
+	serverEditRate   *limit.IPRate
+	inviteAcceptRate *limit.IPRate
 }
 
 // VoiceRooms ends the calls of a deleted server. *hub.Hub implements it.
@@ -78,8 +85,16 @@ type Options struct {
 	Google *auth.GoogleVerifier
 	// Voice ends the calls of a deleted server. nil = nothing to end.
 	Voice VoiceRooms
-	// AvatarRate limits profile photo uploads per account. nil = unlimited.
+	// AvatarRate limits profile photo uploads and removals per account. nil = unlimited.
 	AvatarRate *limit.IPRate
+	// LoginEmailRate limits failed logins per e-mail. nil = unlimited.
+	LoginEmailRate *limit.IPRate
+	// ServerCreateRate limits server creation per account. nil = unlimited.
+	ServerCreateRate *limit.IPRate
+	// ServerEditRate limits server renames per account. nil = unlimited.
+	ServerEditRate *limit.IPRate
+	// InviteAcceptRate limits accepted invites per account. nil = unlimited.
+	InviteAcceptRate *limit.IPRate
 }
 
 // New returns the handler for everything under /api/.
@@ -101,6 +116,11 @@ func New(o Options) http.Handler {
 		avatars:     gormAvatarStore{db: o.DB},
 		avatarRate:  o.AvatarRate,
 		avatarSlots: make(chan struct{}, avatarProcessSlots),
+
+		loginEmailRate:   o.LoginEmailRate,
+		serverCreateRate: o.ServerCreateRate,
+		serverEditRate:   o.ServerEditRate,
+		inviteAcceptRate: o.InviteAcceptRate,
 	}
 	if a.presence == nil {
 		a.presence = presence.New() // nobody online; keeps handlers free of nil checks
@@ -158,15 +178,35 @@ func (a *API) cors(next http.Handler) http.Handler {
 	})
 }
 
+// tooManyAttemptsMessage is the 429 text of the auth limits (per IP and per
+// e-mail): the same for both, so the answer reveals nothing about accounts.
+const tooManyAttemptsMessage = "muitas tentativas, aguarde um pouco"
+
 // limited applies the per-IP budget of the auth endpoints.
 func (a *API) limited(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !a.authRate.Allow(limit.ClientIP(r, a.trustProxy), time.Now()) {
-			writeError(w, http.StatusTooManyRequests, "muitas tentativas, aguarde um pouco")
+		if !allowOr429(w, a.authRate, limit.ClientIP(r, a.trustProxy), tooManyAttemptsMessage) {
 			return
 		}
 		next(w, r)
 	}
+}
+
+// allowOr429 takes a token from key's bucket. Without one it answers 429 with
+// Retry-After (protocol.md, "Limites de taxa") and returns false.
+func allowOr429(w http.ResponseWriter, rate *limit.IPRate, key, message string) bool {
+	ok, wait := rate.AllowAt(key, time.Now())
+	if ok {
+		return true
+	}
+	writeTooMany(w, wait, message)
+	return false
+}
+
+// writeTooMany answers 429 with Retry-After in whole seconds (at least 1).
+func writeTooMany(w http.ResponseWriter, wait time.Duration, message string) {
+	w.Header().Set("Retry-After", strconv.Itoa(limit.RetryAfterSeconds(wait)))
+	writeError(w, http.StatusTooManyRequests, message)
 }
 
 // decodeJSON reads a bounded JSON body into dst. On failure it has already
