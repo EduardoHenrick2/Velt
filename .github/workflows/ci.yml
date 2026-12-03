@@ -1,0 +1,145 @@
+# .github/workflows/ci.yml
+#
+# CI do Velt (T35). Sem secrets: os únicos valores sensíveis são as credenciais
+# do PostgreSQL efêmero do próprio job, que só existe durante a execução.
+#
+# Checks a exigir na proteção de branch (docs/ci.md):
+#   "CI / go"  e  "CI / client"
+# O job "e2e" fica desligado até a suíte E2E rodar em CI (T34).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, audit/velt-ux-fixes]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: go
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: server
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: velt
+          POSTGRES_PASSWORD: velt_ci_password
+          POSTGRES_DB: velt
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U velt -d velt"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      # Liga os testes de integração (api, chat), que pulam sem esta variável.
+      VELT_TEST_DATABASE_URL: postgres://velt:velt_ci_password@localhost:5432/velt?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "Arquivos fora do gofmt (rode 'gofmt -w .' em server/):"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test -race
+        run: go test -race -count=1 ./...
+
+  client:
+    name: client
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          # Os testes usam type stripping nativo e module.registerHooks; a suíte
+          # é validada localmente em Node 26.
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run test:unit
+
+      - name: build
+        run: npm run build
+        env:
+          # O vite.config.ts exige a URL no build de produção; o domínio
+          # .invalid nunca resolve, então o artefato do CI não fala com nada.
+          VITE_SIGNALING_URL: wss://ci.invalid
+
+  e2e:
+    name: e2e
+    # Preparado, mas desligado até o T34 (ver docs/ci.md, "E2E").
+    if: false
+    needs: [go, client]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: velt
+          POSTGRES_PASSWORD: velt_dev_password
+          POSTGRES_DB: velt
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U velt -d velt"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://velt:velt_dev_password@localhost:5432/velt?sslmode=disable
+      # O playwright.config.ts usa o Chrome instalado por padrão; no CI, Chromium.
+      PLAYWRIGHT_CHROME_CHANNEL: chromium
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+      - run: npm ci
+      - run: npm ci
+        working-directory: client
+      - run: npx playwright install --with-deps chromium
+      # Pendente: scripts/run-e2e.mjs roda "docker compose up -d --wait postgres"
+      # antes de tudo; no CI o banco já é o service acima. Ver docs/ci.md.
+      - run: npm run test:e2e
