@@ -52,6 +52,7 @@ import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { canDeleteServer } from '../../lib/serverActions';
 import { ServerActionsMenu } from '../server/ServerActionsMenu';
+import { ReplayTourButton } from '../onboarding/OnboardingTour';
 import type { TopViewMode } from './TopNavBar';
 
 export interface ServerSidebarProps {
@@ -516,6 +517,7 @@ export function ServerSidebar({
               <button
                 type="button"
                 onClick={closeAnd(onCreate)}
+                data-tour="create-server"
                 title="Criar servidor"
                 aria-label="Criar servidor"
                 className="flex h-6 w-6 items-center justify-center rounded-md text-[#8ba1b8] transition-colors hover:bg-white/10 hover:text-velt-accent"
@@ -534,6 +536,7 @@ export function ServerSidebar({
             <button
               type="button"
               onClick={closeAnd(onCreate)}
+              data-tour="create-server"
               className="flex w-full items-center gap-2 rounded-xl border border-dashed border-velt-border px-2.5 py-2.5 text-left text-xs text-velt-text-secondary transition-colors hover:border-velt-accent/50 hover:text-velt-accent"
             >
               <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -717,6 +720,8 @@ export function ServerSidebar({
 
       {/* Presence Mode Switcher + Bottom Profile Card */}
       <div className="mt-3 space-y-1.5">
+        {/* Rever o tour de boas-vindas (T26) */}
+        <ReplayTourButton className="w-full justify-start" />
         <div data-presence-switcher="true" className="relative">
           <Tooltip content={presenceModeTooltip(presenceMeta.label)}>
           <button

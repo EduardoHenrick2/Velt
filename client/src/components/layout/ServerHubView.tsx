@@ -463,7 +463,7 @@ export function ServerHubView({
                     <p className="mt-1 text-velt-text-secondary">{EMPTY_STATES.noVoiceChannels.body}</p>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  <div data-tour="voice-rooms" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                     {voiceChannels.map((ch, idx) => {
                       const isLive = ch.id === callChannelId;
                       const participants = toRoomPreviews(occupantsFor(voiceState, ch.id, self), members);

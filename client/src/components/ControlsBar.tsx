@@ -304,6 +304,7 @@ export function ControlsBar({
         {/* Status da conexão fica no cabeçalho da sala (ConnectionStatus, T15). */}
         <div
           role="toolbar"
+          data-tour="call-controls"
           aria-label="Controles da chamada"
           className="flex flex-wrap items-start justify-center gap-2.5 sm:gap-3"
         >

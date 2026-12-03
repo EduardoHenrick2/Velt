@@ -31,6 +31,7 @@ import { MediaIssueNotice } from './components/MediaIssueNotice';
 import type { LobbyDeviceKind } from './components/PreCallLobby';
 import { PushToTalkSettings } from './components/PushToTalkSettings';
 import { CallToast } from './components/CallToast';
+import { OnboardingTour } from './components/onboarding/OnboardingTour';
 import { RoomView } from './components/RoomView';
 import { SettingsModal } from './components/SettingsModal';
 import { Button } from './components/ui/Button';
@@ -600,7 +601,13 @@ export function App() {
                       Um servidor reúne suas salas de voz e canais de texto. Crie um agora ou entre usando um convite.
                     </p>
                     <div className="mt-1 flex flex-wrap items-center justify-center gap-3">
-                      <Button variant="primary" size="control" shape="cut" onClick={() => setCreateOpen(true)}>
+                      <Button
+                        variant="primary"
+                        size="control"
+                        shape="cut"
+                        data-tour="create-server"
+                        onClick={() => setCreateOpen(true)}
+                      >
                         <Plus className="h-4 w-4" aria-hidden="true" />
                         Criar servidor
                       </Button>
@@ -730,6 +737,9 @@ export function App() {
           </div>
         </div>
       </div>
+
+      {/* Tour de boas-vindas (T26): só na primeira visita; "Ver o tour de novo" na barra lateral. */}
+      <OnboardingTour />
 
       {/* Avisos de chamada em qualquer tela: a sala fica oculta quando a chamada está minimizada. */}
       <CallToast
