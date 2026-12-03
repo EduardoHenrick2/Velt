@@ -1,8 +1,9 @@
 // client/src/components/VideoGrid.tsx
-import { memo, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 
 import { cn } from '../lib/utils';
+import { INITIAL_SPEAKER_STATE, nextActiveSpeaker } from '../services/activeSpeaker';
 import type { MediaStatus } from '../services/mediaRecovery';
 import { playbackPlan } from '../services/peerVolume';
 import type { DisplaySurface } from '../services/screenShare';
@@ -51,6 +52,13 @@ const LAYOUTS: Record<number, string> = {
   5: 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3 max-w-6xl',
   6: 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3 max-w-6xl',
 };
+
+/** A partir de quantas pessoas o palco destaca quem fala (com 2, a grade já mostra os dois grandes). */
+const SPOTLIGHT_MIN_PARTICIPANTS = 3;
+/** Reavalia o destaque enquanto alguém fala (para os prazos da histerese vencerem). */
+const SPEAKER_TICK_MS = 500;
+// TODO(copy): aria-label da área do falante em destaque.
+const spotlightAria = (name: string): string => `Em destaque: ${name}`;
 
 function layoutFor(count: number): string {
   return LAYOUTS[Math.min(Math.max(count, 1), 6)];
@@ -116,6 +124,40 @@ export function VideoGrid({
     return 0;
   });
 
+  // Quem está falando agora (cada VideoTile avisa) → quem fica no tile principal (T29).
+  const [speakingIds, setSpeakingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [speaker, setSpeaker] = useState(INITIAL_SPEAKER_STATE);
+  const handleSpeakingChange = useCallback((id: string, speaking: boolean) => {
+    setSpeakingIds((current) => {
+      if (current.has(id) === speaking) return current;
+      const next = new Set(current);
+      if (speaking) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+  const participantKey = ordered.map((p) => p.userId).join('|');
+  useEffect(() => {
+    const ids = participantKey === '' ? [] : participantKey.split('|');
+    const step = (): void =>
+      setSpeaker((state) => {
+        const next = nextActiveSpeaker(state, {
+          speaking: speakingIds,
+          participants: ids,
+          selfId: localUserId,
+          now: performance.now(),
+        });
+        return next.featured === state.featured &&
+          Object.keys(next.speakingSince).join() === Object.keys(state.speakingSince).join()
+          ? state
+          : next;
+      });
+    step();
+    if (speakingIds.size === 0) return;
+    const timer = window.setInterval(step, SPEAKER_TICK_MS);
+    return () => window.clearInterval(timer);
+  }, [speakingIds, participantKey, localUserId]);
+
   const screens: ScreenEntry[] = [];
   for (const p of ordered) {
     if (p.screenStream) screens.push({ owner: p, stream: p.screenStream, isLocal: p.userId === localUserId });
@@ -140,6 +182,8 @@ export function VideoGrid({
       onRetryMedia={p.onRetryMedia}
       audioOutputId={audioOutputId}
       isSharingScreen={Boolean(p.screenStream)}
+      onSpeakingChange={handleSpeakingChange}
+      featured={p.userId === speaker.featured}
       className={tileClass}
     />
   );
@@ -159,6 +203,31 @@ export function VideoGrid({
       className={thumbnail ? 'w-44 shrink-0 sm:w-52' : 'h-full w-full'}
     />
   );
+
+  // Modo voz / câmera com 3+ pessoas e alguém falando: quem fala fica grande, o resto numa faixa.
+  const spotlight =
+    !featured && ordered.length >= SPOTLIGHT_MIN_PARTICIPANTS
+      ? ordered.find((p) => p.userId === speaker.featured) ?? null
+      : null;
+  if (spotlight) {
+    return (
+      <div
+        className={cn(
+          'flex h-full w-full flex-col gap-2.5 overflow-hidden rounded-2xl border border-[#192b3d] bg-[radial-gradient(circle_at_60%_40%,#092638_0%,#071019_58%,#050a10_100%)] p-3 sm:p-4',
+          className,
+        )}
+      >
+        <section aria-label={spotlightAria(spotlight.nickname)} className="flex min-h-0 flex-1 items-center justify-center">
+          <div className="w-full max-w-4xl">{cameraTile(spotlight)}</div>
+        </section>
+        <div className="flex shrink-0 justify-center gap-2.5 overflow-x-auto pb-0.5">
+          <AnimatePresence>
+            {ordered.filter((p) => p !== spotlight).map((p) => cameraTile(p, 'w-36 shrink-0 sm:w-44'))}
+          </AnimatePresence>
+        </div>
+      </div>
+    );
+  }
 
   // Modo voz / câmera (sem tela compartilhada): palco limpo com grade Cyber Ciano.
   if (!featured) {

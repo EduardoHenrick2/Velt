@@ -39,7 +39,7 @@ import {
   type CollabPacket,
   type CollabStroke,
 } from '../services/peerMesh';
-import { MAX_ROOM_USERS } from '../services/roomLimits';
+import { MAX_ROOM_USERS, shouldShowLargeCallNotice } from '../services/roomLimits';
 import { audioHint } from '../services/screenShare';
 import { iceLoadOptions, loadIceServers } from '../services/webrtcConfig';
 import { useVeltCallStore } from '../store/useVeltCallStore';
@@ -175,6 +175,11 @@ const TRANSITION_HARD_CAP_MS = 8000;
 const INITIAL_MEDIA: RemotePeer['media'] = { status: 'connecting', attempt: 0, maxAttempts: 0 };
 
 export const WRONG_PASSWORD_MESSAGE = ERRORS.joinWrongPassword;
+
+// TODO(copy): aviso de chamada grande (não bloqueia; uma vez por chamada).
+const LARGE_CALL_NOTICE = 'Chamadas com conexão direta funcionam melhor com até 4 pessoas.';
+/** Some sozinho depois disto. */
+const LARGE_CALL_NOTICE_MS = 10_000;
 
 
 function rejectionMessage(code: number | null): string {
@@ -773,6 +778,20 @@ export function RoomView({
     return firstId ? getPeerConnection(firstId) : null;
   }, [peers, getPeerConnection]);
 
+  // Mais de 4 pessoas: aviso não bloqueante, uma vez por sessão de chamada (T29).
+  const [largeCallShown, setLargeCallShown] = useState(false);
+  const [largeCallVisible, setLargeCallVisible] = useState(false);
+  useEffect(() => {
+    if (!shouldShowLargeCallNotice(participants.length, largeCallShown)) return;
+    setLargeCallShown(true);
+    setLargeCallVisible(true);
+  }, [participants.length, largeCallShown]);
+  useEffect(() => {
+    if (!largeCallVisible) return;
+    const timer = window.setTimeout(() => setLargeCallVisible(false), LARGE_CALL_NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [largeCallVisible]);
+
   // Faixa superior mostra até 4 cartões + botão "+N Ver mais" quando há mais de 4 participantes.
   const maxStripVisible = participants.length > 4 ? 4 : participants.length;
   const visibleStripParticipants = participants.slice(0, maxStripVisible);
@@ -933,6 +952,25 @@ export function RoomView({
           </div>
         )}
       </div>
+
+      {largeCallVisible && (
+        <div
+          role="status"
+          className="mx-4 mt-2.5 flex items-center gap-3 rounded-xl border border-velt-warning/40 bg-velt-warning/10 px-4 py-2 text-xs text-[#facc15]"
+        >
+          <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="flex-1">{LARGE_CALL_NOTICE}</span>
+          <button
+            type="button"
+            onClick={() => setLargeCallVisible(false)}
+            aria-label={TOOLTIPS.dismissNotice}
+            title={TOOLTIPS.dismissNotice}
+            className="shrink-0 rounded-md p-0.5 hover:bg-velt-warning/15"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       {signaling.connectionStatus === 'rejected' && (
         <div
