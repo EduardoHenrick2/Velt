@@ -25,6 +25,7 @@ import {
   Gamepad2,
   Hash,
   Headphones,
+  Info,
   Monitor,
   Music,
   Network,
@@ -73,6 +74,7 @@ import type {
   UsageInsightsResult,
 } from '../../swarm';
 import type { AuthUser, Channel, Member, ServerSummary } from '../../types/api';
+import { Tooltip } from '../ui/Tooltip';
 import { RoomCard } from './RoomCard';
 import { serverInitials } from './ServerSidebar';
 
@@ -671,7 +673,7 @@ export function HomeOverview({
                       {LABELS.readyForFirstCall}
                     </h3>
                     <p className="max-w-md text-xs text-velt-text-secondary">
-                      Crie seu próprio servidor com salas de voz em 1080p60 ou entre diretamente usando
+                      Crie seu próprio servidor com salas de voz de alta qualidade ou entre diretamente usando
                       um convite recebido.
                     </p>
                   </div>
@@ -1132,20 +1134,15 @@ export function HomeOverview({
                     <Zap className="h-3.5 w-3.5 text-velt-accent" aria-hidden="true" />
                     <span>{LABELS.qualityTarget}</span>
                   </span>
-                  <span
-                    className={cn(
-                      'rounded-full px-2 py-0.5 text-[11px] font-semibold',
-                      profile.dataSaver
-                        ? 'bg-velt-warning/15 text-velt-warning'
-                        : 'bg-velt-accent/15 text-velt-accent',
-                    )}
-                  >
-                    {quality.modeBadge}
-                  </span>
-                </div>
-
-                <div className="font-mono text-sm font-bold text-velt-text-primary">
-                  {quality.resolutionLabel} • {quality.maxBitrateMbps} Mbps
+                  <Tooltip content={`${quality.modeBadge} • ${quality.resolutionLabel} • ${quality.maxBitrateMbps} Mbps`}>
+                    <button
+                      type="button"
+                      aria-label={`Detalhes técnicos: ${quality.resolutionLabel}, ${quality.maxBitrateMbps} Mbps`}
+                      className="flex h-6 w-6 items-center justify-center rounded-md text-[#6d849b] transition-colors hover:bg-white/5 hover:text-velt-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-velt-accent"
+                    >
+                      <Info className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </Tooltip>
                 </div>
 
                 <p className="text-xs leading-relaxed text-velt-text-secondary">

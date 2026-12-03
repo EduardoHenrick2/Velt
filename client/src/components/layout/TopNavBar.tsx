@@ -4,7 +4,7 @@
 // Menu mobile, marca Velt, badge de visão, busca rápida (Ctrl+K),
 // sinal em tempo real, botão de perfil/configurações com status customizado e logout.
 import { useEffect, useState } from 'react';
-import { LogOut, Menu, Search, UserPlus, X } from 'lucide-react';
+import { Info, LogOut, Menu, Search, UserPlus, X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import {
   loadProfilePrefs,
@@ -40,30 +40,21 @@ export interface TopNavBarProps {
   onAddFriend?: () => void;
 }
 
-/** Indicador compacto de sinal da conexão em tempo real (4 barras). */
-function SignalBars({ connected }: { connected: boolean }) {
-  const heights = [6, 9, 12, 15];
-  const activeCount = connected ? 4 : 1;
+/** Indicador discreto (ⓘ) do status técnico da conexão em tempo real. */
+function ConnectionInfoTrigger({ connected }: { connected: boolean }) {
   const label = connected ? TOOLTIPS.presenceConnected : TOOLTIPS.presenceReconnecting;
   return (
     <Tooltip content={label} side="bottom">
-    <span
-      className="hidden items-end gap-0.5 sm:inline-flex"
-      role="status"
-      aria-label={label}
-    >
-      {heights.map((h, i) => (
-        <span
-          key={h}
-          className={cn(
-            'block w-1 rounded-[1px] transition-colors',
-            i < activeCount ? (connected ? 'bg-velt-accent' : 'bg-velt-warning') : 'bg-velt-border',
-          )}
-          style={{ height: `${h}px` }}
-          aria-hidden="true"
-        />
-      ))}
-    </span>
+      <button
+        type="button"
+        aria-label={label}
+        className={cn(
+          'hidden h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-velt-accent sm:inline-flex',
+          connected ? 'text-[#6d849b] hover:text-velt-text-primary' : 'text-velt-warning',
+        )}
+      >
+        <Info className="h-3.5 w-3.5" aria-hidden="true" />
+      </button>
     </Tooltip>
   );
 }
@@ -188,7 +179,7 @@ export function TopNavBar({
           </button>
         )}
 
-        <SignalBars connected={presenceConnected} />
+        <ConnectionInfoTrigger connected={presenceConnected} />
 
         <div className="group relative flex items-center">
           <button

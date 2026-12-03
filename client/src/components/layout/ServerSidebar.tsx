@@ -1006,7 +1006,7 @@ export function ServerSidebar({
                 onSelect(previewServer.id);
               }}
             >
-              Entrar agora
+              Abrir servidor
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
             <button

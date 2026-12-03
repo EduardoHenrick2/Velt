@@ -3,8 +3,8 @@
 // Card ao vivo de Sala de Voz (wireframe Cyber Ciano):
 // - Ocupada/AO VIVO: borda ciano com glow, waveform animada (.wave-bar), badge laranja AO VIVO,
 //   pilha de avatares, contador X / 6 e botão ciano "Entrar" / "Voltar à sala".
-// - Disponível: fundo #0c131d, badge "Conexão direta", controles rápidos de mic/câmera e botão "Entrar".
-import { Headphones, Mic, MicOff, Video, VideoOff, Volume2 } from 'lucide-react';
+// - Disponível: fundo #0c131d, controles rápidos de mic/câmera, ícone discreto ⓘ para detalhes técnicos e botão único "Entrar".
+import { Headphones, Info, Mic, MicOff, Video, VideoOff, Volume2 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { inCallCountAria, inRoomCount, LABELS } from '../../copy/labels';
 import { TOOLTIPS } from '../../copy/tooltips';
@@ -88,13 +88,9 @@ export function RoomCard({
           )}
 
           <div className="min-w-0">
-            {active ? (
+            {active && (
               <span className="mb-1 inline-block rounded-full bg-velt-live px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#090e15]">
                 AO VIVO
-              </span>
-            ) : (
-              <span className="mb-1 inline-block rounded-full bg-[#152232] px-2 py-0.5 text-[10px] font-medium text-[#8ba1b8]">
-                {LABELS.roomCardBadge}
               </span>
             )}
             <h3
@@ -106,15 +102,26 @@ export function RoomCard({
           </div>
         </div>
 
-        <span
-          className={cn(
-            'shrink-0 rounded-md px-2 py-0.5 font-mono text-xs',
-            active ? 'bg-[#0f2233] text-velt-accent' : 'bg-[#131f2e] text-velt-text-secondary',
-          )}
-          aria-label={inCallCountAria(count, MAX_ROOM_USERS)}
-        >
-          {inRoomCount(count)}
-        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Tooltip content={`${LABELS.roomCardBadge} • Áudio e vídeo adaptativos (até 1080p60)`}>
+            <button
+              type="button"
+              aria-label={`Detalhes técnicos de ${channelName}`}
+              className="flex h-6 w-6 items-center justify-center rounded-md text-[#6d849b] transition-colors hover:bg-white/5 hover:text-velt-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-velt-accent"
+            >
+              <Info className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </Tooltip>
+          <span
+            className={cn(
+              'shrink-0 rounded-md px-2 py-0.5 font-mono text-xs',
+              active ? 'bg-[#0f2233] text-velt-accent' : 'bg-[#131f2e] text-velt-text-secondary',
+            )}
+            aria-label={inCallCountAria(count, MAX_ROOM_USERS)}
+          >
+            {inRoomCount(count)}
+          </span>
+        </div>
       </div>
 
       {/* Rodapé: pilha de avatares + toggles rápidos + CTA Entrar */}
