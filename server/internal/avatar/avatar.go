@@ -24,7 +24,7 @@ const (
 	MaxUploadBytes = 5 << 20
 	// MaxDimension bounds width and height, read from the header before
 	// decoding, so a small file cannot expand into a huge bitmap.
-	MaxDimension = 4096
+	MaxDimension = 2048
 	// Size is the side of the stored square image.
 	Size = 256
 	// ContentType of the stored image.
@@ -117,7 +117,9 @@ func Process(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, ErrInvalid
 	}
-	if b := img.Bounds(); b.Dx() < 1 || b.Dy() < 1 {
+	// The decoded image must agree with the header: a GIF frame can be larger
+	// than the logical screen DecodeConfig reported.
+	if b := img.Bounds(); b.Dx() < 1 || b.Dy() < 1 || b.Dx() > MaxDimension || b.Dy() > MaxDimension {
 		return nil, ErrInvalid
 	}
 	var out bytes.Buffer

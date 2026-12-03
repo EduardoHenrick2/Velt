@@ -8,7 +8,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Camera, LoaderCircle } from 'lucide-react';
 
 import { AVATAR_MAX_MB, ERRORS, LABELS, avatarTooLarge } from '@/copy';
-import { AVATAR_MIME_TYPES, validateAvatarFile } from '../lib/avatar';
+import { AVATAR_MIME_TYPES, fitWithin, validateAvatarFile } from '../lib/avatar';
 import { Avatar } from './ui/Avatar';
 import { Button } from './ui/Button';
 
@@ -26,6 +26,38 @@ export interface AvatarUploaderProps {
 
 type UploadState = { kind: 'idle' } | { kind: 'sending' } | { kind: 'error'; message: string };
 
+/**
+ * Reduz a foto para no máximo 2048 px no lado maior (o servidor recusa acima
+ * disso) e regrava em JPEG. Fotos que já cabem vão como estão. Se o navegador
+ * não conseguir ler a imagem, manda o original e o servidor responde o erro.
+ */
+async function shrinkForUpload(file: File): Promise<File> {
+  if (typeof createImageBitmap !== 'function') return file;
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    return file;
+  }
+  try {
+    const target = fitWithin({ width: bitmap.width, height: bitmap.height });
+    if (!target.resized) return file;
+    const canvas = document.createElement('canvas');
+    canvas.width = target.width;
+    canvas.height = target.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return file;
+    // JPEG não tem transparência: fundo branco, como o servidor faz.
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, target.width, target.height);
+    ctx.drawImage(bitmap, 0, 0, target.width, target.height);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+    return blob ? new File([blob], 'avatar.jpg', { type: 'image/jpeg' }) : file;
+  } finally {
+    bitmap.close();
+  }
+}
+
 export function AvatarUploader({ name, currentSrc, upload, onUploaded }: AvatarUploaderProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const hintId = useId();
@@ -40,7 +72,16 @@ export function AvatarUploader({ name, currentSrc, upload, onUploaded }: AvatarU
 
   const handleFile = async (file: File | undefined): Promise<void> => {
     if (!file) return;
-    const check = validateAvatarFile(file);
+    // Tipo e arquivo vazio primeiro; o tamanho é conferido depois da redução,
+    // que costuma trazer uma foto grande de celular para menos de 5 MB.
+    const typeCheck = validateAvatarFile(file);
+    if (!typeCheck.ok && typeCheck.reason !== 'size') {
+      setState({ kind: 'error', message: ERRORS.avatarInvalidType });
+      return;
+    }
+    setState({ kind: 'sending' });
+    const prepared = await shrinkForUpload(file);
+    const check = validateAvatarFile(prepared);
     if (!check.ok) {
       setState({
         kind: 'error',
@@ -48,11 +89,10 @@ export function AvatarUploader({ name, currentSrc, upload, onUploaded }: AvatarU
       });
       return;
     }
-    const local = URL.createObjectURL(file);
+    const local = URL.createObjectURL(prepared);
     setPreview(local);
-    setState({ kind: 'sending' });
     try {
-      const url = await upload(file);
+      const url = await upload(prepared);
       setState({ kind: 'idle' });
       setPreview(null);
       onUploaded?.(url);

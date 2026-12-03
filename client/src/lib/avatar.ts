@@ -56,6 +56,34 @@ export function resolveAvatarSrc(src: string | null | undefined, apiBase: string
   return null;
 }
 
+/** Lado máximo aceito pelo servidor (protocol.md, "Avatar"): 2048 passa, 2049 não. */
+export const AVATAR_MAX_DIMENSION = 2048;
+
+export interface ImageSize {
+  width: number;
+  height: number;
+}
+
+/**
+ * Tamanho para enviar a foto: o mesmo, se já couber em `max`×`max`; senão,
+ * reduzido mantendo a proporção, com o lado maior igual a `max`. Nunca amplia
+ * e nunca devolve menos de 1 px. Medidas inválidas (0, negativas, NaN) voltam
+ * como estão, com `resized: false`: o servidor decide.
+ */
+export function fitWithin(size: ImageSize, max: number = AVATAR_MAX_DIMENSION): ImageSize & { resized: boolean } {
+  const { width, height } = size;
+  if (!(width > 0) || !(height > 0) || !Number.isFinite(width) || !Number.isFinite(height)) {
+    return { width, height, resized: false };
+  }
+  if (width <= max && height <= max) return { width, height, resized: false };
+  const scale = max / Math.max(width, height);
+  return {
+    width: Math.min(max, Math.max(1, Math.round(width * scale))),
+    height: Math.min(max, Math.max(1, Math.round(height * scale))),
+    resized: true,
+  };
+}
+
 export type AvatarFileCheck = { ok: true } | { ok: false; reason: 'type' | 'size' | 'empty' };
 
 /** Valida o arquivo escolhido ANTES de enviar: PNG, JPEG ou GIF, até 5 MB. */

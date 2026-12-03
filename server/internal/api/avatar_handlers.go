@@ -23,7 +23,7 @@ const (
 	avatarFieldMessage       = "envie a imagem no campo avatar"
 	avatarTooBigMessage      = "imagem maior que 5 MB"
 	avatarUnsupportedMessage = "formato não suportado, use PNG, JPG ou GIF"
-	avatarInvalidMessage     = "imagem inválida ou grande demais (máximo 4096×4096)"
+	avatarInvalidMessage     = "imagem inválida ou grande demais (máximo 2048×2048)"
 	avatarRateMessage        = "muitas trocas de foto, aguarde um pouco"
 	avatarNotFoundMessage    = "foto não encontrada"
 )
@@ -32,8 +32,8 @@ const (
 // headers, a small extra field) on top of the 5 MB file itself.
 const multipartOverhead = 64 << 10
 
-// avatarProcessSlots bounds how many uploads are decoded at once: a 4096x4096
-// image takes ~64 MB while it is scaled.
+// avatarProcessSlots bounds how many uploads are decoded at once: a 2048x2048
+// image takes ~16 MB while it is scaled.
 const avatarProcessSlots = 2
 
 // errAccountGone: the token is valid but the account no longer exists.
@@ -171,7 +171,7 @@ func readAvatarField(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 }
 
 // uploadAvatar serves PUT /api/me/avatar: multipart field "avatar", up to
-// 5 MB, PNG/JPEG/GIF by signature, at most 4096x4096. The stored image is a
+// 5 MB, PNG/JPEG/GIF by signature, at most 2048x2048. The stored image is a
 // re-encoded 256x256 JPEG (no EXIF). Answers 200 {"user"}; the account's
 // servers get member_update with the new avatarUrl.
 func (a *API) uploadAvatar(w http.ResponseWriter, r *http.Request) {

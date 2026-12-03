@@ -302,7 +302,9 @@ Avatar (foto de perfil):
   - Corpo `multipart/form-data` com o arquivo no campo `avatar`. Outro formato de corpo ou campo ausente: 400 `envie a imagem no campo avatar`.
   - Até 5 MB (5.242.880 bytes) de arquivo. Acima: 413 `imagem maior que 5 MB`.
   - O tipo é decidido pelos primeiros bytes do arquivo (assinatura), nunca pelo nome nem pelo `Content-Type` enviado: PNG (`89 50 4E 47 0D 0A 1A 0A`), JPEG (`FF D8 FF`) ou GIF (`GIF87a`/`GIF89a`). Qualquer outro (WebP, SVG, HEIC...): 415 `formato não suportado, use PNG, JPG ou GIF`.
-  - Dimensões lidas do cabeçalho antes de decodificar: até 4096×4096. Acima, ou arquivo corrompido: 400 `imagem inválida ou grande demais (máximo 4096×4096)`.
+  - Dimensões lidas do cabeçalho antes de decodificar: até 2048×2048 (2048 passa, 2049 não). Acima, ou arquivo corrompido: 400 `imagem inválida ou grande demais (máximo 2048×2048)`. A imagem decodificada também é conferida (um quadro de GIF maior que a tela declarada, ou dados que não batem com o cabeçalho, são recusados com o mesmo 400). O app reduz a foto para no máximo 2048 px no lado maior antes de enviar, então fotos de celular passam; outros clientes precisam fazer o mesmo.
+  - Arquivos "poliglotas" (uma imagem válida com HTML, ZIP ou script anexado depois do fim da imagem) são aceitos só como imagem: o que vem depois é descartado na regravação e nunca é servido.
+  - GIF animado: só o primeiro quadro é decodificado; os demais não são lidos.
   - A imagem é recortada no centro para ficar quadrada, reduzida para 256×256 e regravada como JPEG. Só o resultado é guardado (o original não). A regravação descarta metadados como EXIF e localização GPS. GIF animado vira a primeira imagem; transparência vira fundo branco.
   - Limite: 5 por minuto por conta, somando envios e remoções (429 `muitas trocas de foto, aguarde um pouco` + `Retry-After`).
   - A resposta traz o `user` com `avatarUrl = /api/users/{id}/avatar?v=<16 primeiros hex do SHA-256 da imagem>`. A versão muda a cada foto nova, então a URL pode ficar em cache para sempre.
