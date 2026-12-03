@@ -12,6 +12,7 @@ import {
   loadSession,
   msUntilExpiry,
   refreshDelayMs,
+  resolveSessionExpiration,
   saveSession,
   SESSION_KEY,
   SessionEndedError,
@@ -38,6 +39,12 @@ export interface AuthContextValue {
    * trocar o token. Salva na sessão: outras abas acompanham. Sem login, não faz nada.
    */
   updateUser: (patch: Partial<Pick<AuthUser, 'username' | 'avatarUrl'>>) => void;
+  /** True quando a sessão expirou durante chamada ativa (modal sem derrubar WebRTC/mídia). */
+  sessionExpired: boolean;
+  /** Informa se há chamada de voz/vídeo ativa no momento. */
+  setCallActive: (active: boolean) => void;
+  /** Marca sessão expirada (ex.: CloseCode.Unauthorized 4005 no WebSocket da sala). */
+  markSessionExpired: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -53,16 +60,45 @@ const MAX_TIMER_MS = 2_147_483_647;
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [session, setSession] = useState<Session | null>(() => loadSession(browserSessionStorage()));
+  const [sessionExpired, setSessionExpired] = useState(false);
   // Sessão mais recente para callbacks que não devem mudar a cada renovação.
   const sessionRef = useRef<Session | null>(session);
   sessionRef.current = session;
+  const callActiveRef = useRef(false);
+  const sessionExpiredRef = useRef(sessionExpired);
+  sessionExpiredRef.current = sessionExpired;
 
   const dropLocal = useCallback((): void => {
     clearSession(browserSessionStorage());
     setSession(null);
+    setSessionExpired(false);
     // Os servidores e canais em cache são da conta que saiu.
     queryClient.clear();
   }, [queryClient]);
+
+  const handleSessionExpired = useCallback((): void => {
+    const decision = resolveSessionExpiration(callActiveRef.current);
+    if (decision.shouldDropLocal) {
+      dropLocal();
+      return;
+    }
+    if (decision.sessionExpired) {
+      // Remove apenas do storage para que uma nova janela /login exiba o formulário de login,
+      // mantendo a sessão em memória para preservar App/RoomView e a chamada WebRTC ativa.
+      clearSession(browserSessionStorage());
+      setSessionExpired(true);
+    }
+  }, [dropLocal]);
+
+  const setCallActive = useCallback(
+    (active: boolean): void => {
+      callActiveRef.current = active;
+      if (!active && sessionExpiredRef.current) {
+        dropLocal();
+      }
+    },
+    [dropLocal],
+  );
 
   const logout = useCallback((): void => {
     // Revoga no servidor (derruba os sockets desta sessão); sem esperar a resposta.
@@ -99,16 +135,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const next = await refresher(known);
       if (!next) {
-        dropLocal();
+        handleSessionExpired();
         return null;
       }
       setSession(next);
+      setSessionExpired(false);
       return next.token;
     } catch {
       // Sem rede: mantém a sessão; tenta de novo no próximo agendamento.
       return null;
     }
-  }, [refresher, dropLocal]);
+  }, [refresher, handleSessionExpired]);
 
   const accept = useCallback((response: AuthResponse): void => {
     const next: Session = response.refreshToken
@@ -116,6 +153,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       : { token: response.token, user: response.user };
     saveSession(browserSessionStorage(), next);
     setSession(next);
+    setSessionExpired(false);
   }, []);
 
   const login = useCallback(
@@ -132,11 +170,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [accept],
   );
 
-  // O servidor recusou o token mesmo depois de renovar: volta ao login.
+  // O servidor recusou o token mesmo depois de renovar: volta ao login (ou abre modal se em chamada).
   useEffect(() => {
-    setUnauthorizedHandler(dropLocal);
+    setUnauthorizedHandler(handleSessionExpired);
     return () => setUnauthorizedHandler(null);
-  }, [dropLocal]);
+  }, [handleSessionExpired]);
 
   // 401 numa chamada REST: o api.ts pede UMA renovação e repete.
   useEffect(() => {
@@ -154,8 +192,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!token) return;
     if (!hasRefresh) {
-      // Login antigo, sem sessão renovável: sai quando o token vence.
-      const timer = window.setTimeout(dropLocal, Math.min(msUntilExpiry(token), MAX_TIMER_MS));
+      // Login antigo, sem sessão renovável: sai quando o token vence (ou sinaliza se em chamada).
+      const timer = window.setTimeout(handleSessionExpired, Math.min(msUntilExpiry(token), MAX_TIMER_MS));
       return () => window.clearTimeout(timer);
     }
     // Renova por volta de 80% da validade (na hora, se já venceu ao abrir o app).
@@ -169,15 +207,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [token, hasRefresh, dropLocal, refreshSession]);
+  }, [token, hasRefresh, handleSessionExpired, refreshSession]);
 
-  // Outra aba entrou ou saiu: acompanha.
+  // Outra aba entrou ou saiu: acompanha (em chamada ativa, preserva render e sinaliza modal).
   useEffect(() => {
     const onStorage = (event: StorageEvent): void => {
       if (event.key !== SESSION_KEY && event.key !== null) return;
       const next = loadSession(browserSessionStorage());
-      setSession(next);
-      if (next === null) queryClient.clear();
+      if (next !== null) {
+        setSession(next);
+        setSessionExpired(false);
+        return;
+      }
+      if (callActiveRef.current) {
+        setSessionExpired(true);
+        return;
+      }
+      setSession(null);
+      setSessionExpired(false);
+      queryClient.clear();
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -193,8 +241,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ user: session?.user ?? null, token, login, register, logout, refreshSession, updateUser }),
-    [session, token, login, register, logout, refreshSession, updateUser],
+    () => ({
+      user: session?.user ?? null,
+      token,
+      login,
+      register,
+      logout,
+      refreshSession,
+      updateUser,
+      sessionExpired,
+      setCallActive,
+      markSessionExpired: handleSessionExpired,
+    }),
+    [session, token, login, register, logout, refreshSession, updateUser, sessionExpired, setCallActive, handleSessionExpired],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

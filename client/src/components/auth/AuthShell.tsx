@@ -2,11 +2,9 @@
 import { useState } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
 import { motion } from 'framer-motion';
-import { LoaderCircle, TriangleAlert } from 'lucide-react';
+import { TriangleAlert } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { Button } from '../ui/Button';
-import { Chip } from '../ui/Chip';
-import { TextField } from '../ui/TextField';
+import { Badge, Button, Card, Input } from '../../ui';
 import { VeltLogo } from '../ui/VeltLogo';
 import { LegalModal } from './LegalModal';
 import type { LegalDoc } from './LegalModal';
@@ -21,11 +19,11 @@ function LegalFooterLinks({
   className?: string;
 }) {
   return (
-    <div className={cn('flex items-center gap-1.5 font-mono text-xs text-velt-text-secondary', className)}>
+    <div className={cn('flex items-center gap-1.5 font-mono text-xs text-[var(--ds-text-muted)]', className)}>
       <button
         type="button"
         onClick={() => onOpenDoc('terms')}
-        className="cursor-pointer underline-offset-2 transition-colors hover:text-velt-accent hover:underline"
+        className="cursor-pointer underline-offset-2 transition-colors hover:text-[var(--ds-primary)] hover:underline"
       >
         Termos
       </button>
@@ -33,7 +31,7 @@ function LegalFooterLinks({
       <button
         type="button"
         onClick={() => onOpenDoc('privacy')}
-        className="cursor-pointer underline-offset-2 transition-colors hover:text-velt-accent hover:underline"
+        className="cursor-pointer underline-offset-2 transition-colors hover:text-[var(--ds-primary)] hover:underline"
       >
         Privacidade
       </button>
@@ -48,11 +46,11 @@ function BrandPanel({ onOpenDoc }: { onOpenDoc: (doc: Exclude<LegalDoc, null>) =
   return (
     <aside
       aria-label="Identidade Velt"
-      className="hidden flex-col justify-between border-r border-velt-border bg-gradient-to-br from-[#0B0E14] to-[#0f1520] p-8 lg:flex"
+      className="hidden flex-col justify-between border-r border-[var(--ds-border)] bg-gradient-to-br from-[var(--ds-bg)] to-[var(--ds-surface)] p-8 lg:flex"
     >
       <div className="flex items-center gap-3">
         <VeltLogo size={42} decorative />
-        <span className="font-display text-2xl font-bold tracking-[0.16em] text-velt-text-primary">VELT</span>
+        <span className="font-display text-2xl font-bold tracking-[0.16em] text-[var(--ds-text)]">VELT</span>
       </div>
 
       <div className="my-8 flex flex-col gap-4">
@@ -60,18 +58,18 @@ function BrandPanel({ onOpenDoc }: { onOpenDoc: (doc: Exclude<LegalDoc, null>) =
           {BRAND_BAR_HEIGHTS.map((height, idx) => (
             <span
               key={idx}
-              className="velt-brand-bar block w-2.5 rounded-[1px] bg-velt-accent"
+              className="velt-brand-bar block w-2.5 rounded-[1px] bg-[var(--ds-primary)]"
               style={{ height: `${height}px`, animationDelay: `${(idx * 0.17).toFixed(2)}s` }}
             />
           ))}
         </div>
 
-        <h2 className="font-display text-velt-screen font-bold leading-[1.1] text-velt-text-primary">
+        <h2 className="font-display text-velt-screen font-bold leading-[1.1] text-[var(--ds-text)]">
           Sua sala.
           <br />
-          <span className="text-velt-accent">Seu sinal.</span>
+          <span className="text-[var(--ds-primary)]">Seu sinal.</span>
         </h2>
-        <p className="max-w-xs text-velt-body text-velt-text-secondary">
+        <p className="max-w-xs text-velt-body text-[var(--ds-text-muted)]">
           Voz e vídeo de baixa latência entre quem você escolhe.
         </p>
       </div>
@@ -107,10 +105,10 @@ export function AuthShell({
   if (compact) {
     return (
       <div className="velt-ambient flex min-h-dvh flex-col">
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-velt-border bg-velt-bg-secondary/90 px-4 backdrop-blur">
+        <header className="ds-safe-header flex min-h-14 shrink-0 items-center justify-between border-b border-[var(--ds-border)] bg-[var(--ds-surface)]/90 px-4 backdrop-blur">
           <div className="flex items-center gap-2.5">
             <VeltLogo size={30} decorative />
-            <span className="font-display text-lg font-bold tracking-[0.12em]">VELT</span>
+            <span className="font-display text-lg font-bold tracking-[0.12em] text-[var(--ds-text)]">VELT</span>
           </div>
           {headerBadge}
         </header>
@@ -119,15 +117,17 @@ export function AuthShell({
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.25, ease: 'easeOut' }}
-            className="velt-glass velt-cut velt-cut-lg velt-cut-outline flex w-full max-w-md flex-col gap-5 p-6 [--velt-cut-edge:var(--velt-text-muted)]"
+            className="w-full max-w-md"
           >
-            <header className="flex flex-col gap-1">
-              <h1 className="font-display text-velt-card text-velt-text-primary">{title}</h1>
-              <p className="text-velt-support text-velt-text-secondary">{subtitle}</p>
-            </header>
-            {children}
-            {footer && <footer className="text-center text-velt-support text-velt-text-secondary">{footer}</footer>}
-            <LegalFooterLinks onOpenDoc={setOpenLegalDoc} className="justify-center" />
+            <Card padding="lg" className="flex flex-col gap-5 shadow-2xl">
+              <header className="flex flex-col gap-1">
+                <h1 className="font-display text-velt-card text-[var(--ds-text)]">{title}</h1>
+                <p className="text-velt-support text-[var(--ds-text-muted)]">{subtitle}</p>
+              </header>
+              {children}
+              {footer && <footer className="text-center text-velt-support text-[var(--ds-text-muted)]">{footer}</footer>}
+              <LegalFooterLinks onOpenDoc={setOpenLegalDoc} className="justify-center" />
+            </Card>
           </motion.div>
         </main>
         <LegalModal doc={openLegalDoc} version={termsVersion} onClose={() => setOpenLegalDoc(null)} />
@@ -141,24 +141,29 @@ export function AuthShell({
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.25, ease: 'easeOut' }}
-        className="velt-glass velt-cut velt-cut-lg velt-cut-outline grid w-full max-w-[440px] overflow-hidden shadow-2xl [--velt-cut-edge:var(--velt-border)] lg:min-h-[580px] lg:max-w-[960px] lg:grid-cols-[44%_1fr]"
+        className="w-full max-w-[440px] lg:max-w-[960px]"
       >
-        <BrandPanel onOpenDoc={setOpenLegalDoc} />
-        <main className="flex items-center justify-center p-6 sm:p-8 lg:p-10">
-          <div className="flex w-full max-w-[360px] flex-col gap-5">
-            <div className="flex items-center gap-2.5 lg:hidden">
-              <VeltLogo size={34} decorative />
-              <span className="font-display text-xl font-bold tracking-[0.14em] text-velt-text-primary">VELT</span>
+        <Card
+          padding="none"
+          className="grid w-full overflow-hidden shadow-2xl lg:min-h-[580px] lg:grid-cols-[44%_1fr]"
+        >
+          <BrandPanel onOpenDoc={setOpenLegalDoc} />
+          <main className="flex items-center justify-center p-6 sm:p-8 lg:p-10">
+            <div className="flex w-full max-w-[360px] flex-col gap-5">
+              <div className="flex items-center gap-2.5 lg:hidden">
+                <VeltLogo size={34} decorative />
+                <span className="font-display text-xl font-bold tracking-[0.14em] text-[var(--ds-text)]">VELT</span>
+              </div>
+              <header className="flex flex-col gap-1">
+                <h1 className="font-display text-[26px] font-bold leading-tight text-[var(--ds-text)]">{title}</h1>
+                <p className="text-velt-support text-[var(--ds-text-muted)]">{subtitle}</p>
+              </header>
+              {children}
+              {footer && <footer className="text-center text-velt-support text-[var(--ds-text-muted)]">{footer}</footer>}
+              <LegalFooterLinks onOpenDoc={setOpenLegalDoc} className="justify-center lg:hidden" />
             </div>
-            <header className="flex flex-col gap-1">
-              <h1 className="font-display text-[26px] font-bold leading-tight text-velt-text-primary">{title}</h1>
-              <p className="text-velt-support text-velt-text-secondary">{subtitle}</p>
-            </header>
-            {children}
-            {footer && <footer className="text-center text-velt-support text-velt-text-secondary">{footer}</footer>}
-            <LegalFooterLinks onOpenDoc={setOpenLegalDoc} className="justify-center lg:hidden" />
-          </div>
-        </main>
+          </main>
+        </Card>
       </motion.div>
       <LegalModal doc={openLegalDoc} version={termsVersion} onClose={() => setOpenLegalDoc(null)} />
     </div>
@@ -183,7 +188,7 @@ export function Field({ label, hint, error, endAdornment, passwordToggle = false
       type="button"
       onClick={() => setRevealed((v) => !v)}
       aria-pressed={revealed}
-      className="rounded-sm px-2 py-1 text-xs font-semibold text-velt-text-secondary transition-colors hover:text-velt-accent"
+      className="rounded-[var(--ds-radius-sm)] px-2 py-1 text-xs font-semibold text-[var(--ds-text-muted)] transition-colors hover:text-[var(--ds-primary)]"
     >
       {revealed ? 'Ocultar' : 'Mostrar'}
     </button>
@@ -192,7 +197,7 @@ export function Field({ label, hint, error, endAdornment, passwordToggle = false
   );
 
   return (
-    <TextField
+    <Input
       label={label}
       hint={hint}
       error={error}
@@ -211,14 +216,12 @@ export function GooglePlaceholderButton({ label, compact = false }: { label: str
       aria-disabled="true"
       onClick={(e) => e.preventDefault()}
       className={cn(
-        'velt-cut flex w-full cursor-not-allowed items-center justify-center gap-2 border border-dashed border-velt-text-muted bg-velt-bg-secondary/80 text-velt-text-secondary [--velt-cut-edge:var(--velt-text-muted)]',
-        compact ? 'velt-cut-sm h-control-sm px-3 text-velt-support font-semibold' : 'h-control px-4 text-velt-body font-semibold',
+        'flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-[var(--ds-radius-md)] border border-dashed border-[var(--ds-border)] bg-[var(--ds-bg)]/80 text-[var(--ds-text-muted)]',
+        compact ? 'min-h-[36px] px-3 text-velt-support font-semibold' : 'min-h-[44px] px-4 text-velt-body font-semibold',
       )}
     >
       <span>{label}</span>
-      <Chip variant="neutral" size="sm" className="border-velt-text-muted/60 bg-velt-bg-primary/90 text-velt-text-primary">
-        Em breve
-      </Chip>
+      <Badge variant="neutral">Em breve</Badge>
     </button>
   );
 }
@@ -229,7 +232,7 @@ export function FormError({ message, action }: { message: string | null; action?
   return (
     <div
       role="alert"
-      className="flex items-start gap-2 rounded-sm border border-velt-error/40 bg-velt-error/10 px-3 py-2 text-sm text-velt-error"
+      className="flex items-start gap-2 rounded-[var(--ds-radius-md)] border border-[var(--ds-danger)]/40 bg-[var(--ds-danger-soft)] px-3 py-2 text-sm text-[var(--ds-danger)]"
     >
       <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       <span className="flex-1">{message}</span>
@@ -243,13 +246,11 @@ export function SubmitButton({ busy, disabled = false, children }: { busy: boole
     <Button
       type="submit"
       variant="primary"
-      size="control"
-      shape="cut"
-      disabled={busy || disabled}
-      aria-disabled={busy || disabled || undefined}
-      className={cn('w-full', busy && 'disabled:cursor-wait')}
+      size="md"
+      loading={busy}
+      disabled={disabled}
+      className="w-full"
     >
-      {busy && <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />}
       {children}
     </Button>
   );

@@ -33,6 +33,7 @@ import { PushToTalkSettings } from './components/PushToTalkSettings';
 import { CallToast } from './components/CallToast';
 import { OnboardingTour } from './components/onboarding/OnboardingTour';
 import { RoomView } from './components/RoomView';
+import { SessionExpiredModal } from './components/SessionExpiredModal';
 import { SettingsModal } from './components/SettingsModal';
 import { Button } from './components/ui/Button';
 import { VeltLogo } from './components/ui/VeltLogo';
@@ -98,7 +99,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 export function App() {
-  const { user, token, logout } = useAuth();
+  const { user, token, logout, sessionExpired, setCallActive, markSessionExpired } = useAuth();
   const navigate = useNavigate();
 
   // /app/:serverId/:channelId, lido da rota curinga.
@@ -427,6 +428,10 @@ export function App() {
           : 'server';
 
   const callActive = session !== null && localStream !== null;
+  useEffect(() => {
+    setCallActive(callActive);
+    return () => setCallActive(false);
+  }, [callActive, setCallActive]);
   const usageInsights = useUsageInsights(Boolean(user && token) && callActive);
 
   if (!user || !token) return null;
@@ -685,7 +690,7 @@ export function App() {
                   roomLabel={`${session.serverName} / ${session.channelName}`}
                   nickname={user.username}
                   token={token}
-                  onUnauthorized={logout}
+                  onSessionExpired={markSessionExpired}
                   localStream={localStream}
                   micOn={media.micOn}
                   camOn={media.camOn}
@@ -825,6 +830,14 @@ export function App() {
         audioOutputId={audioOutputId}
         onAudioInputChange={(deviceId) => handleDevicePrefChange('audioinput', deviceId)}
         onAudioOutputChange={(deviceId) => handleDevicePrefChange('audiooutput', deviceId)}
+      />
+
+      <SessionExpiredModal
+        open={callActive && sessionExpired}
+        onReauthenticate={() => {
+          window.open('/login', '_blank', 'noopener,noreferrer');
+        }}
+        onLeaveCall={handleLogout}
       />
     </MotionConfig>
   );

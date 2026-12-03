@@ -10,16 +10,15 @@ import { LoaderCircle, TriangleAlert } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AuthShell } from '../components/auth/AuthShell';
 import { Avatar } from '../components/ui/Avatar';
-import { Button } from '../components/ui/Button';
-import { Chip } from '../components/ui/Chip';
+import { Badge, Button, Card } from '../ui';
 import { useAuth } from '../hooks/useAuth';
 import { useAcceptInvite } from '../hooks/useVeltInvites';
 import { api, ApiError } from '../services/api';
 
 function Status({ children }: { children: ReactNode }) {
   return (
-    <p className="flex items-center justify-center gap-2 py-4 text-sm text-velt-text-secondary" role="status">
-      <LoaderCircle className="h-4 w-4 animate-spin text-velt-accent" aria-hidden="true" />
+    <p className="flex items-center justify-center gap-2 py-4 text-sm text-[var(--ds-text-muted)]" role="status">
+      <LoaderCircle className="h-4 w-4 animate-spin text-[var(--ds-primary)]" aria-hidden="true" />
       {children}
     </p>
   );
@@ -55,9 +54,9 @@ export function InvitePage() {
 
   const loginState = { from: `/invite/${code}` };
   const codeBadge = code ? (
-    <Chip variant="neutral" size="sm">
+    <Badge variant="neutral">
       /invite/{code.toUpperCase()}
-    </Chip>
+    </Badge>
   ) : undefined;
 
   if (preview.isPending) {
@@ -84,11 +83,11 @@ export function InvitePage() {
       >
         <div className="flex flex-col gap-2.5">
           {!notFound && (
-            <Button onClick={() => void preview.refetch()} variant="outline" size="control" shape="cut" className="w-full">
+            <Button onClick={() => void preview.refetch()} variant="secondary" size="md" className="w-full">
               Tentar de novo
             </Button>
           )}
-          <Button asChild variant="primary" size="control" shape="cut" className="w-full">
+          <Button asChild variant="primary" size="md" className="w-full">
             <Link to="/app">Ir para o Velt</Link>
           </Button>
         </div>
@@ -98,15 +97,15 @@ export function InvitePage() {
 
   const server = preview.data;
   const badge = (
-    <div className="velt-cut velt-cut-outline flex items-center gap-3.5 bg-velt-bg-primary/90 p-3.5 [--velt-cut:14px] [--velt-cut-edge:var(--velt-accent)]">
+    <Card padding="sm" className="flex items-center gap-3.5 bg-[var(--ds-bg)]/90">
       <Avatar name={server.name} size={64} src={server.iconUrl} decorative />
       <div className="min-w-0">
         <p className="velt-label">Você foi convidado para</p>
-        <p className="truncate font-display text-velt-card text-velt-text-primary" title={server.name}>
+        <p className="truncate font-display text-velt-card text-[var(--ds-text)]" title={server.name}>
           {server.name}
         </p>
       </div>
-    </div>
+    </Card>
   );
 
   if (!token) {
@@ -120,12 +119,12 @@ export function InvitePage() {
       >
         {badge}
         <div className="flex flex-col gap-2.5">
-          <Button asChild variant="primary" size="control" shape="cut" className="w-full">
+          <Button asChild variant="primary" size="md" className="w-full">
             <Link to="/login" state={loginState}>
               Entrar para aceitar
             </Link>
           </Button>
-          <Button asChild variant="outline" size="control" shape="cut" className="w-full">
+          <Button asChild variant="secondary" size="md" className="w-full">
             <Link to="/register" state={loginState}>
               Criar conta
             </Link>
@@ -142,15 +141,14 @@ export function InvitePage() {
         <div className="flex flex-col gap-3">
           <p
             role="alert"
-            className="flex items-start gap-2 rounded-sm border border-velt-error/40 bg-velt-error/10 px-3 py-2 text-sm text-velt-error"
+            className="flex items-start gap-2 rounded-[var(--ds-radius-md)] border border-[var(--ds-danger)]/40 bg-[var(--ds-danger-soft)] px-3 py-2 text-sm text-[var(--ds-danger)]"
           >
             <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             {accept.error.message}
           </p>
           <Button
             variant="primary"
-            size="control"
-            shape="cut"
+            size="md"
             className="w-full"
             onClick={() => {
               started.current = true;
@@ -159,7 +157,7 @@ export function InvitePage() {
           >
             Tentar de novo
           </Button>
-          <Link to="/app" className="text-center text-sm text-velt-text-secondary hover:text-velt-accent">
+          <Link to="/app" className="text-center text-sm text-[var(--ds-text-muted)] hover:text-[var(--ds-primary)]">
             Voltar ao Velt
           </Link>
         </div>

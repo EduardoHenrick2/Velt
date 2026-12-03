@@ -114,7 +114,7 @@ export function RegisterPage() {
       footer={
         <>
           Já tem conta?{' '}
-          <Link to="/login" state={location.state} className="font-semibold text-velt-accent underline-offset-2 hover:underline">
+          <Link to="/login" state={location.state} className="font-semibold text-[var(--ds-primary)] underline-offset-2 hover:underline">
             Entrar
           </Link>
         </>
@@ -178,13 +178,13 @@ export function RegisterPage() {
             )}
           </div>
 
-          <div className="velt-cut velt-cut-outline flex min-h-control items-start gap-3 bg-velt-bg-secondary px-3 py-2.5 text-velt-support text-velt-text-secondary [--velt-cut:10px] [--velt-cut-edge:var(--velt-text-muted)]">
+          <div className="flex min-h-control items-start gap-3 rounded-[var(--ds-radius-md)] border border-[var(--ds-border)] bg-[var(--ds-bg)]/60 px-3 py-2.5 text-velt-support text-[var(--ds-text-muted)]">
             <input
               id="register-accept-terms"
               type="checkbox"
               checked={accepted}
               onChange={(e) => setAccepted(e.target.checked)}
-              className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer accent-velt-accent"
+              className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer accent-[var(--ds-primary)]"
             />
             <div className="leading-snug">
               <label htmlFor="register-accept-terms" className="cursor-pointer">
@@ -193,7 +193,7 @@ export function RegisterPage() {
               <button
                 type="button"
                 onClick={() => setOpenDoc('terms')}
-                className="inline cursor-pointer font-semibold text-velt-accent underline underline-offset-2 hover:text-velt-accent-hover"
+                className="inline cursor-pointer font-semibold text-[var(--ds-primary)] underline underline-offset-2 hover:text-[var(--ds-primary-hover)]"
               >
                 Termos de Uso
               </button>
@@ -203,7 +203,7 @@ export function RegisterPage() {
               <button
                 type="button"
                 onClick={() => setOpenDoc('privacy')}
-                className="inline cursor-pointer font-semibold text-velt-accent underline underline-offset-2 hover:text-velt-accent-hover"
+                className="inline cursor-pointer font-semibold text-[var(--ds-primary)] underline underline-offset-2 hover:text-[var(--ds-primary-hover)]"
               >
                 Política de Privacidade
               </button>

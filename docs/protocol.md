@@ -20,7 +20,9 @@ Este é o documento central. Nenhum módulo pode desviar dele.
 
 ## Tipos de Mensagem
 
-### 1. Sinalização WebRTC (Roteamento Direcionado)
+### 1. Sinalização WebRTC (Roteamento Direcionado) — **Em processo de depreciação**
+
+> **Depreciação:** A sinalização P2P Mesh via `/ws` (`offer`, `answer`, `candidate`/ICE) está **em processo de depreciação** em favor do **LiveKit SFU** (`POST /api/channels/{id}/livekit-token`). Mantida temporariamente apenas para compatibilidade durante a migração dos clientes.
 
 Usado para negociação P2P. O campo `target` é **obrigatório** nestes tipos.
 
@@ -397,6 +399,19 @@ Channel { "id": "uuid", "serverId": "uuid", "name": "string", "type": "text|voic
 ```
 
 O nome da sala de um canal de voz no `/ws` é o `id` do canal.
+
+## HTTP: POST /api/channels/{id}/livekit-token (LiveKit SFU)
+
+Emite um AccessToken JWT (HS256) do LiveKit para o usuário autenticado entrar na sala SFU correspondente ao canal de voz `{id}`.
+
+- **Autenticação e limites:** exige `Authorization: Bearer <jwt>` (`auth.Middleware`) e aplica CORS + `rateLimitByIPAndUA` (429 com `Retry-After` se exceder).
+- **Validação obrigatória de acesso:** o servidor verifica no banco (`channels` + `server_members`) que `{id}` é um UUID válido de um canal existente **e** que `claims.UserID` é membro ativo do servidor dono do canal **e** que o canal é do tipo `voice`. Nunca emite token apenas pelo nome da sala.
+- **Respostas:**
+  - `200 OK`: `{ "token": "jwt", "url": "string", "room": "uuid" }` — `url` é o `LIVEKIT_URL` configurado; `room` é o UUID normalizado do canal; `token` é um JWT HS256 assinado com `LIVEKIT_API_SECRET` contendo `iss` (`LIVEKIT_API_KEY`), `sub` (`userId`), `name` (`username`), `nbf`, `exp` e `video: { "roomJoin": true, "room": "<channelId>", "canPublish": true, "canSubscribe": true }`.
+  - `401 Unauthorized`: token de conta ausente ou inválido.
+  - `403 Forbidden`: canal existe e o usuário é membro do servidor, mas o canal não é de voz (ex.: canal `text`).
+  - `404 Not Found`: `{id}` malformado, canal inexistente ou usuário não é membro do servidor.
+  - `503 Service Unavailable`: `LIVEKIT_URL`, `LIVEKIT_API_KEY` ou `LIVEKIT_API_SECRET` não configurados no servidor.
 
 ## WebSocket: GET /ws/presence (presença)
 

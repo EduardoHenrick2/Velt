@@ -137,3 +137,69 @@ func TestForgedForwardedForDoesNotBypassTheIPLimit(t *testing.T) {
 		}
 	}
 }
+
+// T31: REST endpoints (/api/servers, /api/me/avatar, /api/channels/.../messages)
+// enforce rate limit keyed by IP + User-Agent.
+func TestRESTMiddlewareRateLimitsByIPAndUserAgent(t *testing.T) {
+	tokens := auth.NewTokens("0123456789abcdef0123456789abcdef", time.Hour)
+	token, _, err := tokens.IssueSession(rateUserID, "ana", "fam-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(Options{
+		Tokens:   tokens,
+		RestRate: limit.NewIPRate(1.0/3600, 1),
+	})
+
+	for _, path := range []string{"/api/servers", "/api/me/avatar", "/api/channels/11111111-1111-4111-8111-111111111111/messages"} {
+		// First request with UA-A on 203.0.113.10 passes the rate-limit middleware
+		// (we send an invalid/unhandled method or let auth/handler run; here we check it is not 429).
+		req1 := httptest.NewRequest(http.MethodOptions, path, nil)
+		req1.RemoteAddr = "203.0.113.10:1234"
+		req1.Header.Set("User-Agent", "VeltClient/1.0")
+		rec1 := httptest.NewRecorder()
+		h.ServeHTTP(rec1, req1)
+		if rec1.Code != http.StatusNoContent {
+			t.Fatalf("%s preflight OPTIONS: got %d, want 204", path, rec1.Code)
+		}
+
+		// Use GET /api/users/{id}/avatar or invalid body so handler doesn't touch nil DB.
+		targetPath := path
+		method := http.MethodPost
+		if path == "/api/me/avatar" {
+			method = http.MethodPut
+		}
+		if path == "/api/servers" {
+			method = http.MethodPost
+		}
+		reqA1 := httptest.NewRequest(method, targetPath, bytes.NewReader([]byte(`{`)))
+		reqA1.RemoteAddr = "203.0.113.10:1234"
+		reqA1.Header.Set("User-Agent", "UA-"+path)
+		reqA1.Header.Set("Authorization", "Bearer "+token)
+		recA1 := httptest.NewRecorder()
+		h.ServeHTTP(recA1, reqA1)
+		if recA1.Code == http.StatusTooManyRequests {
+			t.Fatalf("%s first request should not be 429", path)
+		}
+
+		// Second request with same IP + User-Agent is blocked with 429 + Retry-After.
+		reqA2 := httptest.NewRequest(method, targetPath, bytes.NewReader([]byte(`{`)))
+		reqA2.RemoteAddr = "203.0.113.10:5678"
+		reqA2.Header.Set("User-Agent", "UA-"+path)
+		reqA2.Header.Set("Authorization", "Bearer "+token)
+		recA2 := httptest.NewRecorder()
+		h.ServeHTTP(recA2, reqA2)
+		expect429(t, path+" same IP+UA", recA2, tooManyAttemptsMessage)
+
+		// Different User-Agent on the same IP has its own bucket.
+		reqB := httptest.NewRequest(method, targetPath, bytes.NewReader([]byte(`{`)))
+		reqB.RemoteAddr = "203.0.113.10:9999"
+		reqB.Header.Set("User-Agent", "OtherUA-"+path)
+		reqB.Header.Set("Authorization", "Bearer "+token)
+		recB := httptest.NewRecorder()
+		h.ServeHTTP(recB, reqB)
+		if recB.Code == http.StatusTooManyRequests {
+			t.Fatalf("%s different User-Agent should not be 429", path)
+		}
+	}
+}

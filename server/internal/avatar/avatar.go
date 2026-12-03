@@ -15,6 +15,7 @@ import (
 	"image/gif"
 	"image/jpeg"
 	"image/png"
+	"net/http"
 	"net/url"
 	"strings"
 )
@@ -50,23 +51,16 @@ const (
 	FormatGIF  = "gif"
 )
 
-var (
-	pngMagic  = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
-	jpegMagic = []byte{0xff, 0xd8, 0xff}
-	gif87a    = []byte("GIF87a")
-	gif89a    = []byte("GIF89a")
-)
-
-// Sniff tells the format from the file's first bytes (its signature), never
-// from a name or a declared Content-Type. WebP, SVG and everything else are
+// Sniff tells the format from the file's magic numbers via http.DetectContentType,
+// never from a name or a declared Content-Type. WebP, SVG and everything else are
 // ErrUnsupported.
 func Sniff(data []byte) (string, error) {
-	switch {
-	case bytes.HasPrefix(data, pngMagic):
+	switch http.DetectContentType(data) {
+	case "image/png":
 		return FormatPNG, nil
-	case bytes.HasPrefix(data, jpegMagic):
+	case "image/jpeg":
 		return FormatJPEG, nil
-	case bytes.HasPrefix(data, gif87a), bytes.HasPrefix(data, gif89a):
+	case "image/gif":
 		return FormatGIF, nil
 	}
 	return "", ErrUnsupported

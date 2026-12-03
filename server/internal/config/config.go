@@ -89,6 +89,14 @@ type Config struct {
 	AvatarBurst       int
 	ExportRate        float64 // chat exports
 	ExportBurst       int
+	RestRate          float64 // REST endpoints per IP + User-Agent
+	RestBurst         int
+
+	// LiveKit SFU token generation. Optional: when any of these is empty,
+	// the server still starts and POST /api/channels/{id}/livekit-token returns 503.
+	LiveKitURL       string
+	LiveKitAPIKey    string
+	LiveKitAPISecret string
 }
 
 // Defaults sized for a mesh of at most 6 people per room. One join produces
@@ -105,8 +113,8 @@ const (
 	defaultJoinRate            = 2
 	defaultJoinBurst           = 30
 	defaultTURNTTL             = 12 * time.Hour
-	// Access token lifetime; sessions renew it with the refresh token.
-	defaultJWTTTL              = 15 * time.Minute
+	// Access token lifetime (1h); sessions renew it at 45m with the refresh token.
+	defaultJWTTTL              = time.Hour
 	defaultAuthRate            = 0.5 // one login/register every 2 s per IP, after the burst
 	defaultAuthBurst           = 10
 	defaultAppURL              = "http://localhost:5173"
@@ -126,6 +134,8 @@ const (
 	defaultAvatarBurst         = 5
 	defaultExportRate          = 5.0 / 3600 // 5 chat exports per hour per account
 	defaultExportBurst         = 5
+	defaultRestRate            = 20 // REST requests per second per IP + User-Agent
+	defaultRestBurst           = 60
 	minJWTSecretLength         = 32
 	defaultSTUN                = "stun:stun.l.google.com:19302"
 )
@@ -179,6 +189,11 @@ func Load(getenv func(string) string) (Config, error) {
 		AvatarBurst:            p.integer("AVATAR_BURST", defaultAvatarBurst),
 		ExportRate:             p.number("EXPORT_RATE", defaultExportRate),
 		ExportBurst:            p.integer("EXPORT_BURST", defaultExportBurst),
+		RestRate:               p.number("REST_RATE", defaultRestRate),
+		RestBurst:              p.integer("REST_BURST", defaultRestBurst),
+		LiveKitURL:             strings.TrimRight(strings.TrimSpace(getenv("LIVEKIT_URL")), "/"),
+		LiveKitAPIKey:          strings.TrimSpace(getenv("LIVEKIT_API_KEY")),
+		LiveKitAPISecret:       strings.TrimSpace(getenv("LIVEKIT_API_SECRET")),
 	}
 
 	for _, origin := range cfg.AllowedOrigins {

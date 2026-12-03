@@ -21,7 +21,7 @@ import {
   type ConnectionTexts,
 } from '../lib/connectionStatus';
 import { useVeltCallStore } from '../store/useVeltCallStore';
-import { Tooltip } from './ui/Tooltip';
+import { Button, Tooltip } from '../ui';
 
 const TEXTS: ConnectionTexts = {
   connected: LABELS.status.connected,
@@ -87,15 +87,17 @@ export function ConnectionStatus({
 
       {view.showReconnect && onReconnect && (
         <Tooltip content={TOOLTIPS.reconnect} side="bottom">
-          <button
+          <Button
             type="button"
+            variant="danger"
+            size="sm"
             onClick={onReconnect}
             aria-label={TOOLTIPS.reconnect}
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#f87171]/60 bg-[#ef4444]/10 px-2 py-0.5 text-[11px] font-semibold text-[#fecaca] transition-colors duration-200 hover:bg-[#ef4444]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f87171] motion-reduce:transition-none"
+            className="h-7 min-h-[28px] rounded-[var(--ds-radius-md)] px-2 text-[11px]"
           >
             <RotateCw className="h-3 w-3" aria-hidden="true" />
             {ERRORS.reconnectFailed.action}
-          </button>
+          </Button>
         </Tooltip>
       )}
     </div>

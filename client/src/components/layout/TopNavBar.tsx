@@ -4,7 +4,7 @@
 // Menu mobile, marca Velt, badge de visão, busca rápida (Ctrl+K),
 // sinal em tempo real, botão de perfil/configurações com status customizado e logout.
 import { useEffect, useState } from 'react';
-import { LogOut, Menu, Search, UserPlus, X } from 'lucide-react';
+import { Info, LogOut, Menu, Search, UserPlus, X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import {
   loadProfilePrefs,
@@ -13,8 +13,8 @@ import {
   type UserProfilePrefs,
 } from '../../swarm';
 import type { AuthUser, ServerSummary } from '../../types/api';
+import { Badge, Button, Tooltip } from '../../ui';
 import { Avatar } from '../ui/Avatar';
-import { Tooltip } from '../ui/Tooltip';
 import { VeltLogo } from '../ui/VeltLogo';
 import { TOOLTIPS, withShortcut } from '../../copy/tooltips';
 
@@ -40,30 +40,22 @@ export interface TopNavBarProps {
   onAddFriend?: () => void;
 }
 
-/** Indicador compacto de sinal da conexão em tempo real (4 barras). */
-function SignalBars({ connected }: { connected: boolean }) {
-  const heights = [6, 9, 12, 15];
-  const activeCount = connected ? 4 : 1;
+/** Indicador discreto (ⓘ) do status técnico da conexão em tempo real. */
+function ConnectionInfoTrigger({ connected }: { connected: boolean }) {
   const label = connected ? TOOLTIPS.presenceConnected : TOOLTIPS.presenceReconnecting;
   return (
     <Tooltip content={label} side="bottom">
-    <span
-      className="hidden items-end gap-0.5 sm:inline-flex"
-      role="status"
-      aria-label={label}
-    >
-      {heights.map((h, i) => (
-        <span
-          key={h}
-          className={cn(
-            'block w-1 rounded-[1px] transition-colors',
-            i < activeCount ? (connected ? 'bg-velt-accent' : 'bg-velt-warning') : 'bg-velt-border',
-          )}
-          style={{ height: `${h}px` }}
-          aria-hidden="true"
-        />
-      ))}
-    </span>
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-label={label}
+        className={cn(
+          'hidden h-8 w-8 min-h-[32px] min-w-[32px] p-0 sm:inline-flex',
+          connected ? 'text-[var(--ds-text-muted)] hover:text-[var(--ds-text)]' : 'text-[var(--ds-warning)]',
+        )}
+      >
+        <Info className="h-3.5 w-3.5" aria-hidden="true" />
+      </Button>
     </Tooltip>
   );
 }
@@ -106,89 +98,86 @@ export function TopNavBar({
     .join(' • ');
 
   return (
-    <header className="relative z-30 flex h-12 shrink-0 items-center justify-between gap-3 border-b border-velt-border bg-velt-bg-topbar px-3 sm:px-4">
+    <header className="ds-safe-header relative z-30 flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--ds-border)] bg-velt-bg-topbar sm:gap-3 sm:px-4">
       {/* Esquerda: menu mobile + marca Velt + contexto */}
       <div className="flex min-w-0 items-center gap-2.5">
         {onToggleMobileSidebar && (
           <Tooltip content={mobileSidebarOpen ? TOOLTIPS.mobileMenuClose : TOOLTIPS.mobileMenuOpen} side="bottom">
-          <button
-            type="button"
-            onClick={onToggleMobileSidebar}
-            aria-label={mobileSidebarOpen ? TOOLTIPS.mobileMenuClose : TOOLTIPS.mobileMenuOpen}
-            aria-expanded={mobileSidebarOpen}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-velt-border bg-[#0f1722] text-velt-text-secondary transition-colors hover:border-velt-accent/40 hover:text-velt-text-primary md:hidden"
-          >
-            {mobileSidebarOpen ? (
-              <X className="h-4 w-4" aria-hidden="true" />
-            ) : (
-              <Menu className="h-4 w-4" aria-hidden="true" />
-            )}
-          </button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={onToggleMobileSidebar}
+              aria-label={mobileSidebarOpen ? TOOLTIPS.mobileMenuClose : TOOLTIPS.mobileMenuOpen}
+              aria-expanded={mobileSidebarOpen}
+              className="h-9 w-9 min-h-[36px] min-w-[36px] p-0 md:hidden"
+            >
+              {mobileSidebarOpen ? (
+                <X className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Menu className="h-4 w-4" aria-hidden="true" />
+              )}
+            </Button>
           </Tooltip>
         )}
 
         <Tooltip content={TOOLTIPS.home} side="bottom">
-        <button
-          type="button"
-          onClick={onGoHome}
-          aria-label={TOOLTIPS.home}
-          className="flex shrink-0 items-center gap-2 rounded-lg px-1 py-1 text-sm font-semibold tracking-tight text-velt-text-primary transition-opacity hover:opacity-90"
-        >
-          <VeltLogo variant="glyph" size={22} decorative />
-          <span className="font-display text-base font-bold tracking-tight">Velt</span>
-        </button>
+          <button
+            type="button"
+            onClick={onGoHome}
+            aria-label={TOOLTIPS.home}
+            className="flex shrink-0 items-center gap-2 rounded-[var(--ds-radius-md)] px-1 py-1 text-sm font-semibold tracking-tight text-[var(--ds-text)] transition-opacity hover:opacity-90"
+          >
+            <VeltLogo variant="glyph" size={22} decorative />
+            <span className="font-display text-base font-bold tracking-tight">Velt</span>
+          </button>
         </Tooltip>
 
         {viewMode === 'friends' && (
-          <span className="hidden rounded-md bg-[#132130] px-2 py-0.5 text-xs font-medium text-velt-accent sm:inline-flex">
+          <Badge variant="primary" className="hidden sm:inline-flex">
             Amigos &amp; DMs
-          </span>
+          </Badge>
         )}
         {viewMode === 'home' && (
-          <span className="hidden rounded-md bg-[#132130] px-2 py-0.5 text-xs font-medium text-velt-text-secondary sm:inline-flex">
+          <Badge variant="neutral" className="hidden sm:inline-flex">
             Início
-          </span>
+          </Badge>
         )}
         {(viewMode === 'server' || viewMode === 'channel') && selectedServer && (
-          <span className="hidden max-w-[160px] truncate rounded-md bg-[#132130] px-2 py-0.5 text-xs font-medium text-velt-text-secondary sm:inline-flex md:hidden">
+          <Badge variant="neutral" className="hidden max-w-[160px] truncate sm:inline-flex md:hidden">
             {selectedServer.name}
-          </span>
+          </Badge>
         )}
       </div>
 
       {/* Centro: Busca global (Ctrl+K) */}
-      <div className="flex flex-1 justify-center px-1">
+      <div className="flex min-w-0 flex-1 justify-center px-1">
         <Tooltip content={withShortcut(TOOLTIPS.search, 'Ctrl+K')} side="bottom">
-        <button
-          type="button"
-          onClick={onOpenSearch}
-          aria-label={withShortcut(TOOLTIPS.search, 'Ctrl+K')}
-          aria-keyshortcuts="Control+K"
-          className="flex h-8 w-full max-w-md items-center gap-2 rounded-lg border border-[#1c2b3b] bg-[#0f1722] px-3 text-xs text-[#8ba1b8] transition-colors hover:border-velt-accent/50 hover:text-velt-text-primary"
-        >
-          <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span className="truncate">Buscar servidores, salas, amigos...</span>
-          <kbd className="ml-auto hidden rounded border border-velt-border bg-velt-bg-topbar px-1.5 py-0.5 font-mono text-[10px] text-velt-text-secondary sm:inline">
-            Ctrl+K
-          </kbd>
-        </button>
+          <button
+            type="button"
+            onClick={onOpenSearch}
+            aria-label={withShortcut(TOOLTIPS.search, 'Ctrl+K')}
+            aria-keyshortcuts="Control+K"
+            className="flex h-9 w-full min-w-0 max-w-md items-center gap-2 rounded-[var(--ds-radius-md)] border border-[var(--ds-border)] bg-[var(--ds-bg)] px-3 text-xs text-[var(--ds-text-muted)] transition-colors hover:border-[var(--ds-primary)] hover:text-[var(--ds-text)]"
+          >
+            <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">Buscar servidores, salas, amigos...</span>
+            <kbd className="ml-auto hidden rounded-[var(--ds-radius-sm)] border border-[var(--ds-border)] bg-[var(--ds-surface)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--ds-text-muted)] sm:inline">
+              Ctrl+K
+            </kbd>
+          </button>
         </Tooltip>
       </div>
 
       {/* Direita: Ação contextual + sinal + avatar (perfil/configurações) + sair */}
       <div className="flex shrink-0 items-center gap-2">
         {viewMode === 'friends' && onAddFriend && (
-          <button
-            type="button"
-            onClick={onAddFriend}
-            className="hidden items-center gap-1.5 rounded-lg bg-velt-accent px-3 py-1.5 text-xs font-bold text-[#041016] transition hover:brightness-110 sm:inline-flex"
-          >
+          <Button variant="primary" size="sm" onClick={onAddFriend} className="hidden sm:inline-flex">
             <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
             Adicionar Amigo
-          </button>
+          </Button>
         )}
 
-        <SignalBars connected={presenceConnected} />
+        <ConnectionInfoTrigger connected={presenceConnected} />
 
         <div className="group relative flex items-center">
           <button
@@ -241,14 +230,15 @@ export function TopNavBar({
         </div>
 
         <Tooltip content={TOOLTIPS.logout} side="bottom">
-        <button
-          type="button"
-          onClick={onLogout}
-          aria-label={TOOLTIPS.logout}
-          className="flex h-8 w-8 items-center justify-center rounded-lg text-velt-text-secondary transition-colors hover:bg-velt-error/10 hover:text-velt-error"
-        >
-          <LogOut className="h-4 w-4" aria-hidden="true" />
-        </button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onLogout}
+            aria-label={TOOLTIPS.logout}
+            className="h-9 w-9 min-h-[36px] min-w-[36px] p-0 text-[var(--ds-text-muted)] hover:bg-[var(--ds-danger-soft)] hover:text-[var(--ds-danger-hover)]"
+          >
+            <LogOut className="h-4 w-4" aria-hidden="true" />
+          </Button>
         </Tooltip>
       </div>
     </header>

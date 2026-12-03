@@ -238,3 +238,15 @@ func ClientIP(r *http.Request, trustProxy bool) string {
 	}
 	return host
 }
+
+const maxUserAgentKeyBytes = 256
+
+// ClientIPUserAgentKey returns a rate-limit key combining the caller's IP and
+// User-Agent header, bounding User-Agent length to avoid unbounded map keys.
+func ClientIPUserAgentKey(r *http.Request, trustProxy bool) string {
+	ua := r.UserAgent()
+	if len(ua) > maxUserAgentKeyBytes {
+		ua = ua[:maxUserAgentKeyBytes]
+	}
+	return ClientIP(r, trustProxy) + "|" + ua
+}

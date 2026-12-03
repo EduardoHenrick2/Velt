@@ -5,6 +5,7 @@ import { AlertCircle, ArrowDown, Check, Clock } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { EMPTY_STATES } from '../../copy/emptyStates';
 import { formatChatTime, type ChatEntry, type ChatMessageEntry } from '../../services/chat';
+import { Button } from '../../ui';
 
 /** Distância do fim (px) que ainda conta como "no fim". */
 const BOTTOM_THRESHOLD_PX = 48;
@@ -109,7 +110,7 @@ export function ChatMessageList({ entries, unread, active, onAtBottomChange, onR
   }, []);
 
   return (
-    <div className="relative min-h-0 flex-1 bg-[#0a111a]">
+    <div className="relative min-h-0 flex-1 bg-[var(--ds-bg)]">
       <div
         ref={scrollRef}
         onScroll={onScroll}
@@ -119,12 +120,12 @@ export function ChatMessageList({ entries, unread, active, onAtBottomChange, onR
         aria-relevant="additions"
         tabIndex={0}
         data-testid="chat-log"
-        className="h-full overflow-y-auto overscroll-contain px-3 py-3 [overflow-anchor:auto] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#06d6f0]/50"
+        className="h-full overflow-y-auto overscroll-contain px-3 py-3 [overflow-anchor:auto] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[var(--ds-primary)]/50"
       >
         {entries.length === 0 ? (
           <div className="mx-auto mt-6 max-w-[16rem] text-center text-xs">
-            <p className="font-semibold text-[#c7d6e4]">{EMPTY_STATES.callChatEmpty.title}</p>
-            <p className="mt-1 text-[#8ba1b8]">{EMPTY_STATES.callChatEmpty.body}</p>
+            <p className="font-semibold text-[var(--ds-text)]">{EMPTY_STATES.callChatEmpty.title}</p>
+            <p className="mt-1 text-[var(--ds-text-muted)]">{EMPTY_STATES.callChatEmpty.body}</p>
           </div>
         ) : (
           <ol className="flex flex-col">
@@ -135,8 +136,8 @@ export function ChatMessageList({ entries, unread, active, onAtBottomChange, onR
                     className={cn(
                       'max-w-full rounded-full px-3 py-1 text-center text-[11px] [overflow-wrap:anywhere]',
                       entry.tone === 'warning'
-                        ? 'bg-velt-warning/10 text-velt-warning'
-                        : 'bg-[#111c29] text-[#8ba1b8]',
+                        ? 'bg-[var(--ds-warning-soft)] text-[var(--ds-warning)]'
+                        : 'bg-[var(--ds-surface)] text-[var(--ds-text-muted)]',
                     )}
                   >
                     {entry.text}{' '}
@@ -160,14 +161,16 @@ export function ChatMessageList({ entries, unread, active, onAtBottomChange, onR
       </div>
 
       {!atBottom && (
-        <button
+        <Button
           type="button"
+          variant="secondary"
+          size="sm"
           onClick={() => scrollToBottom(true)}
-          className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-[#06d6f0]/40 bg-[#0c1824] px-3 py-1.5 text-xs font-medium text-[#06d6f0] shadow-md transition-colors hover:bg-[#102233] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#06d6f0]"
+          className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border-[var(--ds-primary)]/40 text-[var(--ds-primary)] shadow-md"
         >
           <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
           {unread > 0 ? `${unread} ${unread === 1 ? 'nova mensagem' : 'novas mensagens'}` : 'Ir para o fim'}
-        </button>
+        </Button>
       )}
     </div>
   );

@@ -82,7 +82,9 @@ export interface RoomViewProps {
   token?: string;
   /** Nome exibido no cabeçalho no lugar do nome da sala (ex.: o nome do canal de voz). */
   roomLabel?: string;
-  /** O servidor recusou o token (4005): a sessão de login acabou. */
+  /** O servidor recusou o token (4005): a sessão de login acabou (mantém mídia/WebRTC na chamada ativa). */
+  onSessionExpired?: () => void;
+  /** Legado: fallback quando `onSessionExpired` não for informado. */
   onUnauthorized?: () => void;
   localStream: MediaStream;
   micOn: boolean;
@@ -354,6 +356,7 @@ export function RoomView({
   password = '',
   token = '',
   roomLabel,
+  onSessionExpired,
   onUnauthorized,
   onWrongPassword,
   transmitting = micOn,
@@ -481,13 +484,13 @@ export function RoomView({
     if (wrongPassword) onWrongPasswordRef.current?.();
   }, [wrongPassword]);
 
-  // Token recusado
+  // Token recusado (4005): notifica expiração sem encerrar localStream/mídia enquanto a chamada estiver ativa.
   const unauthorized =
     signaling.connectionStatus === 'rejected' && signaling.closeCode === CloseCode.Unauthorized;
-  const onUnauthorizedRef = useRef(onUnauthorized);
-  onUnauthorizedRef.current = onUnauthorized;
+  const onSessionExpiredRef = useRef(onSessionExpired ?? onUnauthorized);
+  onSessionExpiredRef.current = onSessionExpired ?? onUnauthorized;
   useEffect(() => {
-    if (unauthorized) onUnauthorizedRef.current?.();
+    if (unauthorized) onSessionExpiredRef.current?.();
   }, [unauthorized]);
 
   // Compartilhamento de tela

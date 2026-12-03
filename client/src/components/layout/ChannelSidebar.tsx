@@ -4,6 +4,7 @@ import { ArrowLeft, Hash, LoaderCircle, LogOut, Settings, UserPlus, Volume2 } fr
 import { TOOLTIPS } from '../../copy/tooltips';
 import { cn } from '../../lib/utils';
 import type { AuthUser, Channel, ServerSummary } from '../../types/api';
+import { Badge, Button, Tooltip } from '../../ui';
 import { Avatar } from '../ui/Avatar';
 
 export interface ChannelSidebarProps {
@@ -42,7 +43,7 @@ function TextChannelGroup({
   if (channels.length === 0) return null;
   return (
     <section aria-label="Canais de texto" className="space-y-1">
-      <h2 className="px-2 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-[#5c7288]">
+      <h2 className="px-2 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--ds-text-muted)]">
         Canais de Texto
       </h2>
       <ul className="space-y-1">
@@ -63,7 +64,7 @@ function TextChannelGroup({
               >
                 <span className="flex min-w-0 items-center gap-1.5">
                   <Hash
-                    className={cn('h-3.5 w-3.5 shrink-0', selected ? 'text-[#06d6f0]' : 'text-[#5c7288]')}
+                    className={cn('h-3.5 w-3.5 shrink-0', selected ? 'text-[var(--ds-primary)]' : 'text-[var(--ds-text-muted)]')}
                     aria-hidden="true"
                   />
                   <span className="truncate">{channel.name}</span>
@@ -93,8 +94,8 @@ function VoiceChannelGroup({
 }) {
   if (channels.length === 0) return null;
   return (
-    <section aria-label="Canais de voz" className="space-y-1 border-t border-[#15212e] pt-3">
-      <h2 className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[#5c7288]">
+    <section aria-label="Canais de voz" className="space-y-1 border-t border-[var(--ds-border)] pt-3">
+      <h2 className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--ds-text-muted)]">
         Canais de Voz
       </h2>
       <ul className="space-y-1">
@@ -120,19 +121,16 @@ function VoiceChannelGroup({
                   <Volume2
                     className={cn(
                       'h-3.5 w-3.5 shrink-0',
-                      inCall ? 'text-[#06d6f0]' : selected ? 'text-[#06d6f0]' : 'text-[#5c7288]',
+                      inCall ? 'text-[var(--ds-primary)]' : selected ? 'text-[var(--ds-primary)]' : 'text-[var(--ds-text-muted)]',
                     )}
                     aria-hidden="true"
                   />
                   <span className="truncate">{channel.name}</span>
                 </span>
                 {inCall && (
-                  <span
-                    role="status"
-                    className="shrink-0 rounded bg-[#f97316] px-1.5 py-0.5 text-[10px] font-bold leading-none text-[#090e15]"
-                  >
+                  <Badge variant="warning" role="status" className="shrink-0 text-[10px] leading-none">
                     AO VIVO
-                  </span>
+                  </Badge>
                 )}
               </button>
             </li>
@@ -171,36 +169,40 @@ export function ChannelSidebar({
     >
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[#15212e] bg-[#0a1017] px-3">
         {onBackToHub && (
-          <button
-            type="button"
-            onClick={onBackToHub}
-            aria-label="Voltar ao hub do servidor"
-            title="Voltar ao hub"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#8ba1b8] transition-colors hover:bg-white/5 hover:text-[#e6f1f8]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
+          <Tooltip content="Voltar ao hub">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={onBackToHub}
+              aria-label="Voltar ao hub do servidor"
+              className="h-8 w-8 min-h-[32px] min-w-[32px] p-0 text-[var(--ds-text-muted)] hover:text-[var(--ds-text)]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            </Button>
+          </Tooltip>
         )}
         <span
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#06d6f0]/15 text-xs font-bold text-[#06d6f0]"
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--ds-radius-sm)] bg-[var(--ds-primary-soft)] text-xs font-bold text-[var(--ds-primary)]"
           aria-hidden="true"
         >
           {serverInitial}
         </span>
-        <h1 className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight text-[#e6f1f8]" title={server?.name}>
+        <h1 className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight text-[var(--ds-text)]" title={server?.name}>
           {server ? server.name : 'Velt'}
         </h1>
         {server && onInvite && (
-          <button
-            type="button"
-            onClick={onInvite}
-            aria-label="Convidar pessoas"
-            title="Convidar pessoas"
-            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-[#22384f] bg-[#0f1b28] px-2 text-[11px] font-medium text-[#06d6f0] transition-colors hover:border-[#06d6f0]/40 hover:bg-white/5"
-          >
-            <UserPlus className="h-3 w-3" aria-hidden="true" />
-            <span>Convidar</span>
-          </button>
+          <Tooltip content="Convidar pessoas">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={onInvite}
+              aria-label="Convidar pessoas"
+              className="h-8 min-h-[32px] px-2 text-[11px] text-[var(--ds-primary)]"
+            >
+              <UserPlus className="h-3 w-3" aria-hidden="true" />
+              <span>Convidar</span>
+            </Button>
+          </Tooltip>
         )}
       </header>
 
@@ -247,25 +249,29 @@ export function ChannelSidebar({
           {user.username}
         </span>
         {onOpenSettings && (
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            aria-label="Configurações"
-            title="Perfil e configurações"
-            className="rounded-lg p-1.5 text-[#8ba1b8] transition-colors duration-150 hover:bg-white/5 hover:text-[#06d6f0]"
-          >
-            <Settings className="h-4 w-4" aria-hidden="true" />
-          </button>
+          <Tooltip content="Perfil e configurações">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={onOpenSettings}
+              aria-label="Configurações"
+              className="h-8 w-8 min-h-[32px] min-w-[32px] p-0 text-[var(--ds-text-muted)] hover:text-[var(--ds-primary)]"
+            >
+              <Settings className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          </Tooltip>
         )}
-        <button
-          type="button"
-          onClick={onLogout}
-          aria-label={TOOLTIPS.logout}
-          title={TOOLTIPS.logout}
-          className="rounded-lg p-1.5 text-[#8ba1b8] transition-colors duration-150 hover:bg-velt-error/10 hover:text-velt-error"
-        >
-          <LogOut className="h-4 w-4" aria-hidden="true" />
-        </button>
+        <Tooltip content={TOOLTIPS.logout}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onLogout}
+            aria-label={TOOLTIPS.logout}
+            className="h-8 w-8 min-h-[32px] min-w-[32px] p-0 text-[var(--ds-text-muted)] hover:bg-[var(--ds-danger-soft)] hover:text-[var(--ds-danger-hover)]"
+          >
+            <LogOut className="h-4 w-4" aria-hidden="true" />
+          </Button>
+        </Tooltip>
       </footer>
     </aside>
   );

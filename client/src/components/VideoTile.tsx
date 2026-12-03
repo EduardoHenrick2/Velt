@@ -15,8 +15,7 @@ import { usePeerAudioPref } from '../store/useVolumeStore';
 import { ParticipantVolume } from './ParticipantVolume';
 import { QualityIndicator } from './QualityIndicator';
 import { Avatar } from './ui/Avatar';
-import { Button } from './ui/Button';
-import { Chip } from './ui/Chip';
+import { Badge, Button } from '../ui';
 
 export interface VideoTileProps {
   userId: string;
@@ -250,64 +249,64 @@ export const VideoTile = memo(function VideoTile({
       role="group"
       aria-label={`Vídeo de ${label}`}
       className={cn(
-        'relative aspect-video w-full overflow-hidden rounded-2xl border bg-[#0c131d] transition-[box-shadow,border-color] duration-200',
+        'relative aspect-video w-full overflow-hidden rounded-[var(--ds-radius-lg)] border bg-[var(--ds-surface)] transition-[box-shadow,border-color] duration-200',
         speaking
-          ? 'border-[#06d6f0] shadow-[0_0_0_1px_#06d6f0,0_0_24px_rgba(6,214,240,0.22)]'
+          ? 'border-[var(--ds-primary)] shadow-[0_0_0_1px_var(--ds-primary),0_0_24px_rgba(6,182,212,0.22)]'
           : featured
-            ? 'border-[#06d6f0]/50'
-            : 'border-[#1a2838]',
+            ? 'border-[var(--ds-primary)]/50'
+            : 'border-[var(--ds-border)]',
         className,
       )}
     >
       {stream && <TileVideo stream={stream} isLocal={isLocal} audioOutputId={audioOutputId} plan={plan} />}
 
       {showAvatar && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-[radial-gradient(120%_120%_at_50%_20%,#0d2436,#0c131d_65%,#080d14_100%)] pb-6">
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-[radial-gradient(120%_120%_at_50%_20%,var(--ds-surface),var(--ds-bg)_100%)] pb-6">
           <Avatar
             name={nickname}
             size={64}
             decorative
             className={cn(
-              'border-[#0c131d] transition-[box-shadow] duration-200',
-              (status === 'connecting' || status === 'recovering') && 'ring-2 ring-[#06d6f0] animate-pulse',
-              speaking && 'ring-2 ring-[#06d6f0] shadow-[0_0_20px_rgba(6,214,240,0.45)]',
-              status === 'disconnected' && 'ring-2 ring-velt-error',
+              'border-[var(--ds-bg)] transition-[box-shadow] duration-200',
+              (status === 'connecting' || status === 'recovering') && 'ring-2 ring-[var(--ds-primary)] animate-pulse',
+              speaking && 'ring-2 ring-[var(--ds-primary)] shadow-[0_0_20px_rgba(6,182,212,0.45)]',
+              status === 'disconnected' && 'ring-2 ring-[var(--ds-danger)]',
             )}
           />
           {status === 'connecting' && (
-            <span className="flex items-center gap-2 text-xs font-medium text-[#06d6f0]" role="status">
+            <span className="flex items-center gap-2 text-xs font-medium text-[var(--ds-primary)]" role="status">
               <span className="velt-status-connecting" aria-hidden="true" />
               Conectando...
             </span>
           )}
           {status === 'recovering' && (
-            <span className="flex flex-col items-center gap-0.5 text-xs font-medium text-[#06d6f0]" role="status">
+            <span className="flex flex-col items-center gap-0.5 text-xs font-medium text-[var(--ds-primary)]" role="status">
               <span className="flex items-center gap-2">
                 <span className="velt-status-connecting" aria-hidden="true" />
                 Reconectando mídia...
               </span>
               {recoveryAttempt > 0 && recoveryMaxAttempts > 0 && (
-                <span className="font-mono text-[11px] text-[#8ba1b8]">
+                <span className="font-mono text-[11px] text-[var(--ds-text-muted)]">
                   tentativa {recoveryAttempt} de {recoveryMaxAttempts}
                 </span>
               )}
             </span>
           )}
           {status === 'disconnected' && (
-            <span className="flex flex-col items-center gap-2 text-xs font-medium text-velt-error" role="status">
+            <span className="flex flex-col items-center gap-2 text-xs font-medium text-[var(--ds-danger)]" role="status">
               <span className="flex items-center gap-2">
                 <span className="velt-status-disconnected" aria-hidden="true" />
                 {mediaStatus === 'failed' ? 'Falha na conexão de mídia' : 'Desconectado'}
               </span>
               {mediaStatus === 'failed' && onRetryMedia && (
-                <Button size="sm" variant="outline" onClick={() => onRetryMedia(userId)}>
+                <Button size="sm" variant="secondary" onClick={() => onRetryMedia(userId)}>
                   Tentar de novo
                 </Button>
               )}
             </span>
           )}
           {status === 'live' && cameraOff && (
-            <span className="flex items-center gap-1.5 text-xs text-[#8ba1b8]">
+            <span className="flex items-center gap-1.5 text-xs text-[var(--ds-text-muted)]">
               <VideoOff className="h-3.5 w-3.5" aria-hidden="true" />
               Câmera desligada
             </span>
@@ -316,57 +315,57 @@ export const VideoTile = memo(function VideoTile({
       )}
 
       {speaking && (
-        <span
-          className="absolute left-3 top-3 z-20 rounded-full bg-[#06d6f0] px-2.5 py-0.5 font-mono text-[10px] font-bold tracking-[0.06em] text-[#041016]"
+        <Badge
+          variant="primary"
+          className="absolute left-3 top-3 z-20 rounded-full border-transparent bg-[var(--ds-primary)] px-2.5 py-0.5 font-mono text-[10px] font-bold tracking-[0.06em] text-[var(--ds-bg)]"
           aria-hidden="true"
         >
           FALANDO
-        </span>
+        </Badge>
       )}
 
       {status === 'unstable' && (
-        <Chip
+        <Badge
           variant="warning"
-          size="sm"
           role="status"
-          className="absolute left-3 top-3 z-20 bg-[#070b10]/90"
+          className="absolute left-3 top-3 z-20 rounded-full bg-[var(--ds-bg)]/90"
         >
-          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-velt-warning motion-reduce:animate-none" aria-hidden="true" />
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--ds-warning)] motion-reduce:animate-none" aria-hidden="true" />
           Conexão instável
-        </Chip>
+        </Badge>
       )}
 
       {isMuted && (
-        <div className="pointer-events-none absolute inset-0 bg-[#070b10]/30" aria-hidden="true" />
+        <div className="pointer-events-none absolute inset-0 bg-[var(--ds-bg)]/30" aria-hidden="true" />
       )}
 
       {isMuted && (
-        <Chip variant="error" size="sm" className="absolute right-3 top-3 z-20 bg-[#070b10]/90">
+        <Badge variant="danger" className="absolute right-3 top-3 z-20 rounded-full bg-[var(--ds-bg)]/90">
           <MicOff className="h-3 w-3" aria-hidden="true" />
           MUTED
-        </Chip>
+        </Badge>
       )}
 
       {/* Pílula inferior de nome + equalizador + volume/qualidade */}
       <div className="absolute inset-x-3 bottom-3 z-20 flex items-center justify-between gap-2">
-        <span className="flex min-w-0 items-center gap-2 rounded-xl border border-[#1e354a] bg-[#070b10]/80 px-2.5 py-1 text-xs font-semibold text-[#e6f1f8] backdrop-blur-md">
-          {isMuted && <MicOff className="h-3.5 w-3.5 shrink-0 text-[#f87171]" aria-label="Microfone mutado" />}
+        <span className="flex min-w-0 items-center gap-2 rounded-[var(--ds-radius-lg)] border border-[var(--ds-border)] bg-[var(--ds-bg)]/80 px-2.5 py-1 text-xs font-semibold text-[var(--ds-text)] backdrop-blur-md">
+          {isMuted && <MicOff className="h-3.5 w-3.5 shrink-0 text-[var(--ds-danger)]" aria-label="Microfone mutado" />}
           {speaking && (
             <span className="inline-flex h-3.5 items-end gap-[2px]" aria-label="Falando">
-              <span className="velt-eq-bar block w-[3px] rounded-sm bg-[#06d6f0]" style={{ height: '6px' }} />
-              <span className="velt-eq-bar block w-[3px] rounded-sm bg-[#06d6f0]" style={{ height: '12px' }} />
-              <span className="velt-eq-bar block w-[3px] rounded-sm bg-[#06d6f0]" style={{ height: '9px' }} />
-              <span className="velt-eq-bar block w-[3px] rounded-sm bg-[#06d6f0]" style={{ height: '14px' }} />
+              <span className="velt-eq-bar block w-[3px] rounded-sm bg-[var(--ds-primary)]" style={{ height: '6px' }} />
+              <span className="velt-eq-bar block w-[3px] rounded-sm bg-[var(--ds-primary)]" style={{ height: '12px' }} />
+              <span className="velt-eq-bar block w-[3px] rounded-sm bg-[var(--ds-primary)]" style={{ height: '9px' }} />
+              <span className="velt-eq-bar block w-[3px] rounded-sm bg-[var(--ds-primary)]" style={{ height: '14px' }} />
             </span>
           )}
           <span className="truncate">{label}</span>
-          {isMuted && <span className="font-normal text-[#8ba1b8]">mudo</span>}
+          {isMuted && <span className="font-normal text-[var(--ds-text-muted)]">mudo</span>}
           {isSharingScreen && (
-            <MonitorUp className="h-3.5 w-3.5 shrink-0 text-[#06d6f0]" aria-label="Compartilhando a tela" />
+            <MonitorUp className="h-3.5 w-3.5 shrink-0 text-[var(--ds-primary)]" aria-label="Compartilhando a tela" />
           )}
         </span>
         {!isLocal && (
-          <div className="flex shrink-0 items-center gap-1.5 rounded-xl border border-[#1e354a] bg-[#070b10]/80 px-2 py-0.5 backdrop-blur-md">
+          <div className="flex shrink-0 items-center gap-1.5 rounded-[var(--ds-radius-lg)] border border-[var(--ds-border)] bg-[var(--ds-bg)]/80 px-2 py-0.5 backdrop-blur-md">
             <ParticipantVolume nickname={nickname} />
             {peerConnection && status === 'live' && (hasVideo || isSharingScreen) && (
               <TileQuality peerConnection={peerConnection} stream={hasVideo ? stream : null} />

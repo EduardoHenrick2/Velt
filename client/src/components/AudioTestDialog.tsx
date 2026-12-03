@@ -10,7 +10,7 @@ import { DEFAULT_QUALITY, METER_MIN_DBFS, meterFraction, toDbfs } from '../servi
 import type { InputQuality, MicTestError, MicTestSnapshot } from '../services/micTest';
 import { supportsOutputSelection } from '../services/speakerTest';
 import type { SpeakerTestError } from '../services/speakerTest';
-import { Button } from './ui/Button';
+import { Button } from '../ui';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/Dialog';
 
 export interface AudioTestDialogProps {
@@ -29,17 +29,17 @@ export interface AudioTestDialogProps {
 const SUPPORTS_OUTPUT = supportsOutputSelection();
 
 const selectClass =
-  'w-full appearance-none rounded-md border border-velt-border bg-velt-bg-primary px-3 py-2 pr-8 text-sm ' +
-  'text-velt-text-primary transition-colors duration-150 hover:border-velt-text-muted focus:border-velt-accent ' +
+  'w-full appearance-none rounded-[var(--ds-radius-md)] border border-[var(--ds-border)] bg-[var(--ds-bg)] px-3 py-2 pr-8 text-sm ' +
+  'text-[var(--ds-text)] transition-colors duration-150 hover:border-[var(--ds-text-muted)] focus:border-[var(--ds-primary)] ' +
   'disabled:cursor-not-allowed disabled:opacity-60';
 
 type Tone = 'muted' | 'success' | 'warning' | 'error';
 
 const TONE_CLASS: Record<Tone, string> = {
-  muted: 'border-velt-border bg-velt-bg-primary text-velt-text-secondary',
-  success: 'border-velt-success/30 bg-velt-success/10 text-velt-success',
-  warning: 'border-velt-warning/30 bg-velt-warning/10 text-velt-warning',
-  error: 'border-velt-error/30 bg-velt-error/10 text-velt-error',
+  muted: 'border-[var(--ds-border)] bg-[var(--ds-bg)] text-[var(--ds-text-muted)]',
+  success: 'border-[var(--ds-success)]/30 bg-[var(--ds-success-soft)] text-[var(--ds-success)]',
+  warning: 'border-[var(--ds-warning)]/30 bg-[var(--ds-warning-soft)] text-[var(--ds-warning)]',
+  error: 'border-[var(--ds-danger)]/30 bg-[var(--ds-danger-soft)] text-[var(--ds-danger)]',
 };
 
 interface Advice {
@@ -153,7 +153,7 @@ function InputMeter({ mic }: { mic: MicTestSnapshot }) {
   const peak = running ? mic.peak : 0;
   const db = Math.max(METER_MIN_DBFS, Math.round(toDbfs(level)));
   const fillColor =
-    mic.quality === 'clipping' ? 'bg-velt-error' : level >= DEFAULT_QUALITY.speechLevel ? 'bg-velt-success' : 'bg-velt-accent/60';
+    mic.quality === 'clipping' ? 'bg-[var(--ds-danger)]' : level >= DEFAULT_QUALITY.speechLevel ? 'bg-[var(--ds-success)]' : 'bg-[var(--ds-primary)]/60';
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -164,7 +164,7 @@ function InputMeter({ mic }: { mic: MicTestSnapshot }) {
         aria-valuemax={0}
         aria-valuenow={db}
         aria-valuetext={running ? `${db} dB` : 'Microfone parado'}
-        className="relative h-3 w-full overflow-hidden rounded-full border border-velt-border bg-velt-bg-primary"
+        className="relative h-3 w-full overflow-hidden rounded-full border border-[var(--ds-border)] bg-[var(--ds-bg)]"
       >
         <div
           className={cn('h-full transition-[width] duration-75 ease-out motion-reduce:transition-none', fillColor)}

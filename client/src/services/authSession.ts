@@ -163,6 +163,23 @@ export class SessionEndedError extends Error {
   }
 }
 
+export interface SessionExpirationDecision {
+  sessionExpired: boolean;
+  /** Limpa a sessão local e desmonta o app imediatamente fora de chamada ativa. */
+  shouldDropLocal: boolean;
+}
+
+/**
+ * Decide como reagir a uma falha definitiva de sessão (401, `SessionEndedError`
+ * ou fechamento 4005). Em chamada ativa, preserva a sessão em memória para não
+ * desmontar a sala nem encerrar WebRTC/mídia, sinalizando `sessionExpired`.
+ */
+export function resolveSessionExpiration(callActive: boolean): SessionExpirationDecision {
+  return callActive
+    ? { sessionExpired: true, shouldDropLocal: false }
+    : { sessionExpired: false, shouldDropLocal: true };
+}
+
 export interface RefreshResult {
   token: string;
   refreshToken: string;

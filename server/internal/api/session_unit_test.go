@@ -111,3 +111,31 @@ func TestLogoutRevokesAndNeverRevealsTheToken(t *testing.T) {
 		t.Fatalf("malformed body: %d", rec.Code)
 	}
 }
+
+// T33: rotating the refresh token at 45m keeps the same session family and
+// never closes active call sockets.
+func TestSilentRefreshAt45MinutesKeepsActiveCallOpen(t *testing.T) {
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	m := session.NewManager(session.NewMemRepo()).WithClock(func() time.Time { return now })
+	spy := &spyCloser{}
+	a := &API{sessions: m, sessionClosers: []SessionCloser{spy}}
+
+	initial, err := m.Start(context.Background(), "acct")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(45 * time.Minute)
+	rotated, err := a.sessions.Rotate(context.Background(), initial.Token)
+	if err != nil {
+		t.Fatalf("rotate at 45m: %v", err)
+	}
+	if rotated.FamilyID != initial.FamilyID {
+		t.Fatalf("family changed on silent refresh: %q != %q", rotated.FamilyID, initial.FamilyID)
+	}
+	if rotated.Token == initial.Token {
+		t.Fatal("refresh token was not rotated")
+	}
+	if len(spy.closed) != 0 {
+		t.Fatalf("silent refresh must not close active call sockets: %v", spy.closed)
+	}
+}

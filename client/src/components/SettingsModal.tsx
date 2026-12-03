@@ -65,8 +65,7 @@ import type { LobbyDeviceKind } from './PreCallLobby';
 import { AvatarUploader } from './AvatarUploader';
 import { PushToTalkSettings } from './PushToTalkSettings';
 import { Avatar } from './ui/Avatar';
-import { Button } from './ui/Button';
-import { Chip } from './ui/Chip';
+import { Badge, Button } from '../ui';
 import { assistantsCount, bitratePerPerson, SETTINGS_COPY } from '../copy/labels';
 
 type TabId = 'identity' | 'media' | 'quality' | 'privacy' | 'notifications' | 'a11y' | 'swarm';
@@ -104,12 +103,12 @@ export interface SettingsModalProps {
 }
 
 const selectClass =
-  'h-control w-full rounded-lg border border-[#1a2d3f] bg-[#0c131d] px-3 text-velt-body text-velt-text-primary ' +
-  'transition-colors hover:border-velt-accent/60 focus:border-velt-accent';
+  'h-11 min-h-[44px] w-full rounded-[var(--ds-radius-md)] border border-[var(--ds-border)] bg-[var(--ds-bg)] px-3 text-sm text-[var(--ds-text)] ' +
+  'transition-colors hover:border-[var(--ds-primary)]/60 focus:border-[var(--ds-primary)]';
 
 const inputClass =
-  'w-full rounded-lg border border-[#1a2d3f] bg-[#0c131d] px-3 py-2 text-sm text-velt-text-primary ' +
-  'placeholder:text-[#5c7288] transition-colors hover:border-velt-accent/50 focus:border-velt-accent focus:outline-none';
+  'w-full rounded-[var(--ds-radius-md)] border border-[var(--ds-border)] bg-[var(--ds-bg)] px-3 py-2 text-sm text-[var(--ds-text)] ' +
+  'placeholder:text-[var(--ds-text-muted)] transition-colors hover:border-[var(--ds-primary)]/50 focus:border-[var(--ds-primary)] focus:outline-none';
 
 const QUALITY_OPTIONS: Array<{ value: AdaptiveQualityPreset; label: string; hint: string }> = [
   { value: 'auto', label: 'Auto', hint: SETTINGS_COPY.qualityAutoHint },
@@ -472,21 +471,21 @@ export function SettingsModal({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm animate-fade-in" />
 
-        <DialogPrimitive.Content className="fixed inset-y-0 right-0 z-50 flex h-full w-full max-w-2xl flex-col border-l border-[#1a2d3f] bg-[#090e15] text-velt-text-primary shadow-2xl animate-slide-in-right focus:outline-none">
+        <DialogPrimitive.Content className="fixed inset-y-0 right-0 z-50 flex h-full w-full max-w-2xl flex-col border-l border-[var(--ds-border)] bg-[var(--ds-bg)] text-[var(--ds-text)] shadow-2xl animate-slide-in-right focus:outline-none">
           {/* Drawer Header */}
-          <div className="flex items-start justify-between gap-4 border-b border-[#15212e] bg-[#0a1017] px-5 py-4 sm:px-6">
+          <div className="ds-safe-header flex items-start justify-between gap-4 border-b border-[var(--ds-border)] bg-[var(--ds-surface)] px-5 py-4 sm:px-6">
             <div className="flex min-w-0 items-center gap-3">
               <Avatar name={user.username} size={32} src={user.avatarUrl} decorative />
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <DialogPrimitive.Title className="font-display text-lg font-bold text-velt-text-primary">
+                  <DialogPrimitive.Title className="font-display text-lg font-bold text-[var(--ds-text)]">
                     Perfil e configurações
                   </DialogPrimitive.Title>
-                  <Chip variant="accent" size="sm">
+                  <Badge variant="primary">
                     {liveRecommendation.modeBadge}
-                  </Chip>
+                  </Badge>
                 </div>
-                <DialogPrimitive.Description className="truncate text-xs text-velt-text-secondary">
+                <DialogPrimitive.Description className="truncate text-xs text-[var(--ds-text-muted)]">
                   {user.username} {shortTag(user.id)}
                   {profile.customStatus.trim() ? ` • "${profile.customStatus.trim()}"` : ` • ${SETTINGS_COPY.profileSubtitle}`}
                 </DialogPrimitive.Description>
@@ -495,7 +494,7 @@ export function SettingsModal({
 
             <DialogPrimitive.Close
               aria-label="Fechar"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#15212e] bg-[#0c131d] text-velt-text-secondary transition-colors hover:border-velt-accent/50 hover:text-velt-accent"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--ds-radius-md)] border border-[var(--ds-border)] bg-[var(--ds-bg)] text-[var(--ds-text-muted)] transition-colors hover:border-[var(--ds-primary)]/50 hover:text-[var(--ds-primary)]"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </DialogPrimitive.Close>
@@ -506,7 +505,7 @@ export function SettingsModal({
             role="tablist"
             aria-label="Seções de configurações"
             onKeyDown={handleTabKeyDown}
-            className="flex gap-1 overflow-x-auto border-b border-[#15212e] bg-[#090e15] px-4 py-2 velt-scroll sm:px-6"
+            className="flex gap-1 overflow-x-auto border-b border-[var(--ds-border)] bg-[var(--ds-bg)] px-4 py-2 velt-scroll sm:px-6"
           >
             {TABS.map(({ id, label, Icon }) => {
               const active = tab === id;
@@ -566,9 +565,8 @@ export function SettingsModal({
                   </div>
 
                   <Button
-                    variant="off"
-                    size="control-sm"
-                    shape="cut"
+                    variant="danger"
+                    size="sm"
                     onClick={() => {
                       onOpenChange(false);
                       onLogout();
@@ -791,9 +789,8 @@ export function SettingsModal({
                       </p>
                     </div>
                     <Button
-                      variant="outline"
-                      size="control-sm"
-                      shape="cut"
+                      variant="secondary"
+                      size="sm"
                       onClick={() => {
                         onOpenChange(false);
                         onOpenAudioTest();
@@ -810,9 +807,9 @@ export function SettingsModal({
                     <span className="text-xs font-semibold uppercase tracking-wider text-velt-text-secondary">
                       Processamento de Áudio &amp; Câmera
                     </span>
-                    <Chip variant="accent" size="sm">
+                    <Badge variant="primary">
                       AgentProfileEngine
-                    </Chip>
+                    </Badge>
                   </div>
                   <div className="space-y-2">
                     <ToggleRow
@@ -851,9 +848,9 @@ export function SettingsModal({
                     <strong className="text-velt-text-primary">Áudio no compartilhamento de tela:</strong>{' '}
                     o sistema abre o seletor nativo e prioriza nitidez/detalhe de leitura.
                   </span>
-                  <Chip variant="accent" size="sm">
+                  <Badge variant="primary">
                     App: sim · Web: navegador
-                  </Chip>
+                  </Badge>
                 </div>
               </div>
             )}
@@ -934,9 +931,9 @@ export function SettingsModal({
                       hint={SETTINGS_COPY.dataSaverHint}
                       badge={
                         profile.dataSaver ? (
-                          <Chip variant="warning" size="sm">
+                          <Badge variant="warning">
                             Economia ativa
-                          </Chip>
+                          </Badge>
                         ) : undefined
                       }
                     />
@@ -959,9 +956,9 @@ export function SettingsModal({
                         </span>
                       </div>
                     </div>
-                    <Chip variant={profile.dataSaver ? 'warning' : 'accent'} size="sm">
+                    <Badge variant={profile.dataSaver ? 'warning' : 'primary'}>
                       {liveRecommendation.modeBadge}
-                    </Chip>
+                    </Badge>
                   </div>
 
                   <p className="mt-2 text-xs text-velt-text-secondary">{liveRecommendation.reason}</p>
@@ -1008,9 +1005,9 @@ export function SettingsModal({
                     <span className="text-xs font-semibold uppercase tracking-wider text-velt-text-secondary">
                       Modo de Presença Dinâmico
                     </span>
-                    <Chip variant="accent" size="sm">
+                    <Badge variant="primary">
                       {getPresenceStatusMeta(profile.presenceMode).label}
-                    </Chip>
+                    </Badge>
                   </div>
 
                   <div
@@ -1152,9 +1149,9 @@ export function SettingsModal({
                         Escudo de Conteúdo (Content Shield)
                       </h3>
                     </div>
-                    <Chip variant={profile.contentShield.enabled ? 'ok' : 'neutral'} size="sm">
+                    <Badge variant={profile.contentShield.enabled ? 'success' : 'neutral'}>
                       {profile.contentShield.enabled ? 'Ativo' : 'Desativado'}
-                    </Chip>
+                    </Badge>
                   </div>
 
                   <div className="space-y-2">
@@ -1374,13 +1371,13 @@ export function SettingsModal({
                     <span className="text-xs font-semibold uppercase tracking-wider text-velt-text-secondary">
                       Horário Silencioso (Quiet Hours)
                     </span>
-                    <Chip variant={quietActiveNow ? 'warning' : 'neutral'} size="sm">
+                    <Badge variant={quietActiveNow ? 'warning' : 'neutral'}>
                       {quietActiveNow
                         ? 'Ativo agora'
                         : profile.notifications.quietHoursEnabled
                           ? 'Agendado'
                           : 'Desativado'}
-                    </Chip>
+                    </Badge>
                   </div>
 
                   <ToggleRow
@@ -1526,9 +1523,8 @@ export function SettingsModal({
                   </div>
 
                   <Button
-                    variant="outline"
-                    size="control-sm"
-                    shape="cut"
+                    variant="secondary"
+                    size="sm"
                     disabled={JSON.stringify(a11y) === JSON.stringify(DEFAULT_A11Y_PREFS)}
                     onClick={onResetA11y}
                   >
@@ -1579,9 +1575,9 @@ export function SettingsModal({
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-2">
                                 <span className="text-sm font-semibold text-velt-text-primary">{name}</span>
-                                <Chip variant={connected ? 'ok' : 'neutral'} size="sm">
+                                <Badge variant={connected ? 'success' : 'neutral'}>
                                   {connected ? 'Conectado' : 'Desconectado'}
-                                </Chip>
+                                </Badge>
                                 <span className="font-mono text-[10px] text-[#6d849b]">{badge}</span>
                               </div>
                               <p className="mt-0.5 text-xs text-velt-text-secondary">{description}</p>
@@ -1618,9 +1614,8 @@ export function SettingsModal({
                       </h3>
                     </div>
                     <Button
-                      variant="outline"
-                      size="control-sm"
-                      shape="cut"
+                      variant="secondary"
+                      size="sm"
                       onClick={resetProfile}
                     >
                       <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1647,9 +1642,9 @@ export function SettingsModal({
                               </div>
                               <p className="mt-0.5 text-xs text-velt-text-secondary">{agent.role}</p>
                             </div>
-                            <Chip variant={lastEvent ? 'ok' : 'accent'} size="sm">
+                            <Badge variant={lastEvent ? 'success' : 'primary'}>
                               {lastEvent ? `${agentEvents.length} evento${agentEvents.length === 1 ? '' : 's'}` : 'Ativo'}
-                            </Chip>
+                            </Badge>
                           </div>
 
                           <ul className="mt-2 space-y-1 text-[11px] text-[#8ba1b8]">
@@ -1692,11 +1687,11 @@ export function SettingsModal({
           </div>
 
           {/* Drawer Footer */}
-          <div className="flex items-center justify-between gap-3 border-t border-[#15212e] bg-[#0a1017] px-5 py-3.5 sm:px-6">
-            <span className="truncate font-mono text-[11px] text-[#758ca3]">
+          <div className="flex items-center justify-between gap-3 border-t border-[var(--ds-border)] bg-[var(--ds-surface)] px-5 py-3.5 sm:px-6">
+            <span className="truncate font-mono text-[11px] text-[var(--ds-text-muted)]">
               Salvo automaticamente em tempo real
             </span>
-            <Button variant="primary" size="control-sm" shape="cut" onClick={() => onOpenChange(false)}>
+            <Button variant="primary" size="sm" onClick={() => onOpenChange(false)}>
               Concluído
             </Button>
           </div>

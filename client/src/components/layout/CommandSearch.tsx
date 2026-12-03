@@ -9,8 +9,8 @@ import type { KeyboardEvent } from 'react';
 import { Hash, Link2, Plus, Search, Settings, Volume2 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import type { Channel, Member, ServerSummary } from '../../types/api';
+import { Badge } from '../../ui';
 import { Avatar } from '../ui/Avatar';
-import { Chip } from '../ui/Chip';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/Dialog';
 
 type Scope = 'server' | 'global';
@@ -326,9 +326,9 @@ export function CommandSearch({
                       <span className="min-w-0 truncate font-semibold text-velt-text-primary">{entry.label}</span>
                       {entry.meta && <span className="truncate text-xs text-velt-text-secondary">{entry.meta}</span>}
                       {entry.live && (
-                        <Chip variant="live" size="sm" className="ml-auto">
+                        <Badge variant="warning" className="ml-auto">
                           AO VIVO
-                        </Chip>
+                        </Badge>
                       )}
                     </button>
                   );

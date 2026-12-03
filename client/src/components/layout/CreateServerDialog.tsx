@@ -1,11 +1,9 @@
 // client/src/components/layout/CreateServerDialog.tsx
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { LoaderCircle } from 'lucide-react';
 import { validateServerName } from '../../services/authValidation';
-import { Button } from '../ui/Button';
+import { Button, Input } from '../../ui';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/Dialog';
-import { TextField } from '../ui/TextField';
 
 export interface CreateServerDialogProps {
   open: boolean;
@@ -40,7 +38,7 @@ function Form({ onCreate, onClose }: { onCreate: (name: string) => Promise<void>
 
   return (
     <form onSubmit={(event) => void handleSubmit(event)} noValidate className="flex flex-col gap-4">
-      <TextField
+      <Input
         label="Nome do servidor"
         value={name}
         maxLength={64}
@@ -51,12 +49,11 @@ function Form({ onCreate, onClose }: { onCreate: (name: string) => Promise<void>
         error={error}
         onChange={(e) => setName(e.target.value)}
       />
-      <div className="flex justify-end gap-2">
-        <Button variant="outline" size="control-sm" shape="cut" onClick={onClose} disabled={busy}>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="secondary" size="sm" onClick={onClose} disabled={busy}>
           Cancelar
         </Button>
-        <Button type="submit" variant="primary" size="control-sm" shape="cut" disabled={busy}>
-          {busy && <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />}
+        <Button type="submit" variant="primary" size="sm" loading={busy}>
           {busy ? 'Criando...' : 'Criar servidor'}
         </Button>
       </div>

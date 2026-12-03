@@ -53,22 +53,8 @@ jobs:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
 
-      # Os três passos rodam sempre (if: always()), então um erro de
-      # formatação não esconde erros de compilação, vet ou testes. Qualquer
-      # um que falhar reprova o job.
-      - name: go vet
-        run: go vet ./...
-
-      # -p 1: os pacotes api e chat usam o MESMO banco e cada teste roda a
-      # migração (ALTER TABLE ... IF NOT EXISTS pega lock exclusivo). Em
-      # paralelo, a migração de um pacote e os INSERTs do outro dão deadlock
-      # (SQLSTATE 40P01). Um pacote por vez evita isso.
-      - name: go test -race
-        if: always()
-        run: go test -race -count=1 -p 1 ./...
-
+      # Fail-fast: formatação primeiro para reprovar rápido antes de vet/testes.
       - name: gofmt
-        if: always()
         run: |
           unformatted="$(gofmt -l .)"
           if [ -n "$unformatted" ]; then
@@ -79,6 +65,16 @@ jobs:
             gofmt -d .
             exit 1
           fi
+
+      - name: go vet
+        run: go vet ./...
+
+      # -p 1: os pacotes api e chat usam o MESMO banco e cada teste roda a
+      # migração (ALTER TABLE ... IF NOT EXISTS pega lock exclusivo). Em
+      # paralelo, a migração de um pacote e os INSERTs do outro dão deadlock
+      # (SQLSTATE 40P01). Um pacote por vez evita isso.
+      - name: go test -race
+        run: go test -race -count=1 -p 1 ./...
 
   client:
     name: client

@@ -4,13 +4,11 @@
 // caracteres (lib/serverActions.validateServerName) e envio por prop
 // (`onRename`, a mutation useUpdateServer). Erro do servidor aparece no campo.
 import { useEffect, useState } from 'react';
-import { LoaderCircle } from 'lucide-react';
 
 import { ERRORS, RENAME_SERVER } from '@/copy';
 import { SERVER_NAME_MAX, validateServerName } from '../../lib/serverActions';
-import { Button } from '../ui/Button';
+import { Button, Input } from '../../ui';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/Dialog';
-import { TextField } from '../ui/TextField';
 
 const VALIDATION = {
   hint: RENAME_SERVER.hint,
@@ -78,7 +76,7 @@ export function RenameServerDialog({ open, onOpenChange, currentName, onRename }
             void handleSubmit();
           }}
         >
-          <TextField
+          <Input
             label={RENAME_SERVER.field}
             placeholder={RENAME_SERVER.placeholder}
             hint={VALIDATION.hint}
@@ -96,8 +94,7 @@ export function RenameServerDialog({ open, onOpenChange, currentName, onRename }
             <Button type="button" variant="ghost" disabled={saving} onClick={() => onOpenChange(false)}>
               {RENAME_SERVER.cancel}
             </Button>
-            <Button type="submit" variant="primary" disabled={saving || (!check.ok && check.reason !== 'unchanged')}>
-              {saving && <LoaderCircle className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />}
+            <Button type="submit" variant="primary" loading={saving} disabled={!check.ok && check.reason !== 'unchanged'}>
               {saving ? RENAME_SERVER.saving : RENAME_SERVER.save}
             </Button>
           </div>

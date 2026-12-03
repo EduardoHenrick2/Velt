@@ -88,6 +88,7 @@ func TestDecompressionBombIsRefusedBeforeDecoding(t *testing.T) {
 	binary.BigEndian.PutUint32(ihdr[0:4], 20000)
 	binary.BigEndian.PutUint32(ihdr[4:8], 20000)
 	ihdr[8] = 8 // bit depth; color type 0 (gray)
+	pngMagic := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
 	bomb := append([]byte{}, pngMagic...)
 	bomb = append(bomb, pngChunk("IHDR", ihdr)...)
 	bomb = append(bomb, pngChunk("IDAT", []byte{0x78, 0x9c, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01})...)

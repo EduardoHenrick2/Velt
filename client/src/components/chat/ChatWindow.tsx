@@ -22,7 +22,7 @@ import type { Channel } from '../../types/api';
 import { cn } from '../../lib/utils';
 import { ERRORS } from '../../copy/errors';
 import { textChannelEmpty } from '../../copy/emptyStates';
-import { Button } from '../ui/Button';
+import { Button } from '../../ui';
 import { ChannelMessageItem, PendingMessageItem } from './ChannelMessageItem';
 
 export interface ChatWindowProps {
@@ -263,17 +263,16 @@ function ChannelChatView({ channel, socket, connection }: ViewProps) {
         {!atBottom && !empty && (
           <Button
             size="sm"
-            variant="outline"
-            shape="cut"
+            variant="secondary"
             onClick={scrollToBottom}
-            className="absolute bottom-full right-4 mb-2 bg-velt-bg-secondary shadow-md"
+            className="absolute bottom-full right-4 mb-2 shadow-md"
           >
             <ArrowDown className="h-4 w-4" aria-hidden="true" />
             {unread > 0 ? `${unread} ${unread === 1 ? 'nova mensagem' : 'novas mensagens'}` : 'Ir para o fim'}
           </Button>
         )}
 
-        <div className="mx-auto flex w-full max-w-3xl items-end gap-2 rounded-[26px] border border-velt-text-muted/80 bg-velt-bg-primary/90 p-1.5 pl-4 transition-colors focus-within:border-velt-accent">
+        <div className="mx-auto flex w-full max-w-3xl items-end gap-2 rounded-[26px] border border-[var(--ds-border)] bg-[var(--ds-bg)]/90 p-1.5 pl-4 transition-colors focus-within:border-[var(--ds-primary)]">
           <label htmlFor={composerId} className="sr-only">
             Mensagem para #{channel.name}
           </label>
@@ -291,15 +290,14 @@ function ChannelChatView({ channel, socket, connection }: ViewProps) {
             }}
             onKeyDown={handleKeyDown}
             className={cn(
-              'min-h-9 w-full resize-none bg-transparent py-1.5 text-velt-body text-velt-text-primary',
-              'placeholder:text-velt-text-secondary focus:outline-none',
-              tooLong && 'text-velt-error',
+              'min-h-9 w-full resize-none bg-transparent py-1.5 text-velt-body text-[var(--ds-text)]',
+              'placeholder:text-[var(--ds-text-muted)] focus:outline-none',
+              tooLong && 'text-[var(--ds-danger)]',
             )}
           />
           <Button
             variant="primary"
-            size="control-sm"
-            shape="cut"
+            size="sm"
             onClick={submit}
             disabled={!canSend}
             aria-label="Enviar mensagem"

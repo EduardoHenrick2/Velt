@@ -5,6 +5,7 @@ import { SendHorizontal } from 'lucide-react';
 
 import { cn } from '../../lib/utils';
 import { CHAT_MAX_LENGTH, chatLength, type SendFailure, type SendResult } from '../../services/chat';
+import { Button } from '../../ui';
 
 const MAX_HEIGHT_PX = 128;
 /** O contador aparece a partir de 80% do limite. */
@@ -103,11 +104,11 @@ export function ChatComposer({ onSend, connected, closed, ref }: ChatComposerPro
       : null;
 
   return (
-    <form onSubmit={onSubmit} className="shrink-0 border-t border-[#15212e] bg-[#0a1017] p-3">
+    <form onSubmit={onSubmit} className="shrink-0 border-t border-[var(--ds-border)] bg-[var(--ds-surface)] p-3">
       <div
         className={cn(
-          'flex items-end gap-2 rounded-xl border border-[#1a2a3b] bg-[#0c141f] p-1.5 pl-3 transition-colors focus-within:border-[#06d6f0]/60',
-          over && 'border-velt-error focus-within:border-velt-error',
+          'flex items-end gap-2 rounded-[var(--ds-radius-lg)] border border-[var(--ds-border)] bg-[var(--ds-bg)] p-1.5 pl-3 transition-colors focus-within:border-[var(--ds-primary)]/60',
+          over && 'border-[var(--ds-danger)] focus-within:border-[var(--ds-danger)]',
         )}
       >
         <label htmlFor={`${hintId}-input`} className="sr-only">
@@ -133,27 +134,29 @@ export function ChatComposer({ onSend, connected, closed, ref }: ChatComposerPro
           aria-describedby={`${hintId}-hint`}
           aria-invalid={over || undefined}
           className={cn(
-            'min-h-[32px] flex-1 resize-none bg-transparent py-1 text-sm text-[#e6f1f8]',
-            'placeholder:text-[#5c7288] focus:outline-none',
+            'min-h-[32px] flex-1 resize-none bg-transparent py-1 text-sm text-[var(--ds-text)]',
+            'placeholder:text-[var(--ds-text-muted)] focus:outline-none',
             'disabled:cursor-not-allowed disabled:opacity-50',
-            over && 'text-velt-error',
+            over && 'text-[var(--ds-danger)]',
           )}
         />
-        <button
+        <Button
           type="submit"
+          variant="primary"
+          size="icon"
           aria-label="Enviar mensagem"
           disabled={closed || length === 0 || over}
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#06d6f0] text-[#041016] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+          className="h-8 w-8 min-h-[32px] min-w-[32px]"
         >
           <SendHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
+        </Button>
       </div>
       <div id={`${hintId}-hint`} className="mt-1.5 flex min-h-[1rem] items-start justify-between gap-2 text-[11px]">
-        <span aria-live="polite" className={error ? 'text-velt-error' : 'text-[#6d849b]'}>
+        <span aria-live="polite" className={error ? 'text-[var(--ds-danger)]' : 'text-[var(--ds-text-muted)]'}>
           {error ?? hint ?? <span className="hidden sm:inline">Enter envia · Shift+Enter quebra a linha</span>}
         </span>
         {length >= COUNTER_FROM && (
-          <span className={cn('shrink-0 font-mono tabular-nums', over ? 'text-velt-error' : 'text-[#6d849b]')}>
+          <span className={cn('shrink-0 font-mono tabular-nums', over ? 'text-[var(--ds-danger)]' : 'text-[var(--ds-text-muted)]')}>
             {length}/{CHAT_MAX_LENGTH}
           </span>
         )}

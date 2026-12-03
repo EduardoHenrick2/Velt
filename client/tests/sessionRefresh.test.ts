@@ -10,6 +10,7 @@ import {
   createSessionRefresher,
   loadSession,
   refreshDelayMs,
+  resolveSessionExpiration,
   saveSession,
   type LockFn,
   type RefreshResult,
@@ -180,4 +181,65 @@ test('loadSession: access vencido com refresh token é mantido (renova ao abrir)
   assert.equal(loadSession(storage)?.refreshToken, 'r1');
   saveSession(storage, { token: sessionWith('x', old).token, user: USER }); // login antigo
   assert.equal(loadSession(storage), null);
+});
+
+test('resolveSessionExpiration: em chamada ativa preserva sessão e sinaliza modal; fora dela descarta', () => {
+  assert.deepEqual(resolveSessionExpiration(true), {
+    sessionExpired: true,
+    shouldDropLocal: false,
+  });
+  assert.deepEqual(resolveSessionExpiration(false), {
+    sessionExpired: false,
+    shouldDropLocal: true,
+  });
+});
+
+test('silent refresh com SessionEndedError durante chamada ativa marca sessionExpired sem chamar dropLocal', async () => {
+  const storage = memoryStorage();
+  const now = Math.floor(Date.now() / 1000);
+  const activeSession = sessionWith('r1', now);
+  saveSession(storage, activeSession);
+
+  let inMemorySession: Session | null = activeSession;
+  let sessionExpired = false;
+  let dropLocalCalls = 0;
+
+  const dropLocal = () => {
+    dropLocalCalls++;
+    inMemorySession = null;
+    sessionExpired = false;
+  };
+
+  const refresh = createSessionRefresher({
+    lock: sharedLock(),
+    read: () => loadSession(storage),
+    write: (s) => saveSession(storage, s),
+    clear: () => storage.removeItem(SESSION_KEY),
+    call: async () => {
+      throw new SessionEndedError();
+    },
+  });
+
+  // Em chamada ativa: não chama dropLocal, preserva inMemorySession e marca sessionExpired.
+  const nextInCall = await refresh(activeSession);
+  assert.equal(nextInCall, null);
+  const inCallDecision = resolveSessionExpiration(true);
+  if (inCallDecision.shouldDropLocal) dropLocal();
+  else if (inCallDecision.sessionExpired) sessionExpired = true;
+
+  assert.equal(dropLocalCalls, 0);
+  assert.equal(sessionExpired, true);
+  assert.notEqual(inMemorySession, null, 'sessão em memória deve continuar ativa para manter RoomView/WebRTC');
+
+  // Fora de chamada ativa: dropLocal limpa a sessão imediatamente.
+  saveSession(storage, activeSession);
+  const nextOutsideCall = await refresh(activeSession);
+  assert.equal(nextOutsideCall, null);
+  const outsideDecision = resolveSessionExpiration(false);
+  if (outsideDecision.shouldDropLocal) dropLocal();
+  else if (outsideDecision.sessionExpired) sessionExpired = true;
+
+  assert.equal(dropLocalCalls, 1);
+  assert.equal(sessionExpired, false);
+  assert.equal(inMemorySession, null);
 });

@@ -14,7 +14,7 @@ import type { ContentShieldPrefs } from '../../swarm/profileEngine';
 import type { ChannelMessage, ChannelMessageAuthor } from '../../types/channelChat';
 import { cn } from '../../lib/utils';
 import { Avatar } from '../ui/Avatar';
-import { Button } from '../ui/Button';
+import { Button } from '../../ui';
 import { ChatMarkdown } from './ChatMarkdown';
 
 const ROW_STYLE: CSSProperties = { contentVisibility: 'auto', containIntrinsicSize: 'auto 56px' };
