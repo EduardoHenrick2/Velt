@@ -1,22 +1,20 @@
 // client/src/components/layout/TopNavBar.tsx
 //
-// Barra superior flutuante em vidro (Tela 2 / Tela 6 · v4):
-// Sem trilho lateral nem árvore de canais: logo Velt, abas com marcador V
-// (Início e seletor de Servidor ▾), busca Ctrl+K, indicador de sinal,
-// configurações e avatar do perfil.
-import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, LogOut, Plus, Search, Settings, Ticket } from 'lucide-react';
-import { Link } from 'react-router-dom';
+// Barra superior global do Velt (tema Cyber Ciano · #0a1017):
+// Menu mobile, marca Velt, busca rápida (Ctrl+K), ação contextual (ex.: + Adicionar Amigo),
+// indicador de presença, configurações, avatar com status e logout.
+import { LogOut, Menu, Search, Settings, UserPlus, X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import type { AuthUser, ServerSummary } from '../../types/api';
 import { Avatar } from '../ui/Avatar';
 import { VeltLogo } from '../ui/VeltLogo';
 
-export type TopViewMode = 'home' | 'server' | 'channel';
+export type TopViewMode = 'home' | 'friends' | 'server' | 'channel';
 
 export interface TopNavBarProps {
   viewMode: TopViewMode;
   onGoHome: () => void;
+  onGoFriends?: () => void;
   onGoServer: () => void;
   servers: ServerSummary[];
   selectedServer: ServerSummary | null;
@@ -28,18 +26,21 @@ export interface TopNavBarProps {
   onOpenSearch: () => void;
   onOpenSettings: () => void;
   onLogout: () => void;
+  mobileSidebarOpen?: boolean;
+  onToggleMobileSidebar?: () => void;
+  onAddFriend?: () => void;
 }
 
-/** Indicador compacto de sinal da conexão em tempo real (5 barras). */
+/** Indicador compacto de sinal da conexão em tempo real (4 barras). */
 function SignalBars({ connected }: { connected: boolean }) {
-  const heights = [6, 8, 10, 12, 14];
+  const heights = [6, 9, 12, 15];
   const activeCount = connected ? 4 : 1;
   return (
     <span
-      className="hidden items-end gap-0.5 md:inline-flex"
+      className="hidden items-end gap-0.5 sm:inline-flex"
       role="status"
       aria-label={connected ? 'Conectado ao servidor' : 'Reconectando ao servidor'}
-      title={connected ? 'Presença online conectada' : 'Reconectando presença...'}
+      title={connected ? 'Presença online conectada • P2P Ready' : 'Reconectando presença...'}
     >
       {heights.map((h, i) => (
         <span
@@ -59,217 +60,130 @@ function SignalBars({ connected }: { connected: boolean }) {
 export function TopNavBar({
   viewMode,
   onGoHome,
-  onGoServer,
-  servers,
   selectedServer,
-  callServerId,
-  onSelectServer,
-  onCreateServer,
   user,
   presenceConnected,
   onOpenSearch,
   onOpenSettings,
   onLogout,
+  mobileSidebarOpen = false,
+  onToggleMobileSidebar,
+  onAddFriend,
 }: TopNavBarProps) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onPointerDown = (e: PointerEvent) => {
-      if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false);
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenuOpen(false);
-    };
-    window.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [menuOpen]);
-
-  const inServerView = viewMode === 'server' || viewMode === 'channel';
-
   return (
-    <header className="relative z-30 shrink-0 px-3 pt-2.5 sm:px-4">
-      <div className="velt-glass mx-auto flex h-[54px] max-w-6xl items-center gap-2 rounded-[27px] px-3">
+    <header className="relative z-30 flex h-12 shrink-0 items-center justify-between gap-3 border-b border-velt-border bg-velt-bg-topbar px-3 sm:px-4">
+      {/* Esquerda: menu mobile + marca Velt + contexto */}
+      <div className="flex min-w-0 items-center gap-2.5">
+        {onToggleMobileSidebar && (
+          <button
+            type="button"
+            onClick={onToggleMobileSidebar}
+            aria-label={mobileSidebarOpen ? 'Fechar menu lateral' : 'Abrir menu lateral'}
+            aria-expanded={mobileSidebarOpen}
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-velt-border bg-[#0f1722] text-velt-text-secondary transition-colors hover:border-velt-accent/40 hover:text-velt-text-primary md:hidden"
+          >
+            {mobileSidebarOpen ? (
+              <X className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Menu className="h-4 w-4" aria-hidden="true" />
+            )}
+          </button>
+        )}
+
         <button
           type="button"
           onClick={onGoHome}
           aria-label="Início do Velt"
-          className="flex shrink-0 items-center rounded-full p-0.5 transition-opacity hover:opacity-90"
+          className="flex shrink-0 items-center gap-2 rounded-lg px-1 py-1 text-sm font-semibold tracking-tight text-velt-text-primary transition-opacity hover:opacity-90"
         >
-          <VeltLogo size={32} decorative />
+          <VeltLogo variant="glyph" size={22} decorative />
+          <span className="font-display text-base font-bold tracking-tight">Velt</span>
         </button>
 
-        <nav aria-label="Navegação principal" className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={onGoHome}
-            aria-current={viewMode === 'home' ? 'page' : undefined}
-            className={cn(
-              'flex min-h-[38px] items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold transition-colors',
-              viewMode === 'home'
-                ? 'velt-v-marker text-velt-accent'
-                : 'text-velt-text-secondary hover:text-velt-text-primary',
-            )}
-          >
+        {viewMode === 'friends' && (
+          <span className="hidden rounded-md bg-[#132130] px-2 py-0.5 text-xs font-medium text-velt-accent sm:inline-flex">
+            Amigos &amp; DMs
+          </span>
+        )}
+        {viewMode === 'home' && (
+          <span className="hidden rounded-md bg-[#132130] px-2 py-0.5 text-xs font-medium text-velt-text-secondary sm:inline-flex">
             Início
-          </button>
+          </span>
+        )}
+        {(viewMode === 'server' || viewMode === 'channel') && selectedServer && (
+          <span className="hidden max-w-[160px] truncate rounded-md bg-[#132130] px-2 py-0.5 text-xs font-medium text-velt-text-secondary sm:inline-flex md:hidden">
+            {selectedServer.name}
+          </span>
+        )}
+      </div>
 
-          {/* Aba do servidor atual + seletor de servidores (substitui o trilho lateral) */}
-          <div ref={menuRef} className="relative flex items-center">
-            {selectedServer ? (
-              <div className="flex items-center">
-                <button
-                  type="button"
-                  onClick={onGoServer}
-                  aria-current={inServerView ? 'page' : undefined}
-                  className={cn(
-                    'flex min-h-[38px] max-w-[160px] items-center gap-1 truncate rounded-l-full pl-3.5 pr-1.5 text-sm font-semibold transition-colors',
-                    inServerView
-                      ? 'velt-v-marker text-velt-accent'
-                      : 'text-velt-text-secondary hover:text-velt-text-primary',
-                  )}
-                  title={selectedServer.name}
-                >
-                  <span className="truncate">{selectedServer.name}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMenuOpen((v) => !v)}
-                  aria-label="Trocar de servidor"
-                  aria-expanded={menuOpen}
-                  aria-haspopup="menu"
-                  className={cn(
-                    'flex h-[38px] w-7 items-center justify-center rounded-r-full transition-colors',
-                    inServerView ? 'text-velt-accent' : 'text-velt-text-secondary hover:text-velt-text-primary',
-                  )}
-                >
-                  <ChevronDown className={cn('h-4 w-4 transition-transform', menuOpen && 'rotate-180')} aria-hidden="true" />
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={onCreateServer}
-                className="flex min-h-[38px] items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-velt-accent hover:bg-velt-accent/10"
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                Criar servidor
-              </button>
+      {/* Centro: Busca global (Ctrl+K) */}
+      <div className="flex flex-1 justify-center px-1">
+        <button
+          type="button"
+          onClick={onOpenSearch}
+          aria-label="Buscar servidores, salas, amigos (Ctrl+K)"
+          className="flex h-8 w-full max-w-md items-center gap-2 rounded-lg border border-[#1c2b3b] bg-[#0f1722] px-3 text-xs text-[#8ba1b8] transition-colors hover:border-velt-accent/50 hover:text-velt-text-primary"
+        >
+          <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span className="truncate">Buscar servidores, salas, amigos...</span>
+          <kbd className="ml-auto hidden rounded border border-velt-border bg-velt-bg-topbar px-1.5 py-0.5 font-mono text-[10px] text-velt-text-secondary sm:inline">
+            Ctrl+K
+          </kbd>
+        </button>
+      </div>
+
+      {/* Direita: Ação contextual + sinal + perfil + sair */}
+      <div className="flex shrink-0 items-center gap-2">
+        {viewMode === 'friends' && onAddFriend && (
+          <button
+            type="button"
+            onClick={onAddFriend}
+            className="hidden items-center gap-1.5 rounded-lg bg-velt-accent px-3 py-1.5 text-xs font-bold text-[#041016] transition hover:brightness-110 sm:inline-flex"
+          >
+            <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+            Adicionar Amigo
+          </button>
+        )}
+
+        <SignalBars connected={presenceConnected} />
+
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          aria-label="Abrir configurações"
+          title="Configurações"
+          className="flex h-8 w-8 items-center justify-center rounded-lg text-velt-text-secondary transition-colors hover:bg-white/5 hover:text-velt-accent"
+        >
+          <Settings className="h-4 w-4" aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          aria-label={`Perfil de ${user.username}`}
+          title={`${user.username} — Perfil e configurações`}
+          className="relative rounded-full transition-transform hover:scale-105"
+        >
+          <Avatar name={user.username} size={28} src={user.avatarUrl} className="border-velt-bg-topbar" decorative />
+          <span
+            className={cn(
+              'absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-velt-bg-topbar',
+              presenceConnected ? 'bg-velt-success' : 'bg-velt-warning',
             )}
+            aria-hidden="true"
+          />
+        </button>
 
-            {menuOpen && (
-              <div
-                role="menu"
-                aria-label="Seus servidores"
-                className="velt-glass absolute left-0 top-[calc(100%+10px)] z-50 flex w-64 flex-col gap-1 rounded-[20px] p-2 shadow-2xl"
-              >
-                <span className="velt-label px-3 py-1">Seus servidores</span>
-                {servers.map((srv) => {
-                  const selected = srv.id === selectedServer?.id;
-                  const live = srv.id === callServerId;
-                  return (
-                    <button
-                      key={srv.id}
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onSelectServer(srv.id);
-                      }}
-                      className={cn(
-                        'flex min-h-[44px] items-center gap-2.5 rounded-xl px-2.5 text-left text-sm transition-colors',
-                        selected
-                          ? 'bg-velt-accent/12 font-semibold text-velt-accent'
-                          : 'text-velt-text-primary hover:bg-white/[0.05]',
-                      )}
-                    >
-                      <Avatar name={srv.name} size={28} src={srv.iconUrl} decorative />
-                      <span className="min-w-0 flex-1 truncate">{srv.name}</span>
-                      {live && <span className="h-2 w-2 shrink-0 rounded-full bg-velt-live" aria-label="Em chamada" />}
-                      {selected && <Check className="h-4 w-4 shrink-0 text-velt-accent" aria-hidden="true" />}
-                    </button>
-                  );
-                })}
-                <div className="my-1 h-px bg-velt-border" />
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onCreateServer();
-                  }}
-                  className="flex min-h-[40px] items-center gap-2.5 rounded-xl px-3 text-sm font-semibold text-velt-accent hover:bg-velt-accent/10"
-                >
-                  <Plus className="h-4 w-4" aria-hidden="true" />
-                  Criar servidor
-                </button>
-                <Link
-                  to="/entrar"
-                  role="menuitem"
-                  onClick={() => setMenuOpen(false)}
-                  className="flex min-h-[40px] items-center gap-2.5 rounded-xl px-3 text-sm text-velt-text-secondary hover:bg-white/[0.05] hover:text-velt-text-primary"
-                >
-                  <Ticket className="h-4 w-4" aria-hidden="true" />
-                  Entrar com convite
-                </Link>
-              </div>
-            )}
-          </div>
-        </nav>
-
-        <div className="flex flex-1 justify-center px-1">
-          <button
-            type="button"
-            onClick={onOpenSearch}
-            aria-label="Buscar canais, servidores e ações (Ctrl+K)"
-            className="flex min-h-[38px] w-full max-w-[280px] items-center gap-2 rounded-full border border-velt-text-muted/80 bg-velt-bg-primary/70 px-3.5 text-sm text-velt-text-secondary transition-colors hover:border-velt-accent hover:text-velt-text-primary"
-          >
-            <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="truncate">Buscar</span>
-            <kbd className="ml-auto hidden rounded-sm border border-velt-border bg-velt-bg-secondary px-1.5 py-0.5 font-mono text-[11px] text-velt-text-secondary sm:inline">
-              Ctrl K
-            </kbd>
-          </button>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          <SignalBars connected={presenceConnected} />
-
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            aria-label="Abrir configurações"
-            title="Perfil e configurações"
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-transparent text-velt-text-secondary transition-colors hover:border-velt-border hover:bg-velt-bg-primary/60 hover:text-velt-accent"
-          >
-            <Settings className="h-4 w-4" aria-hidden="true" />
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            aria-label={`Perfil de ${user.username}`}
-            title={`${user.username} — Perfil e configurações`}
-            className="rounded-full transition-transform hover:scale-105"
-          >
-            <Avatar name={user.username} size={32} src={user.avatarUrl} decorative />
-          </button>
-
-          <button
-            type="button"
-            onClick={onLogout}
-            aria-label="Sair da conta"
-            title="Sair da conta"
-            className="flex h-9 w-9 items-center justify-center rounded-full text-velt-text-secondary transition-colors hover:bg-velt-error/10 hover:text-velt-error"
-          >
-            <LogOut className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={onLogout}
+          aria-label="Sair da conta"
+          title="Sair da conta"
+          className="flex h-8 w-8 items-center justify-center rounded-lg text-velt-text-secondary transition-colors hover:bg-velt-error/10 hover:text-velt-error"
+        >
+          <LogOut className="h-4 w-4" aria-hidden="true" />
+        </button>
       </div>
     </header>
   );

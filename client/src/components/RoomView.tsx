@@ -1,30 +1,45 @@
 // client/src/components/RoomView.tsx
-import { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, LoaderCircle, MonitorOff, TriangleAlert, Users, X } from 'lucide-react';
+import { Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { KeyboardEvent } from 'react';
+import {
+  ArrowLeft,
+  LoaderCircle,
+  Maximize2,
+  Mic,
+  MicOff,
+  Minimize2,
+  MonitorOff,
+  MonitorUp,
+  TriangleAlert,
+  X,
+} from 'lucide-react';
 
 import { debugLog } from '../lib/debugLog';
+import { cn } from '../lib/utils';
 import { useRoomChat } from '../hooks/useRoomChat';
 import { useScreenShare } from '../hooks/useScreenShare';
 import { useSignaling } from '../hooks/useSignaling';
+import { useVoiceActivity } from '../hooks/useVoiceActivity';
 import { useWebRTC } from '../hooks/useWebRTC';
+import { EMPTY_STATS, useWebRTCStats } from '../hooks/useWebRTCStats';
 import type { MediaStatus } from '../services/mediaRecovery';
+import { MAX_ROOM_USERS } from '../services/roomLimits';
 import { audioHint } from '../services/screenShare';
 import { loadIceServers } from '../services/webrtcConfig';
 import { useVeltCallStore } from '../store/useVeltCallStore';
 import { CloseCode } from '../types/protocol';
-import { ChatToggleButton } from './chat/ChatToggleButton';
+import { ChatComposer } from './chat/ChatComposer';
+import { ChatMessageList } from './chat/ChatMessageList';
 import { ControlsBar } from './ControlsBar';
 import type { PttControls } from './ControlsBar';
+import { ParticipantVolume } from './ParticipantVolume';
+import { QualityIndicator } from './QualityIndicator';
+import { Avatar } from './ui/Avatar';
 import { Button } from './ui/Button';
-import { VeltLogo } from './ui/VeltLogo';
-import { MAX_ROOM_USERS } from '../services/roomLimits';
 import type { GridParticipant } from './VideoGrid';
 
 const VideoGrid = lazy(() =>
   import('./VideoGrid').then((mod) => ({ default: mod.VideoGrid })),
-);
-const ChatPanel = lazy(() =>
-  import('./chat/ChatPanel').then((mod) => ({ default: mod.ChatPanel })),
 );
 
 export interface RoomViewProps {
@@ -84,31 +99,48 @@ interface RemotePeer {
   screen: MediaStream | null;
 }
 
-/** Quanto tempo o aviso "compartilhamento encerrado pelo sistema" fica na tela. */
+type QualityPresetId = '1080p60' | '1080p30' | '720p60';
+
+interface QualityPreset {
+  id: QualityPresetId;
+  optionLabel: string;
+  stageLabel: string;
+  maxBitrate: number;
+  maxFramerate: number;
+}
+
+const QUALITY_PRESETS: readonly QualityPreset[] = [
+  {
+    id: '1080p60',
+    optionLabel: 'Qualidade: 1080p60 (8 Mbps)',
+    stageLabel: '1080p60 • 8.0 Mbps • Direct P2P',
+    maxBitrate: 8_000_000,
+    maxFramerate: 60,
+  },
+  {
+    id: '1080p30',
+    optionLabel: 'Qualidade: 1080p30 (4 Mbps)',
+    stageLabel: '1080p30 • 4.0 Mbps • Direct P2P',
+    maxBitrate: 4_000_000,
+    maxFramerate: 30,
+  },
+  {
+    id: '720p60',
+    optionLabel: 'Qualidade: 720p60 (3 Mbps)',
+    stageLabel: '720p60 • 3.0 Mbps • Direct P2P',
+    maxBitrate: 3_000_000,
+    maxFramerate: 60,
+  },
+];
+
 const ENDED_NOTICE_MS = 6000;
-
-/** Quanto tempo o aviso "fulano foi para outro canal" fica na tela. */
 const MOVED_NOTICE_MS = 4000;
-
-/**
- * Troca de canal sem ninguém na sala nova: nada de mídia para esperar, então o
- * aviso "Migrando..." some pouco depois da confirmação do servidor (um piscar
- * mais curto que isso pareceria falha).
- */
 const EMPTY_ROOM_SETTLE_MS = 400;
-
-/** Teto do aviso "Migrando...": se a mídia de um peer demora mais, a troca já valeu. */
 const TRANSITION_PEER_WAIT_MS = 3000;
-
-/** Teto absoluto, para o aviso nunca ficar preso (ex.: sinalização fora do ar durante a troca). */
 const TRANSITION_HARD_CAP_MS = 8000;
 
 const INITIAL_MEDIA: RemotePeer['media'] = { status: 'connecting', attempt: 0, maxAttempts: 0 };
 
-/**
- * O servidor não diz se a senha estava errada, faltando ou sobrando (sala
- * aberta), de propósito. A mensagem cobre os três casos.
- */
 export const WRONG_PASSWORD_MESSAGE =
   'Senha incorreta. Se a sala não tem senha, deixe o campo em branco.';
 
@@ -117,7 +149,6 @@ function rejectionMessage(code: number | null): string {
     case CloseCode.RoomFull:
       return `A sala está cheia (máximo de ${MAX_ROOM_USERS} participantes).`;
     case CloseCode.DuplicateUser:
-      // Improvável: cada conexão usa um id aleatório novo.
       return 'Conflito de sessão com o servidor. Saia e entre novamente.';
     case CloseCode.InvalidProtocol:
       return 'O servidor recusou os dados de entrada (sala, apelido ou senha inválidos).';
@@ -147,14 +178,127 @@ function updatePeer(
   return new Map(peers).set(id, { ...current, ...patch });
 }
 
-function formatElapsed(seconds: number): string {
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const s = seconds % 60;
-  return [h, m, s].map((v) => String(v).padStart(2, '0')).join(':');
+function usePageVisible(): boolean {
+  const [visible, setVisible] = useState(
+    () => typeof document === 'undefined' || document.visibilityState === 'visible',
+  );
+  useEffect(() => {
+    const update = (): void => setVisible(document.visibilityState === 'visible');
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, []);
+  return visible;
 }
 
-/** Sala: liga os hooks de sinalização/WebRTC à grade de vídeo e à barra de controles. */
+/** Telemetria P2P isolada no cabeçalho para não re-renderizar a sala inteira a cada segundo. */
+const RoomTelemetry = memo(function RoomTelemetry({
+  peerConnection,
+  connected,
+}: {
+  peerConnection: RTCPeerConnection | null;
+  connected: boolean;
+}) {
+  const stats = useWebRTCStats({ peerConnection });
+  return (
+    <QualityIndicator
+      stats={connected ? stats : EMPTY_STATS}
+      variant="telemetry"
+      networkLabel={connected ? 'P2P' : 'Conectando'}
+      showDetails={Boolean(peerConnection)}
+    />
+  );
+});
+
+/** Latência individual de um peer na aba Participantes. */
+const PeerLatencyBadge = memo(function PeerLatencyBadge({
+  peerConnection,
+  isLocal,
+}: {
+  peerConnection?: RTCPeerConnection | null;
+  isLocal: boolean;
+}) {
+  const stats = useWebRTCStats({ peerConnection: isLocal ? null : (peerConnection ?? null) });
+  if (isLocal) {
+    return <span className="font-mono text-[11px] text-[#4ade80]">Local</span>;
+  }
+  if (!peerConnection || stats.latency <= 0) {
+    return <span className="font-mono text-[11px] text-[#8ba1b8]">P2P</span>;
+  }
+  const ms = Math.round(stats.latency);
+  const color = ms <= 40 ? 'text-[#4ade80]' : ms <= 80 ? 'text-[#06d6f0]' : ms <= 150 ? 'text-[#facc15]' : 'text-[#f87171]';
+  return <span className={cn('font-mono text-[11px] tabular-nums', color)}>{ms}ms</span>;
+});
+
+/** Cartão compacto da faixa superior de participantes com anel ciano reativo à voz. */
+const ParticipantStripCard = memo(function ParticipantStripCard({
+  participant,
+  isLocal,
+}: {
+  participant: GridParticipant;
+  isLocal: boolean;
+}) {
+  const live = isLocal || participant.mediaStatus === 'connected' || participant.connectionState === 'connected' || Boolean(participant.stream);
+  const detectedSpeaking = useVoiceActivity({
+    stream: participant.stream,
+    isLocal,
+    peerConnection: participant.peerConnection,
+    enabled: live,
+  });
+  const speaking = detectedSpeaking && !participant.isMuted;
+
+  return (
+    <div
+      data-speaking={speaking || undefined}
+      className={cn(
+        'flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 transition-all duration-200',
+        speaking
+          ? 'border-[#06d6f0] bg-[#0c1824] shadow-[0_0_0_1px_#06d6f0,0_0_18px_rgba(6,214,240,0.28)]'
+          : 'border-[#1a2838] bg-[#0c131d]',
+      )}
+    >
+      <div className="flex min-w-0 items-center gap-2.5">
+        <Avatar
+          name={participant.nickname}
+          size={32}
+          decorative
+          className={cn(
+            'border-[#0c131d] transition-[box-shadow]',
+            speaking && 'ring-2 ring-[#06d6f0]',
+          )}
+        />
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            <span className="truncate text-xs font-semibold text-[#e6f1f8]">
+              {participant.nickname}
+            </span>
+            {participant.screenStream && (
+              <MonitorUp className="h-3 w-3 shrink-0 text-[#06d6f0]" aria-label="Compartilhando tela" />
+            )}
+          </div>
+          {isLocal && (
+            <span className="block text-[10px] text-[#6d849b]">Você</span>
+          )}
+        </div>
+      </div>
+
+      <span
+        className={cn(
+          'flex h-6 w-6 shrink-0 items-center justify-center rounded-lg',
+          participant.isMuted ? 'text-[#f87171]' : 'text-[#4ade80]',
+        )}
+        aria-label={participant.isMuted ? 'Microfone mutado' : 'Microfone ativo'}
+      >
+        {participant.isMuted ? (
+          <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
+        ) : (
+          <Mic className="h-3.5 w-3.5" aria-hidden="true" />
+        )}
+      </span>
+    </div>
+  );
+});
+
+/** Sala de chamada (voz + compartilhamento de tela 1080p60) — layout Cyber Ciano. */
 export function RoomView({
   room,
   nickname,
@@ -180,19 +324,35 @@ export function RoomView({
   onBack,
 }: RoomViewProps) {
   const [peers, setPeers] = useState<Map<string, RemotePeer>>(new Map());
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  useEffect(() => {
-    const started = Date.now();
-    setElapsedSeconds(0);
-    const id = window.setInterval(() => {
-      setElapsedSeconds(Math.floor((Date.now() - started) / 1000));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [room]);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [qualityId, setQualityId] = useState<QualityPresetId>('1080p60');
 
-  // STUN/TURN vêm do servidor (credencial TURN temporária). A sinalização só
-  // abre depois da primeira busca (ou da falha/timeout dela), para os peers já
-  // nascerem com o TURN. A credencial é renovada antes de expirar.
+  const selectedQuality = useMemo(
+    () => QUALITY_PRESETS.find((q) => q.id === qualityId) ?? QUALITY_PRESETS[0],
+    [qualityId],
+  );
+
+  // Fullscreen listener
+  useEffect(() => {
+    const onFsChange = (): void => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const toggleFullscreen = useCallback((): void => {
+    const el = containerRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {});
+    } else if (el.requestFullscreen) {
+      void el.requestFullscreen().catch(() => {});
+    }
+  }, []);
+
+  // STUN/TURN vêm do servidor (credencial TURN temporária).
   const [iceReady, setIceReady] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
@@ -202,7 +362,6 @@ export function RoomView({
         if (controller.signal.aborted) return;
         setIceReady(true);
         if (ttlSeconds > 0) {
-          // Renova com 80% da validade (limitado ao máximo do setTimeout).
           renewTimer = window.setTimeout(load, Math.min(ttlSeconds * 800, 2_147_483_647));
         }
       });
@@ -214,26 +373,46 @@ export function RoomView({
     };
   }, []);
 
-  // O userId é gerado pelo useSignaling e muda a cada (re)conexão.
   const signaling = useSignaling({ room, nickname, password, token, enabled: iceReady });
   const { userId } = signaling;
 
-  // Chat da sala (components/chat): painel lateral no desktop, tela cheia no celular.
-  // Carregado sob demanda na primeira abertura e mantido montado depois (guarda rascunho/scroll).
+  // Painel lateral recolhível com abas Chat / Participantes.
   const chat = useRoomChat(signaling);
-  const [chatOpen, setChatOpen] = useState(false);
-  const [chatMounted, setChatMounted] = useState(false);
+  const [sidePanelOpen, setSidePanelOpen] = useState(true);
+  const [sideTab, setSideTab] = useState<'chat' | 'participants'>('chat');
+  const [chatAtBottom, setChatAtBottom] = useState(true);
+  const pageVisible = usePageVisible();
   const chatToggleRef = useRef<HTMLButtonElement>(null);
-  const openChat = (): void => {
-    setChatMounted(true);
-    setChatOpen(true);
+  const chatInputRef = useRef<HTMLTextAreaElement>(null);
+  const { setViewing } = chat;
+
+  const viewingChat = sidePanelOpen && sideTab === 'chat' && chatAtBottom && pageVisible;
+  useEffect(() => {
+    setViewing(viewingChat);
+  }, [viewingChat, setViewing]);
+  useEffect(() => () => setViewing(false), [setViewing]);
+
+  const toggleSidePanel = (): void => {
+    setSidePanelOpen((prev) => {
+      const next = !prev;
+      if (next && sideTab === 'chat' && window.matchMedia?.('(pointer: fine)').matches) {
+        window.setTimeout(() => chatInputRef.current?.focus(), 0);
+      }
+      return next;
+    });
   };
-  const closeChat = (): void => {
-    setChatOpen(false);
+
+  const closeSidePanel = (): void => {
+    setSidePanelOpen(false);
     chatToggleRef.current?.focus();
   };
 
-  // Senha recusada: volta para a tela de entrada, onde o usuário corrige a senha.
+  const openParticipantsTab = (): void => {
+    setSideTab('participants');
+    setSidePanelOpen(true);
+  };
+
+  // Senha recusada
   const wrongPassword =
     signaling.connectionStatus === 'rejected' && signaling.closeCode === CloseCode.WrongPassword;
   const onWrongPasswordRef = useRef(onWrongPassword);
@@ -242,7 +421,7 @@ export function RoomView({
     if (wrongPassword) onWrongPasswordRef.current?.();
   }, [wrongPassword]);
 
-  // Token recusado: a sessão de login acabou, quem chamou decide (em geral, sair da conta).
+  // Token recusado
   const unauthorized =
     signaling.connectionStatus === 'rejected' && signaling.closeCode === CloseCode.Unauthorized;
   const onUnauthorizedRef = useRef(onUnauthorized);
@@ -251,22 +430,17 @@ export function RoomView({
     if (unauthorized) onUnauthorizedRef.current?.();
   }, [unauthorized]);
 
-  // Compartilhamento de tela. Vive na sala: sair (desmontar) encerra a captura,
-  // inclusive com o seletor nativo ainda aberto.
+  // Compartilhamento de tela
   const share = useScreenShare();
   const { stop: stopShare } = share;
   const screenStream = share.state.stream;
   const isSharing = screenStream !== null;
 
-  // A sala foi recusada (cheia, senha...): nada deve continuar capturando.
   const rejected = signaling.connectionStatus === 'rejected';
   useEffect(() => {
     if (rejected) stopShare();
   }, [rejected, stopShare]);
 
-  // A tela compartilhada não acompanha a troca de canal: quem mostrava a tela
-  // para um canal não a mostra, sem querer, para outro (talvez de outro
-  // servidor). Câmera e microfone seguem como estavam.
   const previousRoomRef = useRef(room);
   useEffect(() => {
     if (previousRoomRef.current === room) return;
@@ -274,7 +448,6 @@ export function RoomView({
     stopShare();
   }, [room, stopShare]);
 
-  // Aviso curto quando alguém sai da sala indo para outro canal (channel_switch).
   const [movedNotice, setMovedNotice] = useState<string | null>(null);
   useEffect(() => {
     if (movedNotice === null) return;
@@ -282,7 +455,6 @@ export function RoomView({
     return () => window.clearTimeout(timer);
   }, [movedNotice]);
 
-  // Aviso de fim pelo sistema/navegador some sozinho.
   const { dismiss: dismissShareNotice } = share;
   const endedBySystem = share.state.endedBy === 'ended';
   useEffect(() => {
@@ -302,7 +474,6 @@ export function RoomView({
       setPeers((prev) => (prev.has(peerId) || screen ? updatePeer(prev, peerId, { screen }) : prev));
     },
     onPeerJoin: (peerId, peerNickname) => {
-      // Uma nova sessão do mesmo peer começa sem stream.
       setPeers((prev) =>
         updatePeer(prev, peerId, {
           nickname: peerNickname,
@@ -332,11 +503,29 @@ export function RoomView({
     },
   });
 
-  // --- Troca de canal: quando o aviso "Migrando..." termina -----------------
-  // A troca começa no clique (App) e termina quando a mídia do canal novo flui:
-  // o primeiro peer conectado, ou, se a sala está vazia, logo depois de o
-  // servidor confirmar. Só vale depois de a troca ter sido vista em andamento
-  // no sinalizador: antes disso `peers` ainda é da sala antiga.
+  // Aplica o preset de qualidade selecionado aos senders de vídeo ativos.
+  useEffect(() => {
+    for (const peerId of peers.keys()) {
+      const pc = getPeerConnection(peerId);
+      if (!pc) continue;
+      for (const sender of pc.getSenders()) {
+        if (sender.track?.kind !== 'video') continue;
+        try {
+          const params = sender.getParameters();
+          if (!params.encodings || params.encodings.length === 0) {
+            params.encodings = [{}];
+          }
+          params.encodings[0].maxBitrate = selectedQuality.maxBitrate;
+          params.encodings[0].maxFramerate = selectedQuality.maxFramerate;
+          void sender.setParameters(params).catch(() => {});
+        } catch {
+          // Alguns navegadores restringem setParameters em estados intermediários.
+        }
+      }
+    }
+  }, [peers, getPeerConnection, selectedQuality, screenStream]);
+
+  // Troca de canal: quando o aviso "Migrando..." termina
   const transition = useVeltCallStore((state) => state.transition);
   const endTransition = useVeltCallStore((state) => state.endTransition);
   const switching = signaling.isSwitching;
@@ -344,7 +533,6 @@ export function RoomView({
   const anyPeerConnected = [...peers.values()].some((peer) => peer.connectionState === 'connected');
   const peerCount = peers.size;
   const transitionStartedAt = transition?.startedAt ?? null;
-  // Início da troca para a qual o sinalizador já esteve "trocando" (identifica a troca).
   const switchSeenRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -377,7 +565,6 @@ export function RoomView({
       userId,
       nickname,
       stream: localStream,
-      // Mostra o que os outros ouvem: com o PTT solto, o quadro local aparece mutado.
       isMuted: !transmitting,
       isCameraOff: !camOn,
       screenStream,
@@ -393,98 +580,118 @@ export function RoomView({
       mediaStatus: peer.media.status,
       recoveryAttempt: peer.media.attempt,
       recoveryMaxAttempts: peer.media.maxAttempts,
-      onRetryMedia: retryPeer, // estável: não quebra o memo do VideoTile
+      onRetryMedia: retryPeer,
       screenStream: peer.screen,
     })),
   ];
 
   const isLiveConnected = iceReady && signaling.connectionStatus === 'connected';
+  const primaryPeerConnection = useMemo(() => {
+    for (const [peerId, peer] of peers.entries()) {
+      if (peer.connectionState === 'connected') return getPeerConnection(peerId);
+    }
+    const firstId = peers.keys().next().value;
+    return firstId ? getPeerConnection(firstId) : null;
+  }, [peers, getPeerConnection]);
+
+  // Faixa superior mostra até 4 cartões + botão "+N Ver mais" quando há mais de 4 participantes.
+  const maxStripVisible = participants.length > 4 ? 4 : participants.length;
+  const visibleStripParticipants = participants.slice(0, maxStripVisible);
+  const hiddenStripCount = participants.length - visibleStripParticipants.length;
+
+  const onSidePanelKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      closeSidePanel();
+    }
+  };
 
   return (
-    <div className="velt-ambient relative flex h-full min-h-0 flex-col">
-      {/* HUD flutuante em pílulas de vidro (Tela 3 · v4) */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 pb-1 pt-3 sm:px-4">
-        <div className="flex min-w-0 items-center gap-2">
-          {!focusMode &&
-            (onBack ? (
-              <button
-                type="button"
-                onClick={onBack}
-                aria-label="Voltar ao servidor mantendo a chamada"
-                className="velt-glass flex min-h-control-sm max-w-[300px] items-center gap-1.5 rounded-full px-3.5 text-left transition-colors hover:border-velt-accent"
-              >
-                <ChevronLeft className="h-4 w-4 shrink-0 text-velt-text-secondary" aria-hidden="true" />
-                <VeltLogo variant="glyph" size={18} decorative />
-                <span className="truncate font-display text-sm font-bold text-velt-text-primary" title={roomLabel ?? room}>
-                  {roomLabel ?? room}
-                </span>
-              </button>
-            ) : (
-              <div className="velt-glass flex min-h-control-sm max-w-[300px] items-center gap-2 rounded-full px-3.5">
-                <VeltLogo variant="glyph" size={18} decorative />
-                <span className="truncate font-display text-sm font-bold text-velt-text-primary" title={roomLabel ?? room}>
-                  {roomLabel ?? room}
-                </span>
-              </div>
-            ))}
-        </div>
-
-        <div
-          role="status"
-          className={
-            isLiveConnected
-              ? 'velt-glass flex min-h-control-sm items-center gap-2 rounded-full border-velt-live px-3.5 text-velt-live'
-              : 'velt-glass flex min-h-control-sm items-center gap-2 rounded-full border-velt-accent/60 px-3.5 text-velt-accent'
-          }
-        >
-          <span
-            aria-hidden="true"
-            className={
-              isLiveConnected
-                ? 'h-2 w-2 shrink-0 rounded-full bg-velt-live'
-                : 'h-2 w-2 shrink-0 animate-pulse rounded-full bg-velt-accent'
-            }
-          />
-          <span className="font-mono text-xs font-bold tracking-[0.08em]">
-            {isLiveConnected ? 'AO VIVO' : 'CONECTANDO'}
-          </span>
-          {isLiveConnected && <span className="velt-data text-velt-live">{formatElapsed(elapsedSeconds)}</span>}
-        </div>
-
-        <div className="flex shrink-0 items-center gap-2">
-          {!focusMode && (
-            <span
-              className="velt-glass flex min-h-control-sm items-center gap-1.5 rounded-full px-3.5 text-sm text-velt-text-primary"
-              aria-label={`${participants.length} de ${MAX_ROOM_USERS} participantes`}
+    <div
+      ref={containerRef}
+      className="relative flex h-full min-h-0 flex-col bg-[#070b10] text-[#e6f1f8]"
+    >
+      {/* Header compacto da sala com telemetria P2P, seletor de qualidade e tela cheia */}
+      <header className="flex min-h-[3rem] shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#15212e] bg-[#0a1017] px-3 py-1.5 sm:px-4">
+        <div className="flex min-w-0 items-center gap-2.5">
+          {!focusMode && onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="Voltar ao hub mantendo a chamada"
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#8ba1b8] transition-colors hover:bg-white/5 hover:text-[#e6f1f8]"
             >
-              <Users className="h-4 w-4 text-velt-text-secondary" aria-hidden="true" />
-              <span className="velt-data">
-                {participants.length}/{MAX_ROOM_USERS}
-              </span>
-            </span>
+              <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Hub</span>
+            </button>
           )}
-          <div className="velt-glass flex min-h-control-sm items-center rounded-full px-1">
-            <ChatToggleButton
-              ref={chatToggleRef}
-              open={chatOpen}
-              unread={chat.unread}
-              onToggle={() => (chatOpen ? closeChat() : openChat())}
-              panelId="velt-chat-panel"
+
+          <div className="flex min-w-0 items-center gap-2 text-sm font-semibold">
+            <span
+              aria-hidden="true"
+              className={cn(
+                'h-2.5 w-2.5 shrink-0 rounded-full',
+                isLiveConnected ? 'bg-[#f97316] shadow-[0_0_8px_rgba(249,115,22,0.7)]' : 'animate-pulse bg-[#06d6f0]',
+              )}
             />
+            <span className="truncate" title={roomLabel ?? room}>
+              {roomLabel ?? room}
+            </span>
+            {!focusMode && (
+              <span
+                className="shrink-0 rounded bg-[#13202e] px-2 py-0.5 font-mono text-xs tabular-nums text-[#9db2c7]"
+                aria-label={`${participants.length} de ${MAX_ROOM_USERS} participantes`}
+              >
+                {participants.length} / {MAX_ROOM_USERS}
+              </span>
+            )}
           </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2 text-xs">
+          <RoomTelemetry peerConnection={primaryPeerConnection} connected={isLiveConnected} />
+
+          {!focusMode && (
+            <select
+              aria-label="Qualidade da transmissão"
+              value={qualityId}
+              onChange={(e) => setQualityId(e.target.value as QualityPresetId)}
+              className="hidden cursor-pointer rounded-lg border border-[#1f3247] bg-[#0f1824] px-2.5 py-1 text-xs text-[#e6f1f8] outline-none transition-colors hover:border-[#06d6f0]/50 focus-visible:border-[#06d6f0] sm:block"
+            >
+              {QUALITY_PRESETS.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.optionLabel}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            aria-label={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
+            title={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#1f3247] bg-[#0f1824] text-[#9db2c7] transition-colors hover:border-[#06d6f0]/60 hover:text-[#e6f1f8]"
+          >
+            {isFullscreen ? (
+              <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+          </button>
         </div>
       </header>
 
-      {/* Região "polite" sempre montada: leitores de tela anunciam o texto quando ele aparece. */}
+      {/* Avisos de status (migração, troca de canal, erros, fim de captura) */}
       <div role="status" aria-live="polite" className="empty:hidden">
         {transition && (
-          <div className="velt-glass mx-4 mt-2 flex animate-fade-in items-center gap-3 rounded-full px-4 py-2 text-sm text-velt-text-secondary motion-reduce:animate-none">
-            <LoaderCircle className="h-4 w-4 shrink-0 animate-spin text-velt-accent motion-reduce:animate-none" aria-hidden="true" />
+          <div className="mx-4 mt-2 flex items-center gap-2.5 rounded-xl border border-[#192b3d] bg-[#0c131d] px-3.5 py-2 text-xs text-[#9db2c7]">
+            <LoaderCircle className="h-4 w-4 shrink-0 animate-spin text-[#06d6f0] motion-reduce:animate-none" aria-hidden="true" />
             <span className="min-w-0 truncate">Migrando para o canal {transition.channelName}...</span>
           </div>
         )}
         {!transition && movedNotice && (
-          <div className="velt-glass mx-4 mt-2 flex animate-fade-in items-center gap-3 rounded-full px-4 py-2 text-sm text-velt-text-secondary motion-reduce:animate-none">
+          <div className="mx-4 mt-2 flex items-center gap-2.5 rounded-xl border border-[#192b3d] bg-[#0c131d] px-3.5 py-2 text-xs text-[#9db2c7]">
             <span className="min-w-0 truncate">{movedNotice}</span>
           </div>
         )}
@@ -493,11 +700,11 @@ export function RoomView({
       {signaling.connectionStatus === 'rejected' && (
         <div
           role="alert"
-          className="mx-4 mt-3 flex items-center gap-3 rounded-sm border border-velt-error/40 bg-velt-error/10 px-4 py-3 text-sm text-velt-error"
+          className="mx-4 mt-2.5 flex items-center gap-3 rounded-xl border border-velt-error/40 bg-velt-error/10 px-4 py-2.5 text-xs text-velt-error"
         >
           <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span className="flex-1">{rejectionMessage(signaling.closeCode)}</span>
-          <Button size="sm" shape="cut" onClick={onLeave}>
+          <Button size="sm" onClick={onLeave}>
             Voltar
           </Button>
         </div>
@@ -506,11 +713,11 @@ export function RoomView({
       {share.state.error && (
         <div
           role="alert"
-          className="mx-4 mt-3 flex items-center gap-3 rounded-sm border border-velt-error/40 bg-velt-error/10 px-4 py-3 text-sm text-velt-error"
+          className="mx-4 mt-2.5 flex items-center gap-3 rounded-xl border border-velt-error/40 bg-velt-error/10 px-4 py-2.5 text-xs text-velt-error"
         >
           <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span className="flex-1">{share.state.error}</span>
-          <button type="button" onClick={share.dismiss} aria-label="Fechar aviso" className="rounded-sm p-1 hover:bg-velt-error/10">
+          <button type="button" onClick={share.dismiss} aria-label="Fechar aviso" className="rounded p-1 hover:bg-velt-error/10">
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
@@ -519,37 +726,183 @@ export function RoomView({
       {endedBySystem && (
         <div
           role="status"
-          className="velt-glass mx-4 mt-3 flex items-center gap-3 rounded-sm px-4 py-3 text-sm text-velt-text-secondary"
+          className="mx-4 mt-2.5 flex items-center gap-3 rounded-xl border border-[#192b3d] bg-[#0c131d] px-4 py-2.5 text-xs text-[#9db2c7]"
         >
-          <MonitorOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <MonitorOff className="h-4 w-4 shrink-0 text-[#06d6f0]" aria-hidden="true" />
           <span className="flex-1">O compartilhamento de tela foi encerrado pelo navegador ou pelo sistema.</span>
-          <button type="button" onClick={share.dismiss} aria-label="Fechar aviso" className="rounded-sm p-1 hover:bg-velt-bg-primary">
+          <button type="button" onClick={share.dismiss} aria-label="Fechar aviso" className="rounded p-1 hover:bg-white/5">
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
       )}
 
-      {/* pb reserva o espaço do dock flutuante. */}
-      <div className="flex min-h-0 flex-1 pb-24 sm:pb-28">
+      {/* Faixa horizontal superior de participantes */}
+      {!focusMode && (
+        <section
+          aria-label="Participantes na sala"
+          className="grid shrink-0 grid-cols-2 gap-2.5 px-4 pb-1 pt-3 sm:grid-cols-5"
+        >
+          {visibleStripParticipants.map((p) => (
+            <ParticipantStripCard
+              key={p.userId}
+              participant={p}
+              isLocal={p.userId === userId}
+            />
+          ))}
+          {hiddenStripCount > 0 && (
+            <button
+              type="button"
+              onClick={openParticipantsTab}
+              className="flex flex-col items-center justify-center rounded-xl border border-[#1a2838] bg-[#0a1018] px-3 py-2 text-xs text-[#8ba1b8] transition-colors hover:border-[#06d6f0]/50 hover:bg-white/5"
+            >
+              <span className="text-sm font-bold text-[#e6f1f8]">+{hiddenStripCount}</span>
+              <span>Ver mais</span>
+            </button>
+          )}
+        </section>
+      )}
+
+      {/* Palco principal + Painel lateral recolhível (Chat / Participantes) */}
+      <div className="flex min-h-0 flex-1 gap-3 px-4 pb-3 pt-2">
         <main className="min-h-0 min-w-0 flex-1">
           <Suspense
             fallback={
-              <div className="flex h-full items-center justify-center gap-2 text-sm text-velt-text-secondary" role="status">
-                <LoaderCircle className="h-4 w-4 animate-spin text-velt-accent" aria-hidden="true" />
-                Carregando grade de vídeo...
+              <div className="flex h-full items-center justify-center gap-2 rounded-2xl border border-[#192b3d] bg-[#0a111a] text-sm text-[#8ba1b8]" role="status">
+                <LoaderCircle className="h-4 w-4 animate-spin text-[#06d6f0]" aria-hidden="true" />
+                Carregando palco da chamada...
               </div>
             }
           >
-            <VideoGrid participants={participants} localUserId={userId} audioOutputId={audioOutputId} />
+            <VideoGrid
+              participants={participants}
+              localUserId={userId}
+              audioOutputId={audioOutputId}
+              qualityHint={selectedQuality.stageLabel}
+            />
           </Suspense>
         </main>
-        {chatMounted && (
-          <Suspense fallback={null}>
-            <ChatPanel id="velt-chat-panel" chat={chat} open={chatOpen} onClose={closeChat} />
-          </Suspense>
-        )}
+
+        {/* Painel Lateral da Chamada (Chat / Participantes) */}
+        <aside
+          id="velt-call-side-panel"
+          aria-label="Painel lateral da chamada"
+          hidden={!sidePanelOpen}
+          onKeyDown={onSidePanelKeyDown}
+          className={cn(
+            'flex flex-col overflow-hidden border-[#172433] bg-[#0a111a]',
+            'fixed inset-0 z-50 h-dvh',
+            'lg:static lg:z-auto lg:h-auto lg:w-72 lg:shrink-0 lg:rounded-2xl lg:border xl:w-80',
+            !sidePanelOpen && 'hidden',
+          )}
+        >
+          {/* Abas Chat / Participantes */}
+          <div className="flex shrink-0 items-center border-b border-[#172433] text-xs font-semibold">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sideTab === 'chat'}
+              onClick={() => setSideTab('chat')}
+              className={cn(
+                'flex flex-1 items-center justify-center gap-1.5 border-b-2 py-2.5 transition-colors',
+                sideTab === 'chat'
+                  ? 'border-[#06d6f0] text-[#06d6f0]'
+                  : 'border-transparent text-[#8ba1b8] hover:text-[#e6f1f8]',
+              )}
+            >
+              <span>Chat</span>
+              {chat.unread > 0 && sideTab !== 'chat' && (
+                <span className="rounded-full bg-[#06d6f0] px-1.5 py-0.2 font-mono text-[10px] font-bold text-[#041016]">
+                  {chat.unread > 99 ? '99+' : chat.unread}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sideTab === 'participants'}
+              onClick={() => setSideTab('participants')}
+              className={cn(
+                'flex flex-1 items-center justify-center gap-1.5 border-b-2 py-2.5 transition-colors',
+                sideTab === 'participants'
+                  ? 'border-[#06d6f0] text-[#06d6f0]'
+                  : 'border-transparent text-[#8ba1b8] hover:text-[#e6f1f8]',
+              )}
+            >
+              <span>Participantes ({participants.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={closeSidePanel}
+              aria-label="Fechar painel lateral"
+              className="mr-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#8ba1b8] transition-colors hover:bg-white/5 hover:text-[#e6f1f8] lg:hidden"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          {/* Conteúdo da aba Chat (mantido montado para preservar rascunho/scroll) */}
+          <div className={cn('min-h-0 flex-1 flex-col', sideTab === 'chat' ? 'flex' : 'hidden')}>
+            <ChatMessageList
+              entries={chat.entries}
+              unread={chat.unread}
+              active={sidePanelOpen && sideTab === 'chat'}
+              onAtBottomChange={setChatAtBottom}
+              onRetry={chat.retry}
+              onDiscard={chat.discard}
+            />
+            <ChatComposer
+              ref={chatInputRef}
+              onSend={chat.send}
+              connected={chat.connected}
+              closed={chat.closed}
+            />
+          </div>
+
+          {/* Conteúdo da aba Participantes (com ping P2P e controle de volume por peer) */}
+          {sideTab === 'participants' && (
+            <div className="flex-1 space-y-2 overflow-y-auto p-3 text-xs">
+              {participants.map((p) => {
+                const isLocal = p.userId === userId;
+                return (
+                  <div
+                    key={p.userId}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-[#152232] bg-[#0f1924] px-2.5 py-2"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Avatar name={p.nickname} size={24} decorative className="border-[#0f1924]" />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate font-medium text-[#e6f1f8]">
+                            {p.nickname}
+                            {isLocal ? ' (Você)' : ''}
+                          </span>
+                          {p.screenStream && (
+                            <span className="rounded bg-[#06d6f0]/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#06d6f0]">
+                              Stream
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <PeerLatencyBadge peerConnection={p.peerConnection} isLocal={isLocal} />
+                      {!isLocal && <ParticipantVolume nickname={p.nickname} />}
+                      {p.isMuted && (
+                        <MicOff className="h-3.5 w-3.5 text-[#f87171]" aria-label="Microfone mutado" />
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </aside>
       </div>
 
+      {/* Dock centralizado de controles */}
       <ControlsBar
         isMuted={!micOn}
         isCameraOff={!camOn}
@@ -567,6 +920,11 @@ export function RoomView({
         onReplaceScreenShare={share.supported ? () => void share.start() : undefined}
         screenSharePicking={share.state.status === 'picking'}
         screenShareHint={audioHint(share.audio)}
+        chatOpen={sidePanelOpen}
+        chatUnread={chat.unread}
+        onToggleChat={toggleSidePanel}
+        chatPanelId="velt-call-side-panel"
+        chatToggleRef={chatToggleRef}
       />
     </div>
   );

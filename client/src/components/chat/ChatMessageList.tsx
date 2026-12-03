@@ -108,7 +108,7 @@ export function ChatMessageList({ entries, unread, active, onAtBottomChange, onR
   }, []);
 
   return (
-    <div className="relative min-h-0 flex-1">
+    <div className="relative min-h-0 flex-1 bg-[#0a111a]">
       <div
         ref={scrollRef}
         onScroll={onScroll}
@@ -118,10 +118,10 @@ export function ChatMessageList({ entries, unread, active, onAtBottomChange, onR
         aria-relevant="additions"
         tabIndex={0}
         data-testid="chat-log"
-        className="h-full overflow-y-auto overscroll-contain px-3 py-3 [overflow-anchor:auto] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-velt-accent/50"
+        className="h-full overflow-y-auto overscroll-contain px-3 py-3 [overflow-anchor:auto] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#06d6f0]/50"
       >
         {entries.length === 0 ? (
-          <p className="mx-auto mt-6 max-w-[16rem] text-center text-sm text-velt-text-muted">
+          <p className="mx-auto mt-6 max-w-[16rem] text-center text-xs text-[#6d849b]">
             Nenhuma mensagem ainda. As mensagens ficam só enquanto você estiver na sala.
           </p>
         ) : (
@@ -131,10 +131,10 @@ export function ChatMessageList({ entries, unread, active, onAtBottomChange, onR
                 <li key={entry.id} className="my-2 flex justify-center">
                   <span
                     className={cn(
-                      'max-w-full rounded-full px-3 py-1 text-center text-xs [overflow-wrap:anywhere]',
+                      'max-w-full rounded-full px-3 py-1 text-center text-[11px] [overflow-wrap:anywhere]',
                       entry.tone === 'warning'
                         ? 'bg-velt-warning/10 text-velt-warning'
-                        : 'bg-velt-bg-secondary text-velt-text-muted',
+                        : 'bg-[#111c29] text-[#8ba1b8]',
                     )}
                   >
                     {entry.text}{' '}
@@ -161,7 +161,7 @@ export function ChatMessageList({ entries, unread, active, onAtBottomChange, onR
         <button
           type="button"
           onClick={() => scrollToBottom(true)}
-          className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-velt-accent/40 bg-velt-bg-secondary px-3 py-1.5 text-xs font-medium text-velt-accent shadow-md transition-colors hover:bg-velt-accent-glow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-velt-accent"
+          className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-[#06d6f0]/40 bg-[#0c1824] px-3 py-1.5 text-xs font-medium text-[#06d6f0] shadow-md transition-colors hover:bg-[#102233] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#06d6f0]"
         >
           <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
           {unread > 0 ? `${unread} ${unread === 1 ? 'nova mensagem' : 'novas mensagens'}` : 'Ir para o fim'}
@@ -183,7 +183,7 @@ const MessageItem = memo(function MessageItem({ entry, groupStart, onRetry, onDi
     <time
       dateTime={new Date(entry.at).toISOString()}
       title={fullDate.format(entry.at)}
-      className="font-mono text-[10px] tabular-nums text-velt-text-muted"
+      className="font-mono text-[10px] tabular-nums text-[#5c7288]"
     >
       {formatChatTime(entry.at)}
     </time>
@@ -200,7 +200,7 @@ const MessageItem = memo(function MessageItem({ entry, groupStart, onRetry, onDi
             data-testid="chat-author"
             className={cn(
               'truncate text-xs font-semibold',
-              entry.own ? 'text-velt-accent' : 'text-velt-text-primary',
+              entry.own ? 'text-[#06d6f0]' : 'text-[#e6f1f8]',
             )}
           >
             {entry.author}
@@ -211,26 +211,26 @@ const MessageItem = memo(function MessageItem({ entry, groupStart, onRetry, onDi
       <div
         data-testid="chat-bubble"
         className={cn(
-          'max-w-[85%] overflow-hidden whitespace-pre-wrap rounded-lg px-3 py-2 text-sm leading-relaxed [overflow-wrap:anywhere]',
+          'max-w-[85%] overflow-hidden whitespace-pre-wrap rounded-xl px-3 py-2 text-xs leading-relaxed [overflow-wrap:anywhere]',
           entry.own
-            ? 'rounded-tr-sm border border-velt-accent/25 bg-velt-accent/10 text-velt-text-primary'
-            : 'rounded-tl-sm border border-velt-border bg-velt-bg-secondary text-velt-text-primary',
+            ? 'rounded-tr-sm border border-[#06d6f0]/25 bg-[#06d6f0]/[0.12] text-[#e6f1f8]'
+            : 'rounded-tl-sm border border-[#172433] bg-[#0c131d] text-[#d6e4f0]',
           entry.status === 'pending' && 'opacity-70',
           entry.status === 'failed' && 'border-velt-error/40 bg-velt-error/10',
         )}
       >
         {entry.text}
-        {entry.truncated && <span className="ml-1 text-xs italic text-velt-text-muted">(mensagem cortada)</span>}
+        {entry.truncated && <span className="ml-1 text-[11px] italic text-[#6d849b]">(mensagem cortada)</span>}
       </div>
 
       {entry.own && entry.status === 'pending' && (
-        <span className="mt-0.5 flex items-center gap-1 px-1 text-[11px] text-velt-text-muted">
+        <span className="mt-0.5 flex items-center gap-1 px-1 text-[11px] text-[#6d849b]">
           <Clock className="h-3 w-3" aria-hidden="true" />
           Enviando…
         </span>
       )}
       {entry.own && entry.status === 'sent' && (
-        <span className="mt-0.5 flex items-center gap-1 px-1 text-[11px] text-velt-text-muted" title="Entregue ao servidor da sala">
+        <span className="mt-0.5 flex items-center gap-1 px-1 text-[11px] text-[#6d849b]" title="Entregue ao servidor da sala">
           <Check className="h-3 w-3" aria-hidden="true" />
           <span className="sr-only">Enviada</span>
         </span>
@@ -242,14 +242,14 @@ const MessageItem = memo(function MessageItem({ entry, groupStart, onRetry, onDi
           <button
             type="button"
             onClick={() => onRetry(entry.id)}
-            className="rounded-sm font-medium underline underline-offset-2 hover:text-velt-text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-velt-accent"
+            className="rounded-sm font-medium underline underline-offset-2 hover:text-[#e6f1f8] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06d6f0]"
           >
             Tentar de novo
           </button>
           <button
             type="button"
             onClick={() => onDiscard(entry.id)}
-            className="rounded-sm text-velt-text-muted underline underline-offset-2 hover:text-velt-text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-velt-accent"
+            className="rounded-sm text-[#6d849b] underline underline-offset-2 hover:text-[#e6f1f8] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#06d6f0]"
           >
             Descartar
           </button>

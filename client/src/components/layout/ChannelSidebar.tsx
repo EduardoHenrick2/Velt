@@ -1,11 +1,9 @@
 // client/src/components/layout/ChannelSidebar.tsx
 import type { ReactNode } from 'react';
-import { Hash, LoaderCircle, LogOut, Settings, UserPlus, Volume2 } from 'lucide-react';
+import { ArrowLeft, Hash, LoaderCircle, LogOut, Settings, UserPlus, Volume2 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import type { AuthUser, Channel, ServerSummary } from '../../types/api';
 import { Avatar } from '../ui/Avatar';
-import { Button } from '../ui/Button';
-import { Chip } from '../ui/Chip';
 
 export interface ChannelSidebarProps {
   server: ServerSummary | null;
@@ -23,40 +21,32 @@ export interface ChannelSidebarProps {
   onOpenSettings?: () => void;
   /** Abre o modal de convites. Só vem para dono e admins: sem ele, o botão não aparece. */
   onInvite?: () => void;
+  /** Ação opcional para voltar ao hub do servidor. */
+  onBackToHub?: () => void;
   /** Lista de membros online, abaixo dos canais. */
   membersSlot?: ReactNode;
   /** Painel da chamada em andamento, acima do painel da conta. Aparece em qualquer servidor. */
   callSlot?: ReactNode;
 }
 
-function ChannelGroup({
-  number,
-  label,
+function TextChannelGroup({
   channels,
   selectedChannelId,
-  callChannelId,
   onSelect,
 }: {
-  number: string;
-  label: string;
   channels: Channel[];
   selectedChannelId: string | null;
-  callChannelId: string | null;
   onSelect: (channel: Channel) => void;
 }) {
   if (channels.length === 0) return null;
   return (
-    <section aria-label={label} className="flex flex-col gap-0.5">
-      <h2 className="flex items-center gap-2 px-2 pb-1 pt-3 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-velt-text-secondary">
-        <span className="text-velt-accent">{number}</span>
-        <span>{label}</span>
-        <span className="h-px flex-1 bg-velt-border" aria-hidden="true" />
+    <section aria-label="Canais de texto" className="space-y-1">
+      <h2 className="px-2 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-[#5c7288]">
+        Canais de Texto
       </h2>
-      <ul className="flex flex-col gap-0.5">
+      <ul className="space-y-1">
         {channels.map((channel) => {
           const selected = channel.id === selectedChannelId;
-          const inCall = channel.id === callChannelId;
-          const Icon = channel.type === 'voice' ? Volume2 : Hash;
           return (
             <li key={channel.id}>
               <button
@@ -64,18 +54,21 @@ function ChannelGroup({
                 onClick={() => onSelect(channel)}
                 aria-current={selected ? 'page' : undefined}
                 className={cn(
-                  'flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors duration-150 motion-reduce:transition-none',
+                  'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors duration-150 motion-reduce:transition-none',
                   selected
-                    ? 'bg-velt-accent/15 font-semibold text-velt-text-primary'
-                    : 'text-velt-text-secondary hover:bg-velt-bg-primary/70 hover:text-velt-text-primary',
+                    ? 'bg-[#06d6f0]/[0.12] text-[#06d6f0]'
+                    : 'text-[#9db2c7] hover:bg-white/5 hover:text-[#e6f1f8]',
                 )}
               >
-                <Icon className={cn('h-4 w-4 shrink-0', selected && 'text-velt-accent')} aria-hidden="true" />
-                <span className="min-w-0 flex-1 truncate">{channel.name}</span>
-                {inCall && (
-                  <Chip variant="live" size="sm" role="status" className="px-2 py-0 text-[10px]">
-                    AO VIVO
-                  </Chip>
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <Hash
+                    className={cn('h-3.5 w-3.5 shrink-0', selected ? 'text-[#06d6f0]' : 'text-[#5c7288]')}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">{channel.name}</span>
+                </span>
+                {selected && (
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#06d6f0]" aria-hidden="true" />
                 )}
               </button>
             </li>
@@ -86,7 +79,70 @@ function ChannelGroup({
   );
 }
 
-/** Coluna do meio: canais de voz e de texto numerados (v4), presença e painel da conta. */
+function VoiceChannelGroup({
+  channels,
+  selectedChannelId,
+  callChannelId,
+  onSelect,
+}: {
+  channels: Channel[];
+  selectedChannelId: string | null;
+  callChannelId: string | null;
+  onSelect: (channel: Channel) => void;
+}) {
+  if (channels.length === 0) return null;
+  return (
+    <section aria-label="Canais de voz" className="space-y-1 border-t border-[#15212e] pt-3">
+      <h2 className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[#5c7288]">
+        Canais de Voz
+      </h2>
+      <ul className="space-y-1">
+        {channels.map((channel) => {
+          const selected = channel.id === selectedChannelId;
+          const inCall = channel.id === callChannelId;
+          return (
+            <li key={channel.id}>
+              <button
+                type="button"
+                onClick={() => onSelect(channel)}
+                aria-current={selected ? 'page' : undefined}
+                className={cn(
+                  'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors duration-150 motion-reduce:transition-none',
+                  inCall
+                    ? 'bg-[#0c1926] text-[#e6f1f8] ring-1 ring-[#06d6f0]/25 hover:bg-[#102233]'
+                    : selected
+                      ? 'bg-[#06d6f0]/[0.12] text-[#06d6f0]'
+                      : 'text-[#8ba1b8] hover:bg-white/5 hover:text-[#e6f1f8]',
+                )}
+              >
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <Volume2
+                    className={cn(
+                      'h-3.5 w-3.5 shrink-0',
+                      inCall ? 'text-[#06d6f0]' : selected ? 'text-[#06d6f0]' : 'text-[#5c7288]',
+                    )}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">{channel.name}</span>
+                </span>
+                {inCall && (
+                  <span
+                    role="status"
+                    className="shrink-0 rounded bg-[#f97316] px-1.5 py-0.5 text-[10px] font-bold leading-none text-[#090e15]"
+                  >
+                    AO VIVO
+                  </span>
+                )}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/** Mini-sidebar contextual do servidor: canais de texto, canais de voz, presença e conta. */
 export function ChannelSidebar({
   server,
   channels,
@@ -99,65 +155,73 @@ export function ChannelSidebar({
   onLogout,
   onOpenSettings,
   onInvite,
+  onBackToHub,
   membersSlot,
   callSlot,
 }: ChannelSidebarProps) {
-  const voice = channels.filter((c) => c.type === 'voice');
   const text = channels.filter((c) => c.type === 'text');
+  const voice = channels.filter((c) => c.type === 'voice');
+  const serverInitial = (server?.name?.trim()[0] ?? 'V').toUpperCase();
 
   return (
     <aside
       aria-label="Canais"
-      className="flex w-56 shrink-0 flex-col border-r border-velt-border bg-velt-bg-secondary/90 md:w-64"
+      className="flex w-56 shrink-0 flex-col border-r border-[#15212e] bg-[#090e15] text-[#e6f1f8] md:w-60"
     >
-      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-velt-border px-3.5">
-        <h1 className="min-w-0 flex-1 truncate font-display text-lg font-bold tracking-tight" title={server?.name}>
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[#15212e] bg-[#0a1017] px-3">
+        {onBackToHub && (
+          <button
+            type="button"
+            onClick={onBackToHub}
+            aria-label="Voltar ao hub do servidor"
+            title="Voltar ao hub"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#8ba1b8] transition-colors hover:bg-white/5 hover:text-[#e6f1f8]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
+        <span
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#06d6f0]/15 text-xs font-bold text-[#06d6f0]"
+          aria-hidden="true"
+        >
+          {serverInitial}
+        </span>
+        <h1 className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight text-[#e6f1f8]" title={server?.name}>
           {server ? server.name : 'Velt'}
         </h1>
         {server && onInvite && (
-          <Button
-            variant="outline"
-            size="sm"
-            shape="cut"
+          <button
+            type="button"
             onClick={onInvite}
             aria-label="Convidar pessoas"
             title="Convidar pessoas"
-            className="h-8 shrink-0 px-2.5 text-xs text-velt-accent"
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-[#22384f] bg-[#0f1b28] px-2 text-[11px] font-medium text-[#06d6f0] transition-colors hover:border-[#06d6f0]/40 hover:bg-white/5"
           >
-            <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
-            Convidar
-          </Button>
+            <UserPlus className="h-3 w-3" aria-hidden="true" />
+            <span>Convidar</span>
+          </button>
         )}
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-        {!server && <p className="px-2 pt-4 text-sm text-velt-text-secondary">Escolha um servidor ao lado.</p>}
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+        {!server && <p className="px-2 pt-2 text-xs text-[#8ba1b8]">Escolha um servidor ao lado.</p>}
         {server && isLoading && (
-          <p className="flex items-center gap-2 px-2 pt-4 text-sm text-velt-text-secondary" role="status">
-            <LoaderCircle className="h-4 w-4 animate-spin text-velt-accent" aria-hidden="true" />
+          <p className="flex items-center gap-2 px-2 pt-2 text-xs text-[#8ba1b8]" role="status">
+            <LoaderCircle className="h-3.5 w-3.5 animate-spin text-[#06d6f0]" aria-hidden="true" />
             Carregando canais...
           </p>
         )}
         {server && error && (
-          <p role="alert" className="px-2 pt-4 text-sm text-velt-error">
+          <p role="alert" className="px-2 pt-2 text-xs text-velt-error">
             {error}
           </p>
         )}
         {server && !isLoading && !error && channels.length === 0 && (
-          <p className="px-2 pt-4 text-sm text-velt-text-secondary">Este servidor ainda não tem canais.</p>
+          <p className="px-2 pt-2 text-xs text-[#8ba1b8]">Este servidor ainda não tem canais.</p>
         )}
-        <ChannelGroup
-          number="01"
-          label="Canais de voz"
+        <TextChannelGroup channels={text} selectedChannelId={selectedChannelId} onSelect={onSelect} />
+        <VoiceChannelGroup
           channels={voice}
-          selectedChannelId={selectedChannelId}
-          callChannelId={callChannelId}
-          onSelect={onSelect}
-        />
-        <ChannelGroup
-          number="02"
-          label="Canais de texto"
-          channels={text}
           selectedChannelId={selectedChannelId}
           callChannelId={callChannelId}
           onSelect={onSelect}
@@ -165,14 +229,20 @@ export function ChannelSidebar({
       </div>
 
       {server && membersSlot && (
-        <div className="flex max-h-[45%] min-h-0 shrink-0 flex-col border-t border-velt-border">{membersSlot}</div>
+        <div className="flex max-h-[42%] min-h-0 shrink-0 flex-col border-t border-[#15212e]">{membersSlot}</div>
       )}
 
       {callSlot}
 
-      <footer className="flex h-14 shrink-0 items-center gap-2 border-t border-velt-border bg-velt-bg-primary/90 px-3">
-        <Avatar name={user.username} size={32} src={user.avatarUrl} decorative />
-        <span className="min-w-0 flex-1 truncate text-sm font-semibold" title={user.email}>
+      <footer className="flex h-14 shrink-0 items-center gap-2 border-t border-[#15212e] bg-[#090e15] px-3">
+        <span className="relative inline-flex shrink-0">
+          <Avatar name={user.username} size={32} src={user.avatarUrl} decorative />
+          <span
+            className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#090e15] bg-[#22c55e]"
+            aria-hidden="true"
+          />
+        </span>
+        <span className="min-w-0 flex-1 truncate text-xs font-semibold text-[#e6f1f8]" title={user.email}>
           {user.username}
         </span>
         {onOpenSettings && (
@@ -181,7 +251,7 @@ export function ChannelSidebar({
             onClick={onOpenSettings}
             aria-label="Configurações"
             title="Perfil e configurações"
-            className="rounded-md p-2 text-velt-text-secondary transition-colors duration-150 hover:bg-velt-bg-secondary hover:text-velt-accent"
+            className="rounded-lg p-1.5 text-[#8ba1b8] transition-colors duration-150 hover:bg-white/5 hover:text-[#06d6f0]"
           >
             <Settings className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -191,7 +261,7 @@ export function ChannelSidebar({
           onClick={onLogout}
           aria-label="Sair da conta"
           title="Sair da conta"
-          className="rounded-md p-2 text-velt-text-secondary transition-colors duration-150 hover:bg-velt-error/10 hover:text-velt-error"
+          className="rounded-lg p-1.5 text-[#8ba1b8] transition-colors duration-150 hover:bg-velt-error/10 hover:text-velt-error"
         >
           <LogOut className="h-4 w-4" aria-hidden="true" />
         </button>

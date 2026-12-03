@@ -28,8 +28,8 @@ export interface MainContentAreaProps {
 
 function EmptyState({ icon, title, children }: { icon: ReactNode; title: string; children?: ReactNode }) {
   return (
-    <main className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
-      <div className="velt-cut velt-cut-outline flex h-16 w-16 items-center justify-center bg-velt-bg-secondary text-velt-accent [--velt-cut:12px] [--velt-cut-edge:var(--velt-border)]">
+    <main className="flex h-full flex-col items-center justify-center gap-4 bg-velt-bg-primary p-6 text-center">
+      <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-velt-border bg-velt-bg-secondary text-velt-accent">
         {icon}
       </div>
       <h2 className="font-display text-velt-card text-velt-text-primary">{title}</h2>
@@ -46,7 +46,8 @@ export function MainContentArea({ server, channel, hasServers, onCreateServer, v
   if (!server) {
     return hasServers ? (
       <EmptyState icon={<VeltLogo variant="glyph" size={30} decorative />} title="Escolha um servidor">
-        Selecione um servidor na barra da esquerda ou use <kbd className="rounded bg-velt-border px-1 font-mono text-xs text-velt-text-primary">Ctrl K</kbd>.
+        Selecione um servidor na barra da esquerda ou use{' '}
+        <kbd className="rounded bg-velt-border px-1 font-mono text-xs text-velt-text-primary">Ctrl K</kbd>.
       </EmptyState>
     ) : (
       <EmptyState icon={<VeltLogo variant="glyph" size={32} decorative />} title="Crie seu primeiro servidor">
@@ -78,15 +79,14 @@ export function MainContentArea({ server, channel, hasServers, onCreateServer, v
   }
 
   if (channel.type === 'voice') {
-    // overflow-y-auto: o lobby é mais alto que a janela mínima do app.
-    return <div className="relative h-full min-h-0 overflow-y-auto">{voice}</div>;
+    return <div className="relative h-full min-h-0 overflow-y-auto velt-scroll">{voice}</div>;
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-velt-border bg-velt-bg-secondary/60 px-4 backdrop-blur">
-        <Hash className="h-5 w-5 text-velt-accent" aria-hidden="true" />
-        <h2 className="truncate font-display text-lg font-bold text-velt-text-primary">{channel.name}</h2>
+    <div className="flex h-full min-h-0 flex-col bg-velt-bg-primary">
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-velt-border bg-velt-bg-topbar px-4">
+        <Hash className="h-4 w-4 text-velt-accent" aria-hidden="true" />
+        <h2 className="truncate font-display text-base font-bold text-velt-text-primary">{channel.name}</h2>
       </header>
       <Suspense
         fallback={

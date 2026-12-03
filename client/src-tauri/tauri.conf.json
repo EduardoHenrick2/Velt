@@ -16,14 +16,16 @@
         "title": "Velt",
         "width": 1280,
         "height": 720,
-        "minWidth": 800,
-        "minHeight": 600,
+        "minWidth": 900,
+        "minHeight": 640,
         "center": true,
         "resizable": true,
         "fullscreen": false,
         "dragDropEnabled": true,
         "decorations": true,
-        "transparent": false
+        "transparent": false,
+        "theme": "Dark",
+        "backgroundColor": "#070b10"
       }
     ],
     "security": {

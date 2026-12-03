@@ -1,24 +1,28 @@
 // client/src/components/layout/RoomCard.tsx
 //
-// Ficha de sala v4 (Guia de formato · Tela 2 / Tela 6):
-// 1. Espinha lateral (medidor de atividade, laranja quando ao vivo)
-// 2. Rótulo mono ("SALA 01") + Chip de status (AO VIVO / Disponível)
-// 3. Título em Chakra Petch 22/26
-// 4. Apoio (servidor + capacidade)
-// 5. Ação principal (Button shape="cut") + controles rápidos de mic e câmera
-import { Mic, MicOff, Video, VideoOff } from 'lucide-react';
+// Card ao vivo de Sala de Voz (wireframe Cyber Ciano):
+// - Ocupada/AO VIVO: borda ciano com glow, waveform animada (.wave-bar), badge laranja AO VIVO,
+//   pilha de avatares, contador X / 6 e botão ciano "Entrar" / "Voltar à sala".
+// - Disponível: fundo #0c131d, badge "P2P • 1080p60", controles rápidos de mic/câmera e botão "Entrar".
+import { Headphones, Mic, MicOff, Video, VideoOff, Volume2 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { MAX_ROOM_USERS } from '../../services/roomLimits';
-import { Button } from '../ui/Button';
-import { Chip } from '../ui/Chip';
+import { Avatar } from '../ui/Avatar';
+
+export interface RoomParticipantPreview {
+  name: string;
+  avatarUrl?: string | null;
+}
 
 export interface RoomCardProps {
-  /** Índice visual da sala (1 -> "SALA 01"). */
+  /** Índice visual da sala (1 -> "Sala 01"). */
   index: number;
   channelName: string;
   serverName: string;
   /** Esta sala está em chamada ativa agora pelo usuário? */
   isLive: boolean;
+  /** Participantes conhecidos na sala (opcional, para pilha de avatares e contagem). */
+  participants?: RoomParticipantPreview[];
   micOn: boolean;
   camOn: boolean;
   onToggleMic: () => void;
@@ -26,109 +30,163 @@ export interface RoomCardProps {
   onEnter: () => void;
 }
 
-const SPINE_BARS = 8;
-
 export function RoomCard({
   index,
   channelName,
-  serverName,
   isLive,
+  participants = [],
   micOn,
   camOn,
   onToggleMic,
   onToggleCam,
   onEnter,
 }: RoomCardProps) {
-  const code = `Sala ${String(index).padStart(2, '0')}`;
-  const activeBars = isLive ? 5 : 0;
+  const count = participants.length > 0 ? participants.length : isLive ? 1 : 0;
+  const active = isLive || count > 0;
+  const visibleAvatars = participants.slice(0, 3);
+  const extraCount = Math.max(0, participants.length - visibleAvatars.length);
 
   return (
     <article
+      aria-label={`Sala de voz ${channelName}`}
       className={cn(
-        'velt-cut velt-cut-lg velt-cut-outline flex overflow-hidden transition-colors',
-        isLive
-          ? 'bg-gradient-to-br from-velt-live/15 via-velt-bg-secondary/95 to-velt-bg-secondary [--velt-cut-edge:var(--velt-live)]'
-          : 'bg-velt-bg-secondary [--velt-cut-edge:var(--velt-border)] hover:[--velt-cut-edge:var(--velt-text-muted)]',
+        'flex flex-col justify-between gap-4 rounded-2xl border p-4 transition-all duration-200',
+        active
+          ? 'border-velt-accent shadow-[0_0_24px_rgba(6,214,240,0.12)] hover:brightness-110'
+          : 'border-[#1a2838] bg-velt-bg-secondary hover:border-velt-accent/40',
       )}
+      style={
+        active
+          ? { background: 'linear-gradient(160deg, #0b1926 0%, #09121c 100%)' }
+          : undefined
+      }
     >
-      {/* Espinha de atividade (medidor lateral) */}
-      <div
-        aria-hidden="true"
-        className="flex w-[22px] shrink-0 justify-center border-r border-velt-border bg-white/[0.025] py-3"
-      >
-        <span className="flex h-full w-1.5 flex-col-reverse gap-[3px]">
-          {Array.from({ length: SPINE_BARS }, (_, i) => (
-            <span
-              key={i}
-              className={cn(
-                'block w-1.5 flex-1 rounded-[1px]',
-                i < activeBars ? 'bg-velt-live' : 'bg-velt-border',
-              )}
-            />
-          ))}
+      {/* Topo: ícone/waveform + badge + nome + contador */}
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-3">
+          {active ? (
+            <div
+              className="flex h-10 w-10 shrink-0 items-center justify-center gap-0.5 rounded-xl bg-velt-accent/12"
+              aria-hidden="true"
+            >
+              <span className="wave-bar h-4 w-1 rounded-full bg-velt-accent" />
+              <span className="wave-bar h-6 w-1 rounded-full bg-velt-accent" />
+              <span className="wave-bar h-5 w-1 rounded-full bg-velt-accent" />
+              <span className="wave-bar h-3 w-1 rounded-full bg-velt-accent" />
+            </div>
+          ) : (
+            <div
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#131f2e] text-[#7e97b0]"
+              aria-hidden="true"
+            >
+              <Volume2 className="h-4 w-4" />
+            </div>
+          )}
+
+          <div className="min-w-0">
+            {active ? (
+              <span className="mb-1 inline-block rounded-full bg-velt-live px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#090e15]">
+                AO VIVO
+              </span>
+            ) : (
+              <span className="mb-1 inline-block rounded-full bg-[#152232] px-2 py-0.5 text-[10px] font-medium text-[#8ba1b8]">
+                P2P • 1080p60
+              </span>
+            )}
+            <h3
+              className="truncate text-sm font-semibold text-velt-text-primary"
+              title={channelName}
+            >
+              {channelName}
+            </h3>
+          </div>
+        </div>
+
+        <span
+          className={cn(
+            'shrink-0 rounded-md px-2 py-0.5 font-mono text-xs',
+            active ? 'bg-[#0f2233] text-velt-accent' : 'bg-[#131f2e] text-velt-text-secondary',
+          )}
+          aria-label={`${count} de ${MAX_ROOM_USERS} participantes`}
+        >
+          {count} / {MAX_ROOM_USERS}
         </span>
       </div>
 
-      <div className="flex min-w-0 flex-1 flex-col gap-2 p-3.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="velt-label">{code}</span>
-          <Chip variant={isLive ? 'live' : 'neutral'} size="sm">
-            {isLive ? 'AO VIVO' : 'Voz'}
-          </Chip>
+      {/* Rodapé: pilha de avatares + toggles rápidos + CTA Entrar */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          {visibleAvatars.length > 0 ? (
+            <div className="flex -space-x-2">
+              {visibleAvatars.map((p) => (
+                <Avatar
+                  key={p.name}
+                  name={p.name}
+                  size={28}
+                  src={p.avatarUrl}
+                  className={active ? 'border-[#0b1926]' : 'border-velt-bg-secondary'}
+                  decorative
+                />
+              ))}
+              {extraCount > 0 && (
+                <span className="inline-flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#0b1926] bg-[#162436] text-[11px] font-semibold text-velt-text-secondary">
+                  +{extraCount}
+                </span>
+              )}
+            </div>
+          ) : (
+            <span className="font-mono text-[11px] text-[#6d849b]">
+              Sala {String(index).padStart(2, '0')}
+            </span>
+          )}
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={onToggleMic}
+              aria-pressed={micOn}
+              aria-label={micOn ? 'Microfone ligado ao entrar' : 'Microfone desligado ao entrar'}
+              title={micOn ? 'Entrar com microfone ligado' : 'Entrar com microfone desligado'}
+              className={cn(
+                'flex h-7 w-7 items-center justify-center rounded-lg border transition-colors',
+                micOn
+                  ? 'border-velt-accent/40 bg-velt-accent/10 text-velt-accent'
+                  : 'border-[#1f3042] bg-[#0f1824] text-[#7e97b0] hover:border-velt-accent/40 hover:text-velt-text-primary',
+              )}
+            >
+              {micOn ? <Mic className="h-3.5 w-3.5" aria-hidden="true" /> : <MicOff className="h-3.5 w-3.5" aria-hidden="true" />}
+            </button>
+            <button
+              type="button"
+              onClick={onToggleCam}
+              aria-pressed={camOn}
+              aria-label={camOn ? 'Câmera ligada ao entrar' : 'Câmera desligada ao entrar'}
+              title={camOn ? 'Entrar com câmera ligada' : 'Entrar com câmera desligada'}
+              className={cn(
+                'flex h-7 w-7 items-center justify-center rounded-lg border transition-colors',
+                camOn
+                  ? 'border-velt-accent/40 bg-velt-accent/10 text-velt-accent'
+                  : 'border-[#1f3042] bg-[#0f1824] text-[#7e97b0] hover:border-velt-accent/40 hover:text-velt-text-primary',
+              )}
+            >
+              {camOn ? <Video className="h-3.5 w-3.5" aria-hidden="true" /> : <VideoOff className="h-3.5 w-3.5" aria-hidden="true" />}
+            </button>
+          </div>
         </div>
 
-        <h3 className="truncate font-display text-velt-card text-velt-text-primary" title={channelName}>
-          {channelName}
-        </h3>
-
-        <div className="flex items-center justify-between gap-2 text-velt-support text-velt-text-secondary">
-          <span className="truncate">{serverName}</span>
-          <span className="velt-data shrink-0 text-velt-text-secondary">
-            {isLive ? `Em chamada · até ${MAX_ROOM_USERS}` : `até ${MAX_ROOM_USERS}`}
-          </span>
-        </div>
-
-        <div className="mt-1 flex items-center gap-1.5">
-          <Button
-            variant={isLive ? 'primary' : 'outline'}
-            size="control"
-            shape="cut"
-            onClick={onEnter}
-            className="min-w-0 flex-1"
-          >
-            {isLive ? 'Voltar à sala' : 'Entrar'}
-          </Button>
-          <button
-            type="button"
-            onClick={onToggleMic}
-            aria-pressed={micOn}
-            aria-label={micOn ? 'Microfone ligado ao entrar' : 'Microfone desligado ao entrar'}
-            title={micOn ? 'Entrar com microfone ligado' : 'Entrar com microfone desligado'}
-            className={cn(
-              'flex h-control w-11 shrink-0 items-center justify-center rounded-xl border transition-colors',
-              micOn
-                ? 'border-velt-accent bg-velt-accent/10 text-velt-accent'
-                : 'border-velt-text-muted text-velt-text-secondary hover:border-velt-accent hover:text-velt-accent',
-            )}
-          >
-            {micOn ? <Mic className="h-4 w-4" aria-hidden="true" /> : <MicOff className="h-4 w-4" aria-hidden="true" />}
-          </button>
-          <button
-            type="button"
-            onClick={onToggleCam}
-            aria-pressed={camOn}
-            aria-label={camOn ? 'Câmera ligada ao entrar' : 'Câmera desligada ao entrar'}
-            title={camOn ? 'Entrar com câmera ligada' : 'Entrar com câmera desligada'}
-            className={cn(
-              'flex h-control w-11 shrink-0 items-center justify-center rounded-xl border transition-colors',
-              camOn
-                ? 'border-velt-accent bg-velt-accent/10 text-velt-accent'
-                : 'border-velt-text-muted text-velt-text-secondary hover:border-velt-accent hover:text-velt-accent',
-            )}
-          >
-            {camOn ? <Video className="h-4 w-4" aria-hidden="true" /> : <VideoOff className="h-4 w-4" aria-hidden="true" />}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={onEnter}
+          className={cn(
+            'inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition',
+            active
+              ? 'bg-velt-accent text-[#041016] hover:brightness-110'
+              : 'border border-[#23374d] bg-[#121e2c] text-velt-text-primary hover:border-velt-accent/50 hover:bg-white/5',
+          )}
+        >
+          <Headphones className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{isLive ? 'Voltar' : 'Entrar'}</span>
+        </button>
       </div>
     </article>
   );

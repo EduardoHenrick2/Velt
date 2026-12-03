@@ -227,8 +227,6 @@ export const VideoTile = memo(function VideoTile({
   const audioPref = usePeerAudioPref(nickname);
   const plan = useMemo(() => playbackPlan(audioPref), [audioPref]);
 
-  const bracketColor = speaking ? 'border-velt-accent' : 'border-white/25';
-
   return (
     <motion.div
       layout
@@ -241,67 +239,62 @@ export const VideoTile = memo(function VideoTile({
       role="group"
       aria-label={`Vídeo de ${label}`}
       className={cn(
-        'velt-cut velt-cut-lg velt-cut-outline relative aspect-video w-full overflow-hidden bg-velt-bg-secondary transition-[box-shadow,border-color]',
+        'relative aspect-video w-full overflow-hidden rounded-2xl border bg-[#0c131d] transition-[box-shadow,border-color] duration-200',
         speaking
-          ? '[--velt-cut-edge:var(--velt-accent)] [box-shadow:inset_0_0_0_3px_var(--velt-accent),inset_0_0_40px_rgba(0,229,255,0.22)]'
-          : '[--velt-cut-edge:rgba(255,255,255,0.12)]',
+          ? 'border-[#06d6f0] shadow-[0_0_0_1px_#06d6f0,0_0_24px_rgba(6,214,240,0.22)]'
+          : 'border-[#1a2838]',
         className,
       )}
     >
-      {/* Colchetes de visor v4: acendem em ciano quando a pessoa fala */}
-      <span aria-hidden="true" className={cn('pointer-events-none absolute left-3 top-3 z-20 h-4 w-4 border-l-2 border-t-2 transition-colors', bracketColor)} />
-      <span aria-hidden="true" className={cn('pointer-events-none absolute bottom-3 left-3 z-20 h-4 w-4 border-b-2 border-l-2 transition-colors', bracketColor)} />
-      <span aria-hidden="true" className={cn('pointer-events-none absolute bottom-3 right-3 z-20 h-4 w-4 border-b-2 border-r-2 transition-colors', bracketColor)} />
-
       {stream && <TileVideo stream={stream} isLocal={isLocal} audioOutputId={audioOutputId} plan={plan} />}
 
       {showAvatar && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-[radial-gradient(120%_120%_at_18%_8%,#17414a,#131822_72%)] pb-6">
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-[radial-gradient(120%_120%_at_50%_20%,#0d2436,#0c131d_65%,#080d14_100%)] pb-6">
           <Avatar
             name={nickname}
             size={64}
             decorative
             className={cn(
-              'transition-[box-shadow] duration-200',
-              (status === 'connecting' || status === 'recovering') && 'ring-2 ring-velt-accent animate-pulse-ciano',
-              speaking && 'ring-2 ring-velt-accent',
+              'border-[#0c131d] transition-[box-shadow] duration-200',
+              (status === 'connecting' || status === 'recovering') && 'ring-2 ring-[#06d6f0] animate-pulse',
+              speaking && 'ring-2 ring-[#06d6f0] shadow-[0_0_20px_rgba(6,214,240,0.45)]',
               status === 'disconnected' && 'ring-2 ring-velt-error',
             )}
           />
           {status === 'connecting' && (
-            <span className="flex items-center gap-2 text-sm text-velt-accent" role="status">
+            <span className="flex items-center gap-2 text-xs font-medium text-[#06d6f0]" role="status">
               <span className="velt-status-connecting" aria-hidden="true" />
               Conectando...
             </span>
           )}
           {status === 'recovering' && (
-            <span className="flex flex-col items-center gap-0.5 text-sm text-velt-accent" role="status">
+            <span className="flex flex-col items-center gap-0.5 text-xs font-medium text-[#06d6f0]" role="status">
               <span className="flex items-center gap-2">
                 <span className="velt-status-connecting" aria-hidden="true" />
                 Reconectando mídia...
               </span>
               {recoveryAttempt > 0 && recoveryMaxAttempts > 0 && (
-                <span className="font-mono text-xs text-velt-text-secondary">
+                <span className="font-mono text-[11px] text-[#8ba1b8]">
                   tentativa {recoveryAttempt} de {recoveryMaxAttempts}
                 </span>
               )}
             </span>
           )}
           {status === 'disconnected' && (
-            <span className="flex flex-col items-center gap-2 text-sm text-velt-error" role="status">
+            <span className="flex flex-col items-center gap-2 text-xs font-medium text-velt-error" role="status">
               <span className="flex items-center gap-2">
                 <span className="velt-status-disconnected" aria-hidden="true" />
                 {mediaStatus === 'failed' ? 'Falha na conexão de mídia' : 'Desconectado'}
               </span>
               {mediaStatus === 'failed' && onRetryMedia && (
-                <Button size="sm" variant="outline" shape="cut" onClick={() => onRetryMedia(userId)}>
+                <Button size="sm" variant="outline" onClick={() => onRetryMedia(userId)}>
                   Tentar de novo
                 </Button>
               )}
             </span>
           )}
           {status === 'live' && cameraOff && (
-            <span className="flex items-center gap-1.5 text-xs text-velt-text-secondary">
+            <span className="flex items-center gap-1.5 text-xs text-[#8ba1b8]">
               <VideoOff className="h-3.5 w-3.5" aria-hidden="true" />
               Câmera desligada
             </span>
@@ -311,7 +304,7 @@ export const VideoTile = memo(function VideoTile({
 
       {speaking && (
         <span
-          className="absolute left-6 top-5 z-20 rounded-full bg-velt-accent px-2.5 py-0.5 font-mono text-[11px] font-bold tracking-[0.06em] text-velt-bg-primary"
+          className="absolute left-3 top-3 z-20 rounded-full bg-[#06d6f0] px-2.5 py-0.5 font-mono text-[10px] font-bold tracking-[0.06em] text-[#041016]"
           aria-hidden="true"
         >
           FALANDO
@@ -323,7 +316,7 @@ export const VideoTile = memo(function VideoTile({
           variant="warning"
           size="sm"
           role="status"
-          className="absolute left-6 top-5 z-20 bg-velt-bg-primary/90"
+          className="absolute left-3 top-3 z-20 bg-[#070b10]/90"
         >
           <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-velt-warning motion-reduce:animate-none" aria-hidden="true" />
           Conexão instável
@@ -331,36 +324,36 @@ export const VideoTile = memo(function VideoTile({
       )}
 
       {isMuted && (
-        <div className="pointer-events-none absolute inset-0 bg-velt-bg-primary/35" aria-hidden="true" />
+        <div className="pointer-events-none absolute inset-0 bg-[#070b10]/30" aria-hidden="true" />
       )}
 
       {isMuted && (
-        <Chip variant="error" size="sm" className="absolute right-6 top-5 z-20 bg-velt-bg-primary/90">
+        <Chip variant="error" size="sm" className="absolute right-3 top-3 z-20 bg-[#070b10]/90">
           <MicOff className="h-3 w-3" aria-hidden="true" />
           MUTED
         </Chip>
       )}
 
-      {/* Pílula flutuante de nome + equalizador de fala (v4) */}
-      <div className="absolute inset-x-4 bottom-4 z-20 flex items-center justify-between gap-2">
-        <span className="flex min-w-0 items-center gap-2 rounded-full border border-white/10 bg-velt-bg-primary/80 px-3 py-1 text-xs font-semibold text-velt-text-primary backdrop-blur-md">
-          {isMuted && <MicOff className="h-3.5 w-3.5 shrink-0 text-velt-error" aria-label="Microfone mutado" />}
+      {/* Pílula inferior de nome + equalizador + volume/qualidade */}
+      <div className="absolute inset-x-3 bottom-3 z-20 flex items-center justify-between gap-2">
+        <span className="flex min-w-0 items-center gap-2 rounded-xl border border-[#1e354a] bg-[#070b10]/80 px-2.5 py-1 text-xs font-semibold text-[#e6f1f8] backdrop-blur-md">
+          {isMuted && <MicOff className="h-3.5 w-3.5 shrink-0 text-[#f87171]" aria-label="Microfone mutado" />}
           {speaking && (
             <span className="inline-flex h-3.5 items-end gap-[2px]" aria-label="Falando">
-              <span className="velt-eq-bar block w-[3px] rounded-sm bg-velt-accent" style={{ height: '6px' }} />
-              <span className="velt-eq-bar block w-[3px] rounded-sm bg-velt-accent" style={{ height: '12px' }} />
-              <span className="velt-eq-bar block w-[3px] rounded-sm bg-velt-accent" style={{ height: '9px' }} />
-              <span className="velt-eq-bar block w-[3px] rounded-sm bg-velt-accent" style={{ height: '14px' }} />
+              <span className="velt-eq-bar block w-[3px] rounded-sm bg-[#06d6f0]" style={{ height: '6px' }} />
+              <span className="velt-eq-bar block w-[3px] rounded-sm bg-[#06d6f0]" style={{ height: '12px' }} />
+              <span className="velt-eq-bar block w-[3px] rounded-sm bg-[#06d6f0]" style={{ height: '9px' }} />
+              <span className="velt-eq-bar block w-[3px] rounded-sm bg-[#06d6f0]" style={{ height: '14px' }} />
             </span>
           )}
           <span className="truncate">{label}</span>
-          {isMuted && <span className="font-normal text-velt-text-secondary">mudo</span>}
+          {isMuted && <span className="font-normal text-[#8ba1b8]">mudo</span>}
           {isSharingScreen && (
-            <MonitorUp className="h-3.5 w-3.5 shrink-0 text-velt-accent" aria-label="Compartilhando a tela" />
+            <MonitorUp className="h-3.5 w-3.5 shrink-0 text-[#06d6f0]" aria-label="Compartilhando a tela" />
           )}
         </span>
         {!isLocal && (
-          <div className="flex shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-velt-bg-primary/80 px-2 py-0.5 backdrop-blur-md">
+          <div className="flex shrink-0 items-center gap-1.5 rounded-xl border border-[#1e354a] bg-[#070b10]/80 px-2 py-0.5 backdrop-blur-md">
             <ParticipantVolume nickname={nickname} />
             {peerConnection && status === 'live' && (hasVideo || isSharingScreen) && (
               <TileQuality peerConnection={peerConnection} stream={hasVideo ? stream : null} />

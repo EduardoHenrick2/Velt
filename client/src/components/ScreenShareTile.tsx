@@ -24,6 +24,8 @@ export interface ScreenShareTileProps {
   audioOutputId?: string | null;
   /** Miniatura na faixa lateral: clicar destaca a tela. */
   onFeature?: (ownerId: string) => void;
+  /** Informação de qualidade exibida no palco (ex.: '1080p60 • 8 Mbps • Direct P2P'). */
+  qualityHint?: string;
   className?: string;
 }
 
@@ -41,11 +43,13 @@ export const ScreenShareTile = memo(function ScreenShareTile({
   hasAudio = false,
   audioOutputId = null,
   onFeature,
+  qualityHint,
   className,
 }: ScreenShareTileProps) {
   const audioPref = usePeerAudioPref(ownerName);
   const plan = useMemo(() => playbackPlan(audioPref), [audioPref]);
-  const title = isLocal ? 'Sua tela' : `Tela de ${ownerName}`;
+  const title = isLocal ? 'Sua tela' : `Transmissão de Tela — ${ownerName}`;
+  const isThumbnail = Boolean(onFeature);
 
   return (
     <motion.div
@@ -57,37 +61,55 @@ export const ScreenShareTile = memo(function ScreenShareTile({
       data-screen-owner={ownerId}
       role="group"
       aria-label={isLocal ? 'Sua tela compartilhada' : `Tela compartilhada por ${ownerName}`}
-      className={cn('velt-video-tile aspect-video w-full border-velt-accent/40 bg-black', className)}
+      className={cn(
+        'relative w-full overflow-hidden rounded-2xl border border-[#192b3d] bg-[radial-gradient(circle_at_60%_40%,#09344c_0%,#071522_55%,#050a10_100%)]',
+        isThumbnail ? 'aspect-video' : 'h-full min-h-[260px]',
+        className,
+      )}
     >
       <TileVideo stream={stream} isLocal={isLocal} audioOutputId={audioOutputId} plan={plan} fit="contain" mirror={false} />
 
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/80 to-transparent px-3 pb-6 pt-2">
-        <span className="velt-badge-accent shrink-0 gap-1 font-mono text-[10px]">
+      {/* Barra superior discreta com título e metadados */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-[#050a10]/85 via-[#050a10]/40 to-transparent px-3.5 pb-6 pt-3">
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#06d6f0]/35 bg-[#06d6f0]/15 px-2 py-0.5 font-mono text-[10px] font-bold tracking-wider text-[#06d6f0]">
           <MonitorUp className="h-3 w-3" aria-hidden="true" />
           AO VIVO
         </span>
-        <span className="truncate text-sm font-medium text-velt-text-primary">{title}</span>
+        <span className="truncate text-xs font-semibold text-[#e6f1f8] sm:text-sm">{title}</span>
+        {!isThumbnail && qualityHint && (
+          <span className="ml-auto hidden shrink-0 font-mono text-[11px] text-[#7dd3fc] sm:inline">
+            {qualityHint}
+          </span>
+        )}
         {isLocal && (
-          <span className="ml-auto flex shrink-0 items-center gap-1 font-mono text-[11px] text-velt-text-secondary">
+          <span className="ml-auto flex shrink-0 items-center gap-1.5 rounded-lg border border-[#1e354a] bg-[#070b10]/75 px-2 py-0.5 font-mono text-[11px] text-[#9db2c7]">
             {surfaceLabel(surface)}
             {hasAudio ? (
-              <Volume2 className="h-3.5 w-3.5 text-velt-accent" aria-label="com áudio" />
+              <Volume2 className="h-3.5 w-3.5 text-[#06d6f0]" aria-label="com áudio" />
             ) : (
-              <VolumeX className="h-3.5 w-3.5" aria-label="sem áudio" />
+              <VolumeX className="h-3.5 w-3.5 text-[#8ba1b8]" aria-label="sem áudio" />
             )}
           </span>
         )}
       </div>
 
+      {/* Pílula inferior esquerda "Compartilhando tela" (wireframe #screen-call) */}
+      {!isThumbnail && (
+        <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-2 rounded-xl border border-[#1e354a] bg-[#070b10]/80 px-3 py-1.5 text-xs text-[#e6f1f8] backdrop-blur-md">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-[#06d6f0] shadow-[0_0_8px_#06d6f0]" aria-hidden="true" />
+          <span>Compartilhando tela</span>
+        </div>
+      )}
+
       {onFeature && (
         <button
           type="button"
           onClick={() => onFeature(ownerId)}
-          className="absolute inset-0 flex items-end justify-end p-2 opacity-0 transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-velt-accent"
+          className="absolute inset-0 flex items-end justify-end bg-black/10 p-2 opacity-0 transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#06d6f0]"
           aria-label={`Destacar ${isLocal ? 'sua tela' : `a tela de ${ownerName}`}`}
         >
-          <span className="velt-badge gap-1 border border-velt-border bg-velt-bg-primary/90 text-xs">
-            <Maximize2 className="h-3 w-3" aria-hidden="true" />
+          <span className="inline-flex items-center gap-1 rounded-lg border border-[#1e354a] bg-[#070b10]/90 px-2.5 py-1 text-xs font-medium text-[#e6f1f8]">
+            <Maximize2 className="h-3 w-3 text-[#06d6f0]" aria-hidden="true" />
             Destacar
           </span>
         </button>

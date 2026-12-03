@@ -1,12 +1,14 @@
 // client/src/components/VideoGrid.tsx
-import { useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 
 import { cn } from '../lib/utils';
 import type { MediaStatus } from '../services/mediaRecovery';
+import { playbackPlan } from '../services/peerVolume';
 import type { DisplaySurface } from '../services/screenShare';
+import { usePeerAudioPref } from '../store/useVolumeStore';
 import { ScreenShareTile } from './ScreenShareTile';
-import { VideoTile } from './VideoTile';
+import { TileVideo, VideoTile } from './VideoTile';
 
 export interface GridParticipant {
   userId: string;
@@ -36,31 +38,23 @@ export interface VideoGridProps {
   localUserId: string;
   /** Saída de áudio dos vídeos remotos (null = padrão do sistema). */
   audioOutputId?: string | null;
+  /** Texto de qualidade exibido no palco de tela compartilhada. */
+  qualityHint?: string;
   className?: string;
 }
 
-/**
- * Colunas por quantidade de participantes. A largura máxima mantém os tiles
- * 16:9 dentro da altura útil (100dvh menos header e barra de controles):
- * largura = (altura / linhas) * 16/9 * colunas.
- *
- * As classes são literais para o Tailwind encontrá-las no build.
- */
 const LAYOUTS: Record<number, string> = {
-  1: 'grid-cols-1 max-w-[calc((100dvh_-_10rem)*16/9)]',
-  2: 'grid-cols-1 md:grid-cols-2 md:max-w-[calc((100dvh_-_10rem)*32/9)]',
-  3: 'grid-cols-1 md:grid-cols-2 md:max-w-[calc((100dvh_-_10rem)*16/9)]',
-  4: 'grid-cols-1 md:grid-cols-2 md:max-w-[calc((100dvh_-_10rem)*16/9)]',
-  5: 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3 lg:max-w-[calc((100dvh_-_10rem)*24/9)]',
-  6: 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3 lg:max-w-[calc((100dvh_-_10rem)*24/9)]',
+  1: 'grid-cols-1 max-w-2xl',
+  2: 'grid-cols-1 md:grid-cols-2 max-w-5xl',
+  3: 'grid-cols-1 md:grid-cols-2 max-w-5xl',
+  4: 'grid-cols-1 md:grid-cols-2 max-w-5xl',
+  5: 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3 max-w-6xl',
+  6: 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3 max-w-6xl',
 };
 
 function layoutFor(count: number): string {
   return LAYOUTS[Math.min(Math.max(count, 1), 6)];
 }
-
-/** Tiles da faixa: largura fixa no celular (rolagem horizontal), coluna no desktop. */
-const STRIP_TILE = 'w-40 shrink-0 sm:w-48 lg:w-full';
 
 interface ScreenEntry {
   owner: GridParticipant;
@@ -77,16 +71,43 @@ function pickFeatured(screens: ScreenEntry[], chosen: string | null): ScreenEntr
 }
 
 /**
- * Grade responsiva para 1 a 6 participantes. O tile local vem primeiro.
- *
- * Com alguém compartilhando a tela, vira palco: a tela em destaque ocupa o
- * espaço principal e as câmeras (e as outras telas, em miniatura) ficam numa
- * faixa ao lado no desktop ou abaixo, com rolagem horizontal, no celular.
- *
- * @example
- * <VideoGrid participants={participants} localUserId={me} />
+ * Mantém a reprodução de áudio (com volume individual e audioOutputId) de peers
+ * remotos quando o palco está dedicado à tela compartilhada e os VideoTiles não
+ * estão montados.
  */
-export function VideoGrid({ participants, localUserId, audioOutputId = null, className }: VideoGridProps) {
+const HiddenRemoteAudio = memo(function HiddenRemoteAudio({
+  nickname,
+  stream,
+  audioOutputId,
+}: {
+  nickname: string;
+  stream: MediaStream;
+  audioOutputId: string | null;
+}) {
+  const audioPref = usePeerAudioPref(nickname);
+  const plan = useMemo(() => playbackPlan(audioPref), [audioPref]);
+  return (
+    <div className="sr-only" aria-hidden="true">
+      <TileVideo stream={stream} isLocal={false} audioOutputId={audioOutputId} plan={plan} />
+    </div>
+  );
+});
+
+/**
+ * Palco principal da sala de chamada (1 a 6 participantes).
+ *
+ * - Quando há compartilhamento de tela ativo: destaca o ScreenShareTile em tela
+ *   cheia no palco (com alternador de miniaturas se houver mais de uma tela) e
+ *   mantém o áudio dos peers remotos ativo em segundo plano.
+ * - Quando é chamada de voz/câmera: exibe a grade Cyber Ciano de VideoTiles.
+ */
+export function VideoGrid({
+  participants,
+  localUserId,
+  audioOutputId = null,
+  qualityHint,
+  className,
+}: VideoGridProps) {
   const [chosenScreen, setChosenScreen] = useState<string | null>(null);
 
   const ordered = [...participants].sort((a, b) => {
@@ -133,35 +154,60 @@ export function VideoGrid({ participants, localUserId, audioOutputId = null, cla
       surface={s.owner.screenSurface}
       hasAudio={s.owner.screenHasAudio}
       audioOutputId={audioOutputId}
+      qualityHint={thumbnail ? undefined : qualityHint}
       onFeature={thumbnail ? setChosenScreen : undefined}
-      className={thumbnail ? STRIP_TILE : 'max-w-[calc((100dvh_-_12rem)*16/9)]'}
+      className={thumbnail ? 'w-44 shrink-0 sm:w-52' : 'h-full w-full'}
     />
   );
 
+  // Modo voz / câmera (sem tela compartilhada): palco limpo com grade Cyber Ciano.
   if (!featured) {
     return (
-      <div className={cn('flex h-full w-full items-center justify-center overflow-auto p-4', className)}>
-        <div className={cn('grid w-full gap-4', layoutFor(ordered.length))}>
+      <div
+        className={cn(
+          'flex h-full w-full items-center justify-center overflow-auto rounded-2xl border border-[#192b3d] bg-[radial-gradient(circle_at_60%_40%,#092638_0%,#071019_58%,#050a10_100%)] p-3 sm:p-4',
+          className,
+        )}
+      >
+        <div className={cn('grid w-full gap-3 sm:gap-4', layoutFor(ordered.length))}>
           <AnimatePresence>{ordered.map((p) => cameraTile(p))}</AnimatePresence>
         </div>
       </div>
     );
   }
 
+  // Modo compartilhamento de tela: palco principal dedicado ao ScreenShareTile.
+  const secondaryScreens = screens.filter((s) => s !== featured);
+
   return (
-    <div className={cn('flex h-full w-full flex-col gap-3 overflow-hidden p-3 lg:flex-row lg:gap-4 lg:p-4', className)}>
-      <section aria-label="Compartilhamento em destaque" className="flex min-h-0 min-w-0 flex-1 items-center justify-center">
+    <div className={cn('flex h-full w-full flex-col gap-2.5 overflow-hidden', className)}>
+      <section
+        aria-label="Compartilhamento em destaque"
+        className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center"
+      >
         {screenTile(featured, false)}
       </section>
-      <aside
-        aria-label="Participantes"
-        className="flex shrink-0 gap-3 overflow-x-auto pb-1 lg:w-56 lg:flex-col lg:overflow-y-auto lg:overflow-x-hidden lg:pb-0 xl:w-64"
-      >
-        <AnimatePresence>
-          {screens.filter((s) => s !== featured).map((s) => screenTile(s, true))}
-          {ordered.map((p) => cameraTile(p, STRIP_TILE))}
-        </AnimatePresence>
-      </aside>
+
+      {secondaryScreens.length > 0 && (
+        <aside
+          aria-label="Outras telas compartilhadas"
+          className="flex shrink-0 items-center gap-2.5 overflow-x-auto pb-0.5"
+        >
+          <AnimatePresence>{secondaryScreens.map((s) => screenTile(s, true))}</AnimatePresence>
+        </aside>
+      )}
+
+      {/* Mantém o áudio de todos os peers remotos tocando com volume/sinkId preservados. */}
+      {ordered
+        .filter((p) => p.userId !== localUserId && p.stream !== null)
+        .map((p) => (
+          <HiddenRemoteAudio
+            key={`audio-${p.userId}`}
+            nickname={p.nickname}
+            stream={p.stream!}
+            audioOutputId={audioOutputId}
+          />
+        ))}
     </div>
   );
 }

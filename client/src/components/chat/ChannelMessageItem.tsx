@@ -17,9 +17,9 @@ import { ChatMarkdown } from './ChatMarkdown';
 
 const ROW_STYLE: CSSProperties = { contentVisibility: 'auto', containIntrinsicSize: 'auto 56px' };
 
-/** Avatar v4 da conta: foto ou iniciais em Mono 700 com cor estável. */
+/** Avatar da conta: foto ou iniciais com cor estável. */
 export function ChatAvatar({ author }: { author: Pick<ChannelMessageAuthor, 'username' | 'avatarUrl'> }) {
-  return <Avatar name={author.username} size={32} src={author.avatarUrl} decorative className="mt-0.5" />;
+  return <Avatar name={author.username} size={32} src={author.avatarUrl} decorative className="mt-0.5 shrink-0" />;
 }
 
 /** Horário que se atualiza sozinho ("há 2 minutos"); o título mostra a data completa. */
@@ -27,7 +27,7 @@ function RelativeTime({ at }: { at: string | number }) {
   const now = useVeltRelativeNow();
   const iso = typeof at === 'number' ? new Date(at).toISOString() : at;
   return (
-    <time dateTime={iso} title={formatFullTime(iso)} className="font-mono text-xs text-velt-text-secondary">
+    <time dateTime={iso} title={formatFullTime(iso)} className="font-mono text-[11px] text-[#5c7288]">
       {formatRelativeTime(at, now)}
     </time>
   );
@@ -45,15 +45,20 @@ function Row({ author, at, content, className, children }: RowProps) {
   return (
     <li
       style={ROW_STYLE}
-      className={cn('flex gap-3 px-4 py-2 transition-colors duration-150 hover:bg-velt-bg-secondary/40', className)}
+      className={cn(
+        'flex items-start gap-3 rounded-xl px-3 py-2 transition-colors duration-150 hover:bg-[#0c131d]/80',
+        className,
+      )}
     >
       <ChatAvatar author={author} />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
-          <span className="truncate font-display text-sm font-semibold text-velt-text-primary">{author.username}</span>
+          <span className="truncate text-sm font-semibold text-[#e6f1f8]">{author.username}</span>
           <RelativeTime at={at} />
         </div>
-        <ChatMarkdown content={content} />
+        <div className="mt-0.5 text-[#d6e4f0] [&_p]:text-sm [&_p]:leading-relaxed [&_p]:text-[#d6e4f0]">
+          <ChatMarkdown content={content} />
+        </div>
         {children}
       </div>
     </li>
@@ -79,23 +84,25 @@ export function PendingMessageItem({ pending, author, onRetry, onDiscard }: Pend
       author={author}
       at={pending.createdAt}
       content={pending.content}
-      className={failed ? 'bg-velt-error/5' : 'opacity-60'}
+      className={failed ? 'border border-velt-error/25 bg-velt-error/5' : 'opacity-65'}
     >
       {failed ? (
-        <div className="mt-1 flex flex-wrap items-center gap-2">
-          <span className="velt-badge-error font-mono text-[10px]">NÃO ENVIADA</span>
+        <div className="mt-1.5 flex flex-wrap items-center gap-2">
+          <span className="rounded bg-velt-error/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-velt-error">
+            NÃO ENVIADA
+          </span>
           <Button size="sm" variant="secondary" onClick={() => onRetry(pending.localId)}>
-            <RotateCw className="h-4 w-4" aria-hidden="true" />
+            <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
             Tentar de novo
           </Button>
           <Button size="sm" variant="ghost" onClick={() => onDiscard(pending.localId)}>
-            <Trash2 className="h-4 w-4" aria-hidden="true" />
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
             Descartar
           </Button>
         </div>
       ) : (
-        <span className="mt-1 flex items-center gap-1.5 text-xs text-velt-text-muted" role="status">
-          <LoaderCircle className="h-3 w-3 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        <span className="mt-1 flex items-center gap-1.5 text-xs text-[#6d849b]" role="status">
+          <LoaderCircle className="h-3 w-3 animate-spin text-[#06d6f0] motion-reduce:animate-none" aria-hidden="true" />
           Enviando...
         </span>
       )}

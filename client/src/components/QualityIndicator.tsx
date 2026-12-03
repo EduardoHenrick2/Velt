@@ -8,49 +8,109 @@ export interface QualityIndicatorProps {
   stats: WebRTCStats;
   /** Mostra bitrate e latência em um tooltip. */
   showDetails?: boolean;
+  /**
+   * 'default': ponto colorido + rótulo (usado em tiles compactos).
+   * 'telemetry': pílula P2P do cabeçalho da sala com barras de sinal + ms • P2P.
+   */
+  variant?: 'default' | 'telemetry';
+  /** Rótulo customizado ao lado da latência no modo telemetry (padrão: 'P2P'). */
+  networkLabel?: string;
   className?: string;
 }
 
-const QUALITY: Record<ConnectionQuality, { label: string; dot: string }> = {
-  excellent: { label: 'Excelente', dot: 'bg-velt-success' },
-  good: { label: 'Boa', dot: 'bg-velt-accent' },
-  medium: { label: 'Média', dot: 'bg-velt-warning' },
-  poor: { label: 'Ruim', dot: 'bg-velt-error' },
+const QUALITY: Record<ConnectionQuality, { label: string; dot: string; text: string; bars: number }> = {
+  excellent: { label: 'Excelente', dot: 'bg-velt-success', text: 'text-[#4ade80]', bars: 4 },
+  good: { label: 'Boa', dot: 'bg-[#06d6f0]', text: 'text-[#06d6f0]', bars: 3 },
+  medium: { label: 'Média', dot: 'bg-velt-warning', text: 'text-[#facc15]', bars: 2 },
+  poor: { label: 'Ruim', dot: 'bg-velt-error', text: 'text-[#f87171]', bars: 1 },
 };
 
+function SignalBars({ activeBars, colorClass }: { activeBars: number; colorClass: string }) {
+  const heights = ['h-1.5', 'h-2', 'h-2.5', 'h-3'];
+  return (
+    <span className="inline-flex items-end gap-[2px]" aria-hidden="true">
+      {heights.map((h, i) => (
+        <span
+          key={h}
+          className={cn(
+            'w-[3px] rounded-sm transition-colors',
+            h,
+            i < activeBars ? cn('bg-current', colorClass) : 'bg-white/20',
+          )}
+        />
+      ))}
+    </span>
+  );
+}
+
 /**
- * Indicador de qualidade de conexão (ponto colorido + rótulo).
+ * Indicador de qualidade de conexão (ponto colorido + rótulo ou telemetria P2P).
  *
  * @example
  * <QualityIndicator stats={stats} showDetails />
+ * <QualityIndicator stats={stats} variant="telemetry" showDetails />
  */
 export const QualityIndicator = memo(function QualityIndicator({
   stats,
   showDetails = false,
+  variant = 'default',
+  networkLabel = 'P2P',
   className,
 }: QualityIndicatorProps) {
-  const { label, dot } = QUALITY[stats.quality];
+  const hasLatency = stats.latency > 0;
+  // Quando ainda não há bitrate de vídeo (chamada só voz), classifica pela latência.
+  const effectiveQuality: ConnectionQuality =
+    stats.bitrate > 0
+      ? stats.quality
+      : !hasLatency
+        ? 'excellent'
+        : stats.latency <= 40
+          ? 'excellent'
+          : stats.latency <= 80
+            ? 'good'
+            : stats.latency <= 150
+              ? 'medium'
+              : 'poor';
+
+  const { label, dot, text, bars } = QUALITY[effectiveQuality];
   const [pulse, setPulse] = useState(false);
-  const last = useRef(stats.quality);
+  const last = useRef(effectiveQuality);
 
   useEffect(() => {
-    if (last.current === stats.quality) return;
-    last.current = stats.quality;
+    if (last.current === effectiveQuality) return;
+    last.current = effectiveQuality;
     setPulse(true);
     const id = window.setTimeout(() => setPulse(false), 1000);
     return () => window.clearTimeout(id);
-  }, [stats.quality]);
+  }, [effectiveQuality]);
 
-  const indicator = (
-    <div
-      role="status"
-      aria-label={`Qualidade de conexão: ${label}`}
-      className={cn('flex items-center gap-2', className)}
-    >
-      <span className={cn('h-2 w-2 rounded-full', dot, pulse && 'animate-pulse')} />
-      <span className="velt-tech-text">{label}</span>
-    </div>
-  );
+  const indicator =
+    variant === 'telemetry' ? (
+      <div
+        role="status"
+        aria-label={`Qualidade de conexão ${networkLabel}: ${label}${hasLatency ? `, ${formatLatency(stats.latency)}` : ''}`}
+        className={cn(
+          'inline-flex items-center gap-1.5 rounded-lg border border-[#19303b] bg-[#0e1c24] px-2.5 py-1 font-mono text-xs tabular-nums',
+          text,
+          pulse && 'animate-pulse',
+          className,
+        )}
+      >
+        <SignalBars activeBars={bars} colorClass={text} />
+        <span>
+          {hasLatency ? `${Math.round(stats.latency)}ms • ${networkLabel}` : networkLabel}
+        </span>
+      </div>
+    ) : (
+      <div
+        role="status"
+        aria-label={`Qualidade de conexão: ${label}`}
+        className={cn('flex items-center gap-2', className)}
+      >
+        <span className={cn('h-2 w-2 rounded-full', dot, pulse && 'animate-pulse')} />
+        <span className="velt-tech-text">{label}</span>
+      </div>
+    );
 
   if (!showDetails) return indicator;
 
@@ -59,11 +119,18 @@ export const QualityIndicator = memo(function QualityIndicator({
       <TooltipPrimitive.Root>
         <TooltipPrimitive.Trigger asChild>{indicator}</TooltipPrimitive.Trigger>
         <TooltipPrimitive.Portal>
-          <TooltipPrimitive.Content side="top" sideOffset={6} className="velt-tooltip !relative">
-            <span className="velt-tech-text">
-              {formatBitrate(stats.bitrate)} · {formatLatency(stats.latency)}
+          <TooltipPrimitive.Content
+            side="bottom"
+            sideOffset={6}
+            className="z-50 rounded-lg border border-[#1a2b3c] bg-[#0a111a] px-2.5 py-1.5 font-mono text-xs text-[#e6f1f8] shadow-xl"
+          >
+            <span className="tabular-nums text-[#06d6f0]">
+              {stats.bitrate > 0 ? `${formatBitrate(stats.bitrate)} · ` : ''}
+              {formatLatency(stats.latency)}
+              {stats.fps > 0 ? ` · ${Math.round(stats.fps)} fps` : ''}
+              {stats.packetLoss > 0 ? ` · ${stats.packetLoss.toFixed(1)}% perda` : ''}
             </span>
-            <TooltipPrimitive.Arrow className="fill-velt-bg-secondary" />
+            <TooltipPrimitive.Arrow className="fill-[#0a111a]" />
           </TooltipPrimitive.Content>
         </TooltipPrimitive.Portal>
       </TooltipPrimitive.Root>

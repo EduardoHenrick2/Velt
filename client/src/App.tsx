@@ -18,9 +18,11 @@ import type { PttControls } from './components/ControlsBar';
 import { CallStatusBar } from './components/layout/CallStatusBar';
 import { CommandSearch } from './components/layout/CommandSearch';
 import { CreateServerDialog } from './components/layout/CreateServerDialog';
+import { FriendsView } from './components/layout/FriendsView';
 import { HomeOverview } from './components/layout/HomeOverview';
 import { InviteModal } from './components/layout/InviteModal';
 import { ServerHubView } from './components/layout/ServerHubView';
+import { ServerSidebar } from './components/layout/ServerSidebar';
 import { TextChannelView } from './components/layout/TextChannelView';
 import { TopNavBar } from './components/layout/TopNavBar';
 import type { TopViewMode } from './components/layout/TopNavBar';
@@ -95,6 +97,8 @@ export function App() {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [addFriendOpen, setAddFriendOpen] = useState(false);
   const [viewMode, setViewMode] = useState<TopViewMode>('server');
 
   // Preferências de acessibilidade v4 (escala de texto, alto contraste, movimento, alvos, foco).
@@ -337,7 +341,14 @@ export function App() {
 
   // Se o URL já aponta para um canal de texto, mostra o canal de texto; caso contrário, o hub do servidor.
   const activeTextChannel = selectedChannel?.type === 'text' ? selectedChannel : null;
-  const effectiveView: TopViewMode = viewMode === 'home' ? 'home' : activeTextChannel ? 'channel' : 'server';
+  const effectiveView: TopViewMode =
+    viewMode === 'home'
+      ? 'home'
+      : viewMode === 'friends'
+        ? 'friends'
+        : activeTextChannel
+          ? 'channel'
+          : 'server';
 
   if (!user || !token) return null;
 
@@ -354,16 +365,23 @@ export function App() {
   const textChannels = (channels ?? []).filter((c) => c.type === 'text');
   const voiceChannels = (channels ?? []).filter((c) => c.type === 'voice');
   const primaryVoiceChannel = voiceChannels[0] ?? null;
+  const onlineMembers = membersQuery.data ?? [];
+  const onlineFriendsCount = onlineMembers.filter((m) => m.userId !== user.id).length;
+  const showUnifiedSidebar = !viewingCall && effectiveView !== 'channel';
 
   return (
     <MotionConfig reducedMotion={a11y.reducedMotion ? 'always' : 'user'}>
-      <div className="velt-ambient relative flex h-dvh min-h-0 flex-col text-velt-text-primary">
+      <div className="velt-ambient relative flex h-dvh min-h-0 flex-col bg-velt-bg-primary text-velt-text-primary">
         {!viewingCall && (
           <TopNavBar
             viewMode={effectiveView}
             onGoHome={() => {
               setCallExpanded(false);
               setViewMode('home');
+            }}
+            onGoFriends={() => {
+              setCallExpanded(false);
+              setViewMode('friends');
             }}
             onGoServer={() => {
               setCallExpanded(false);
@@ -380,13 +398,20 @@ export function App() {
             onOpenSearch={() => setSearchOpen(true)}
             onOpenSettings={() => setSettingsOpen(true)}
             onLogout={handleLogout}
+            mobileSidebarOpen={mobileSidebarOpen}
+            onToggleMobileSidebar={() => setMobileSidebarOpen((v) => !v)}
+            onAddFriend={
+              effectiveView === 'friends'
+                ? () => setAddFriendOpen(true)
+                : undefined
+            }
           />
         )}
 
         {serversQuery.isError && !viewingCall && (
           <div
             role="alert"
-            className="mx-auto mt-3 flex w-full max-w-6xl items-center gap-3 rounded-sm border border-velt-error/40 bg-velt-error/10 px-4 py-3 text-sm text-velt-error"
+            className="mx-auto mt-3 flex w-full max-w-6xl items-center gap-3 rounded-xl border border-velt-error/40 bg-velt-error/10 px-4 py-3 text-sm text-velt-error"
           >
             <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span className="flex-1">{serversQuery.error.message}</span>
@@ -396,148 +421,199 @@ export function App() {
           </div>
         )}
 
-        <div className="relative min-h-0 flex-1">
-          {!viewingCall && (
-            <>
-              {effectiveView === 'home' ? (
-                <HomeOverview
-                  selectedServer={selectedServer}
-                  servers={servers ?? []}
-                  channels={channels ?? []}
-                  members={membersQuery.data ?? []}
-                  callChannelId={session?.channelId ?? null}
-                  micOn={prefs.micOn}
-                  camOn={prefs.camOn}
-                  canInvite={canInvite}
-                  onToggleMic={() => updatePrefs({ micOn: !prefs.micOn })}
-                  onToggleCam={() => updatePrefs({ camOn: !prefs.camOn })}
-                  onSelectChannel={handleSelectChannel}
-                  onSelectServer={handleSelectServer}
-                  onCreateServer={() => setCreateOpen(true)}
-                  onInvite={canInvite ? () => setInviteOpen(true) : undefined}
-                />
-              ) : !selectedServer ? (
-                <main className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
-                  <div className="velt-cut velt-cut-outline flex h-16 w-16 items-center justify-center bg-velt-bg-secondary [--velt-cut:12px] [--velt-cut-edge:var(--velt-border)]">
-                    <VeltLogo variant="glyph" size={32} decorative />
-                  </div>
-                  <h1 className="font-display text-velt-screen text-velt-text-primary">Crie seu primeiro servidor</h1>
-                  <p className="max-w-md text-velt-body text-velt-text-secondary">
-                    Um servidor reúne suas salas de voz e canais de texto. Crie um agora ou entre usando um convite.
-                  </p>
-                  <div className="mt-1 flex flex-wrap items-center justify-center gap-3">
-                    <Button variant="primary" size="control" shape="cut" onClick={() => setCreateOpen(true)}>
-                      <Plus className="h-4 w-4" aria-hidden="true" />
-                      Criar servidor
-                    </Button>
-                    <Button asChild variant="outline" size="control" shape="cut">
-                      <Link to="/entrar">
-                        <Ticket className="h-4 w-4" aria-hidden="true" />
-                        Tenho um convite
-                      </Link>
-                    </Button>
-                  </div>
-                </main>
-              ) : effectiveView === 'channel' && activeTextChannel ? (
-                <TextChannelView
-                  channel={activeTextChannel}
-                  textChannels={textChannels}
-                  primaryVoiceChannel={primaryVoiceChannel}
-                  voiceLive={primaryVoiceChannel !== null && session?.channelId === primaryVoiceChannel.id}
-                  onBackToServer={() => {
-                    setViewMode('server');
-                    navigate(`/app/${selectedServer.id}`);
-                  }}
-                  onSelectTextChannel={handleOpenTextChannel}
-                  onEnterVoice={handleEnterVoiceDirect}
-                />
-              ) : (
-                <ServerHubView
-                  server={selectedServer}
-                  channels={channels ?? []}
-                  channelsLoading={channelsQuery.isPending}
-                  channelsError={channelsQuery.isError ? channelsQuery.error.message : null}
-                  members={membersQuery.data ?? []}
-                  membersLoading={membersQuery.isPending}
-                  membersError={membersQuery.isError ? membersQuery.error.message : null}
-                  currentUserId={user.id}
-                  presenceConnected={presenceConnected}
-                  callChannelId={session?.channelId ?? null}
-                  micOn={prefs.micOn}
-                  camOn={prefs.camOn}
-                  canInvite={canInvite}
-                  onToggleMic={() => updatePrefs({ micOn: !prefs.micOn })}
-                  onToggleCam={() => updatePrefs({ camOn: !prefs.camOn })}
-                  onEnterVoiceDirect={handleEnterVoiceDirect}
-                  onOpenTextChannel={handleOpenTextChannel}
-                  onOpenAudioTest={!session ? () => setAudioTestOpen(true) : undefined}
-                  onOpenSettings={() => setSettingsOpen(true)}
-                  onInvite={canInvite ? () => setInviteOpen(true) : undefined}
-                />
-              )}
-            </>
+        <div className="relative flex min-h-0 flex-1">
+          {showUnifiedSidebar && (
+            <ServerSidebar
+              viewMode={effectiveView}
+              servers={servers ?? []}
+              selectedServerId={selectedServer?.id ?? null}
+              callServerId={session?.serverId ?? null}
+              isLoading={serversQuery.isPending}
+              onlineFriendsCount={onlineFriendsCount}
+              user={user}
+              presenceConnected={presenceConnected}
+              onGoHome={() => {
+                setCallExpanded(false);
+                setViewMode('home');
+              }}
+              onGoFriends={() => {
+                setCallExpanded(false);
+                setViewMode('friends');
+              }}
+              onGoServers={() => {
+                setCallExpanded(false);
+                setViewMode('server');
+                if (selectedServer) navigate(`/app/${selectedServer.id}`);
+              }}
+              onSelect={handleSelectServer}
+              onCreate={() => setCreateOpen(true)}
+              onOpenSettings={() => setSettingsOpen(true)}
+              mobileOpen={mobileSidebarOpen}
+              onCloseMobile={() => setMobileSidebarOpen(false)}
+            />
           )}
 
-          {/*
-            A sala de chamada fica montada enquanto durar, mesmo quando o usuário volta
-            para navegar no servidor ou no chat (WebSocket, WebRTC e áudio continuam ativos).
-          */}
-          {callActive && (
-            <div className={viewingCall ? 'absolute inset-0 z-20' : 'hidden'}>
-              <RoomView
-                room={session.channelId}
-                roomLabel={`${session.serverName} / ${session.channelName}`}
-                nickname={user.username}
-                token={token}
-                onUnauthorized={logout}
-                localStream={localStream}
-                micOn={media.micOn}
-                camOn={media.camOn}
-                audioOutputId={audioOutputId}
-                onToggleMute={toggleMic}
-                onToggleCamera={toggleCam}
-                onOpenDevices={() => setDevicesOpen(true)}
-                onLeave={handleLeave}
-                onBack={() => setCallExpanded(false)}
-                globalShortcuts={globalShortcuts}
-                onHideToTray={desktop.hideToTray ?? undefined}
-                transmitting={transmitting}
-                micAvailable={media.micAvailable}
-                ptt={pttControls}
-                focusMode={a11y.focusMode}
-              />
-              <DeviceSelector
-                open={devicesOpen}
-                onOpenChange={setDevicesOpen}
-                currentDevices={currentDevices}
-                onDeviceChange={handleDeviceChange}
-                previewStream={localStream}
-                extraSettings={
-                  <PushToTalkSettings
-                    mode={ptt.mode}
-                    onModeChange={ptt.setMode}
-                    code={ptt.code}
-                    onCodeChange={ptt.setCode}
-                    isDesktop={desktop.isDesktop}
+          <div className="relative min-h-0 min-w-0 flex-1">
+            {!viewingCall && (
+              <>
+                {effectiveView === 'home' ? (
+                  <HomeOverview
+                    selectedServer={selectedServer}
+                    servers={servers ?? []}
+                    channels={channels ?? []}
+                    members={onlineMembers}
+                    callChannelId={session?.channelId ?? null}
+                    micOn={prefs.micOn}
+                    camOn={prefs.camOn}
+                    canInvite={canInvite}
+                    onToggleMic={() => updatePrefs({ micOn: !prefs.micOn })}
+                    onToggleCam={() => updatePrefs({ camOn: !prefs.camOn })}
+                    onSelectChannel={handleSelectChannel}
+                    onSelectServer={handleSelectServer}
+                    onCreateServer={() => setCreateOpen(true)}
+                    onInvite={canInvite ? () => setInviteOpen(true) : undefined}
+                    onOpenFriends={() => setViewMode('friends')}
                   />
-                }
-              />
-              <MediaIssueNotice issue={media.lastIssue} onDismiss={media.clearLastIssue} />
-            </div>
-          )}
+                ) : effectiveView === 'friends' ? (
+                  <FriendsView
+                    currentUser={user}
+                    members={onlineMembers}
+                    primaryVoiceChannel={primaryVoiceChannel}
+                    onStartCall={() => {
+                      if (primaryVoiceChannel) handleEnterVoiceDirect(primaryVoiceChannel);
+                    }}
+                    addFriendOpen={addFriendOpen}
+                    onAddFriendOpenChange={setAddFriendOpen}
+                  />
+                ) : !selectedServer ? (
+                  <main className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
+                    <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-velt-border bg-velt-bg-secondary">
+                      <VeltLogo variant="glyph" size={32} decorative />
+                    </div>
+                    <h1 className="font-display text-velt-screen text-velt-text-primary">Crie seu primeiro servidor</h1>
+                    <p className="max-w-md text-velt-body text-velt-text-secondary">
+                      Um servidor reúne suas salas de voz e canais de texto. Crie um agora ou entre usando um convite.
+                    </p>
+                    <div className="mt-1 flex flex-wrap items-center justify-center gap-3">
+                      <Button variant="primary" size="control" shape="cut" onClick={() => setCreateOpen(true)}>
+                        <Plus className="h-4 w-4" aria-hidden="true" />
+                        Criar servidor
+                      </Button>
+                      <Button asChild variant="outline" size="control" shape="cut">
+                        <Link to="/entrar">
+                          <Ticket className="h-4 w-4" aria-hidden="true" />
+                          Tenho um convite
+                        </Link>
+                      </Button>
+                    </div>
+                  </main>
+                ) : effectiveView === 'channel' && activeTextChannel ? (
+                  <TextChannelView
+                    channel={activeTextChannel}
+                    textChannels={textChannels}
+                    primaryVoiceChannel={primaryVoiceChannel}
+                    voiceLive={primaryVoiceChannel !== null && session?.channelId === primaryVoiceChannel.id}
+                    server={selectedServer}
+                    voiceChannels={voiceChannels}
+                    callChannelId={session?.channelId ?? null}
+                    onlineCount={onlineMembers.length}
+                    voiceParticipantCount={session ? 1 : 0}
+                    onOpenSearch={() => setSearchOpen(true)}
+                    onBackToServer={() => {
+                      setViewMode('server');
+                      navigate(`/app/${selectedServer.id}`);
+                    }}
+                    onSelectTextChannel={handleOpenTextChannel}
+                    onEnterVoice={handleEnterVoiceDirect}
+                  />
+                ) : (
+                  <ServerHubView
+                    server={selectedServer}
+                    channels={channels ?? []}
+                    channelsLoading={channelsQuery.isPending}
+                    channelsError={channelsQuery.isError ? channelsQuery.error.message : null}
+                    members={onlineMembers}
+                    membersLoading={membersQuery.isPending}
+                    membersError={membersQuery.isError ? membersQuery.error.message : null}
+                    currentUserId={user.id}
+                    presenceConnected={presenceConnected}
+                    callChannelId={session?.channelId ?? null}
+                    micOn={prefs.micOn}
+                    camOn={prefs.camOn}
+                    canInvite={canInvite}
+                    onToggleMic={() => updatePrefs({ micOn: !prefs.micOn })}
+                    onToggleCam={() => updatePrefs({ camOn: !prefs.camOn })}
+                    onEnterVoiceDirect={handleEnterVoiceDirect}
+                    onOpenTextChannel={handleOpenTextChannel}
+                    onOpenAudioTest={!session ? () => setAudioTestOpen(true) : undefined}
+                    onOpenSettings={() => setSettingsOpen(true)}
+                    onInvite={canInvite ? () => setInviteOpen(true) : undefined}
+                  />
+                )}
+              </>
+            )}
 
-          {/* Barra flutuante discreta quando há chamada ativa em segundo plano */}
-          {callActive && !viewingCall && (
-            <div className="velt-glass velt-cut velt-cut-sm velt-cut-outline fixed bottom-4 right-4 z-30 w-72 overflow-hidden shadow-2xl [--velt-cut-edge:var(--velt-live)]">
-              <CallStatusBar
-                label={`${session.serverName} / ${session.channelName}`}
-                migratingTo={transition?.channelName ?? null}
-                viewingCall={false}
-                onReturn={() => setCallExpanded(true)}
-                onLeave={handleLeave}
-              />
-            </div>
-          )}
+            {/*
+              A sala de chamada fica montada enquanto durar, mesmo quando o usuário volta
+              para navegar no servidor ou no chat (WebSocket, WebRTC e áudio continuam ativos).
+            */}
+            {callActive && (
+              <div className={viewingCall ? 'absolute inset-0 z-20' : 'hidden'}>
+                <RoomView
+                  room={session.channelId}
+                  roomLabel={`${session.serverName} / ${session.channelName}`}
+                  nickname={user.username}
+                  token={token}
+                  onUnauthorized={logout}
+                  localStream={localStream}
+                  micOn={media.micOn}
+                  camOn={media.camOn}
+                  audioOutputId={audioOutputId}
+                  onToggleMute={toggleMic}
+                  onToggleCamera={toggleCam}
+                  onOpenDevices={() => setDevicesOpen(true)}
+                  onLeave={handleLeave}
+                  onBack={() => setCallExpanded(false)}
+                  globalShortcuts={globalShortcuts}
+                  onHideToTray={desktop.hideToTray ?? undefined}
+                  transmitting={transmitting}
+                  micAvailable={media.micAvailable}
+                  ptt={pttControls}
+                  focusMode={a11y.focusMode}
+                />
+                <DeviceSelector
+                  open={devicesOpen}
+                  onOpenChange={setDevicesOpen}
+                  currentDevices={currentDevices}
+                  onDeviceChange={handleDeviceChange}
+                  previewStream={localStream}
+                  extraSettings={
+                    <PushToTalkSettings
+                      mode={ptt.mode}
+                      onModeChange={ptt.setMode}
+                      code={ptt.code}
+                      onCodeChange={ptt.setCode}
+                      isDesktop={desktop.isDesktop}
+                    />
+                  }
+                />
+                <MediaIssueNotice issue={media.lastIssue} onDismiss={media.clearLastIssue} />
+              </div>
+            )}
+
+            {/* Barra flutuante discreta quando há chamada ativa em segundo plano */}
+            {callActive && !viewingCall && (
+              <div className="velt-glass fixed bottom-4 right-4 z-30 w-72 overflow-hidden rounded-2xl border border-velt-live/60 shadow-2xl">
+                <CallStatusBar
+                  label={`${session.serverName} / ${session.channelName}`}
+                  migratingTo={transition?.channelName ?? null}
+                  viewingCall={false}
+                  onReturn={() => setCallExpanded(true)}
+                  onLeave={handleLeave}
+                />
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
