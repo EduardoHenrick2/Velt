@@ -277,6 +277,42 @@ export function createVoiceStore(): VoiceStore {
 /** Store única do app, alimentada pela conexão /ws/presence (usePresence). */
 export const voiceStore: VoiceStore = createVoiceStore();
 
+// ---------------------------------------------------------------------------
+// Servidor editado ou excluído (protocol.md, "server_update")
+// ---------------------------------------------------------------------------
+
+export type ServerUpdateEvent =
+  | { type: 'server_update'; serverId: string; action: 'updated'; name: string }
+  | { type: 'server_update'; serverId: string; action: 'deleted' };
+
+/** Lê um server_update. Null se a mensagem não for um server_update bem formado. */
+export function parseServerUpdateEvent(raw: string): ServerUpdateEvent | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof value !== 'object' || value === null) return null;
+  const { type, serverId, action, name } = value as Record<string, unknown>;
+  if (type !== 'server_update' || typeof serverId !== 'string' || serverId === '') return null;
+  if (action === 'deleted') return { type, serverId, action };
+  if (action === 'updated' && typeof name === 'string' && name !== '') return { type, serverId, action, name };
+  return null;
+}
+
+/** Lista com o servidor renomeado. Devolve a mesma lista se ele não estiver nela. */
+export function renameServerInList<T extends { id: string; name: string }>(list: readonly T[], serverId: string, name: string): T[] {
+  if (!list.some((s) => s.id === serverId && s.name !== name)) return list as T[];
+  return list.map((s) => (s.id === serverId ? { ...s, name } : s));
+}
+
+/** Lista sem o servidor. Devolve a mesma lista se ele não estiver nela. */
+export function removeServerFromList<T extends { id: string }>(list: readonly T[], serverId: string): T[] {
+  if (!list.some((s) => s.id === serverId)) return list as T[];
+  return list.filter((s) => s.id !== serverId);
+}
+
 /** URL do WebSocket de presença: mesmo servidor da sinalização, caminho /ws/presence. */
 export function buildPresenceUrl(baseUrl: string, token: string): string {
   const url = new URL('/ws/presence', baseUrl);

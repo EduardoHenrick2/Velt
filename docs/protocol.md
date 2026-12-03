@@ -195,8 +195,9 @@ Códigos de fechamento WebSocket (faixa de aplicação 4000-4999). O servidor n�
 
 | 4005   | Unauthorized     | Token ausente, inválido ou expirado (só com `JWT_SECRET` configurado). O cliente deve renovar o login. |
 | 4006   | Session Replaced | Outra conexão da mesma conta entrou na mesma sala e substituiu esta (ver "Autenticação"). |
+| 4007   | Channel Removed  | O servidor dono da sala de voz foi excluído (`DELETE /api/servers/{id}`). A chamada acabou e a sala não existe mais. |
 
-Os códigos 4001, 4002, 4003, 4004, 4005 e 4006 NÃO devem causar reconexão automática com os mesmos parâmetros.
+Os códigos 4001, 4002, 4003, 4004, 4005, 4006 e 4007 NÃO devem causar reconexão automática com os mesmos parâmetros.
 
 Identidade por conexão (cliente): cada conexão, inclusive cada reconexão automática, usa um `userId` novo, gerado aleatoriamente (UUID). O servidor pode levar até 25 s (pong) para notar que uma conexão caiu; reaproveitar o `userId` nesse intervalo resultaria em 4002. Para os demais participantes, uma reconexão aparece como `user-left` do id antigo e `user-joined` do novo.
 
@@ -260,6 +261,8 @@ Erros: `{"error": "mensagem"}` com o status HTTP adequado (400 dados inválidos,
 | `GET /api/me` | sim | | 200 `{"user"}` |
 | `GET /api/servers` | sim | | 200 `{"servers":[Server]}` (só os de que a conta é membro) |
 | `POST /api/servers` | sim | `{"name"}` | 201 `{"server":Server}` com os canais padrão `geral` (texto) e `Sala de voz` (voz); quem cria vira `owner` |
+| `PATCH /api/servers/{id}` | sim (só o dono) | `{"name"}` | 200 `{"server":Server}` (com `role: owner`) |
+| `DELETE /api/servers/{id}` | sim (só o dono) | | 204 |
 | `GET /api/servers/{id}/channels` | sim | | 200 `{"channels":[Channel]}`. Conta que não é membro recebe 404 |
 | `GET /api/servers/{id}/members` | sim | | 200 `{"members":[Member]}`: só quem está online agora. Não membro recebe 404 |
 | `POST /api/servers/{id}/invite` | sim (dono/admin) | `{"expiresInHours"?,"maxUses"?}` | 201 `{"invite":Invite}` |
@@ -267,6 +270,17 @@ Erros: `{"error": "mensagem"}` com o status HTTP adequado (400 dados inválidos,
 | `GET /api/invites/{code}` | não | | 200 `{"server":InvitePreview}`. Não altera nada |
 | `POST /api/invites/{code}/accept` | sim | | 200 `{"server":Server,"alreadyMember":bool}`: a conta vira membro |
 | `DELETE /api/invites/{code}` | sim (dono/admin) | | 204 |
+
+Editar e excluir servidor:
+
+- Só o dono (`role: owner`). Membro ou admin: 403 `só o dono pode alterar o servidor` (PATCH) ou `só o dono pode excluir o servidor` (DELETE). Quem não é membro, id malformado ou inexistente: 404 `servidor não encontrado`, como nas outras rotas.
+- `PATCH`: `name` com as mesmas regras da criação (1 a 64 caracteres depois de remover espaços nas pontas; 400 `nome do servidor: 1 a 64 caracteres`). Campos desconhecidos são ignorados. Os membros online recebem `server_update` com `action: "updated"` (ver presença).
+- `DELETE`: apaga o servidor e, em cascata, membros, canais, mensagens e convites. Não há como desfazer. Em seguida:
+  1. quem está numa sala de voz do servidor é desconectado do `/ws` com 4007 (os membros recebem `voice_state` com a sala vazia);
+  2. quem assinou um canal do servidor no `/ws/chat` recebe `error` com `code: "not_found"` e perde a assinatura;
+  3. os membros online recebem `server_update` com `action: "deleted"` e deixam de receber eventos desse servidor.
+- Um segundo `DELETE` responde 404.
+- CORS: o preflight libera `GET, POST, PATCH, DELETE, OPTIONS`.
 
 Convites:
 
@@ -354,6 +368,18 @@ Quem está em qual sala de voz do servidor, para quem está fora da chamada (con
 - Limitação (a mesma da sinalização, "Autenticação"): o `/ws` ainda não confere se quem entra é membro do servidor, então alguém que conheça o `id` do canal aparece na ocupação. Salas com senha também aparecem (a senha protege a chamada, não a lista de quem está nela).
 - Clientes antigos ignoram `type` desconhecido.
 
+### `server_update` (servidor editado ou excluído)
+
+```json
+{ "type": "server_update", "serverId": "uuid", "action": "updated", "name": "string" }
+{ "type": "server_update", "serverId": "uuid", "action": "deleted" }
+```
+
+- Vai para todas as conexões de presença dos membros do servidor (inclusive o dono que fez a mudança).
+- `updated`: o cliente troca o nome do servidor na lista. `name` só vem em `updated`.
+- `deleted`: o cliente tira o servidor da lista e descarta canais e membros em cache; se estiver numa chamada dele, ela já foi encerrada com 4007. Depois desse evento a conexão não recebe mais nada desse servidor.
+- Sem snapshot: ao (re)conectar, o cliente já busca `GET /api/servers`.
+
 ## HTTP: mensagens dos canais de texto
 
 Mesmas regras da "API REST" (token, CORS, formato de erro). Só membros do servidor dono do canal leem e escrevem. Canal inexistente, id mal formado e conta que não é membro respondem igual (404), então o endpoint não revela quais ids existem. Canal de voz não tem chat (400).
@@ -398,7 +424,7 @@ Servidor para cliente:
 | `subscribed` | `channelId` | Depois de `subscribe` aceito. |
 | `new_message` | `channelId`, `message` (Message) | Uma mensagem foi criada no canal. Vai para todos os assinantes, inclusive a conexão de quem enviou. |
 | `typing` | `channelId`, `userId`, `username` | Outra conta está digitando. Nunca volta para a conexão de origem. |
-| `error` | `channelId`, `code`, `message` | `subscribe` recusado. `code`: `invalid` (id mal formado ou canal de voz), `not_found` (inexistente ou sem acesso), `limit` (mais de 20 canais), `unavailable` (falha interna, tente de novo). A conexão continua aberta. |
+| `error` | `channelId`, `code`, `message` | `subscribe` recusado, ou canal assinado que deixou de existir (servidor excluído: `code: "not_found"`, a assinatura é cancelada). `code`: `invalid` (id mal formado ou canal de voz), `not_found` (inexistente ou sem acesso), `limit` (mais de 20 canais), `unavailable` (falha interna, tente de novo). A conexão continua aberta. |
 
 Reservado para a fase 2 (ainda não enviado): `message_edited` e `message_deleted`. O cliente deve ignorar `type` desconhecido vindo do servidor.
 

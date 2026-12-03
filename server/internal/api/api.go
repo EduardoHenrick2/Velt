@@ -24,6 +24,9 @@ import (
 // maxBodyBytes bounds every JSON request body.
 const maxBodyBytes = 8 << 10
 
+// allowedMethods is what the CORS preflight allows (PATCH: edit a server).
+const allowedMethods = "GET, POST, PATCH, DELETE, OPTIONS"
+
 // API wires the REST handlers to the database and the token issuer.
 type API struct {
 	db          *gorm.DB
@@ -38,6 +41,13 @@ type API struct {
 	appURL      string
 	trustProxy  bool
 	google      *auth.GoogleVerifier
+	voice       VoiceRooms // nil = no calls to end
+}
+
+// VoiceRooms ends the calls of a deleted server. *hub.Hub implements it.
+type VoiceRooms interface {
+	// CloseScope disconnects everyone in the voice rooms of the server (4007).
+	CloseScope(serverID string) int
 }
 
 // Options configures New.
@@ -63,6 +73,8 @@ type Options struct {
 	TrustProxy bool
 	// Google verifica os ID tokens do login com Google. nil = login com Google desligado.
 	Google *auth.GoogleVerifier
+	// Voice ends the calls of a deleted server. nil = nothing to end.
+	Voice VoiceRooms
 }
 
 // New returns the handler for everything under /api/.
@@ -80,6 +92,7 @@ func New(o Options) http.Handler {
 		appURL:      strings.TrimRight(o.AppURL, "/"),
 		trustProxy:  o.TrustProxy,
 		google:      o.Google,
+		voice:       o.Voice,
 	}
 	if a.presence == nil {
 		a.presence = presence.New() // nobody online; keeps handlers free of nil checks
@@ -96,6 +109,8 @@ func New(o Options) http.Handler {
 	mux.Handle("GET /api/me", protected(http.HandlerFunc(a.me)))
 	mux.Handle("GET /api/servers", protected(http.HandlerFunc(a.listServers)))
 	mux.Handle("POST /api/servers", protected(http.HandlerFunc(a.createServer)))
+	mux.Handle("PATCH /api/servers/{id}", protected(http.HandlerFunc(a.updateServer)))
+	mux.Handle("DELETE /api/servers/{id}", protected(http.HandlerFunc(a.deleteServer)))
 	mux.Handle("GET /api/servers/{id}/channels", protected(http.HandlerFunc(a.listChannels)))
 	mux.Handle("GET /api/servers/{id}/members", protected(http.HandlerFunc(a.listMembers)))
 	mux.Handle("POST /api/servers/{id}/invite", protected(http.HandlerFunc(a.createInvite)))
@@ -122,7 +137,7 @@ func (a *API) cors(next http.Handler) http.Handler {
 			w.Header().Add("Vary", "Origin")
 		}
 		if r.Method == http.MethodOptions {
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Methods", allowedMethods)
 			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
 			w.Header().Set("Access-Control-Max-Age", "600")
 			w.WriteHeader(http.StatusNoContent)

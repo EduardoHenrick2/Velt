@@ -9,6 +9,7 @@ import {
   applyMemberUpdate,
   buildPresenceUrl,
   parsePresenceEvent,
+  parseServerUpdateEvent,
   parseVoiceStateEvent,
   selectServerVoiceRooms,
   selectVoiceParticipants,
@@ -18,6 +19,7 @@ import {
 } from '../services/presence';
 import { ReconnectTracker } from '../services/reconnectPolicy';
 import { SIGNALING_BASE_URL } from '../services/webrtcConfig';
+import { forgetServerInCache, renameServerInCache } from './useVeltServers';
 import type { Member } from '../types/api';
 import { CloseCode } from '../types/protocol';
 import { useAuth } from './useAuth';
@@ -86,6 +88,12 @@ export function usePresence(): boolean {
         const voice = parseVoiceStateEvent(message.data);
         if (voice) {
           voiceStore.apply(voice);
+          return;
+        }
+        const serverUpdate = parseServerUpdateEvent(message.data);
+        if (serverUpdate) {
+          if (serverUpdate.action === 'updated') renameServerInCache(queryClient, serverUpdate.serverId, serverUpdate.name);
+          else forgetServerInCache(queryClient, serverUpdate.serverId);
           return;
         }
         const event = parsePresenceEvent(message.data);

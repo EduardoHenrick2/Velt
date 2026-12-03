@@ -63,8 +63,8 @@ type Client struct {
 }
 
 // CloseCode returns the code the connection must close with once Send is
-// closed: 0 for a normal close, or the code the hub set when it replaced the
-// client (models.CloseSessionReplaced).
+// closed: 0 for a normal close, or the code the hub set when it removed the
+// client (models.CloseSessionReplaced or models.CloseChannelRemoved).
 func (c *Client) CloseCode() int { return int(c.closeCode.Load()) }
 
 // NewClient creates a client with a buffered send channel.
@@ -496,6 +496,33 @@ func (h *Hub) evictLocked(r *room, old *Client) {
 	for _, peer := range r.clients {
 		enqueue(peer, data)
 	}
+}
+
+// CloseScope ends every room labeled with scope (the voice rooms of a deleted
+// server): each client is removed and its connection closes with
+// models.CloseChannelRemoved. Nobody is left to tell, so no user-left is sent;
+// the observer hears each room empty. It returns how many clients were removed.
+func (h *Hub) CloseScope(scope string) int {
+	if scope == "" {
+		return 0
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	removed := 0
+	for name, r := range h.rooms {
+		if r.scope != scope {
+			continue
+		}
+		for id, c := range r.clients {
+			delete(r.clients, id)
+			c.closeCode.Store(models.CloseChannelRemoved)
+			close(c.Send)
+			removed++
+		}
+		delete(h.rooms, name)
+		h.notifyLocked(name, scope, nil)
+	}
+	return removed
 }
 
 // Leave removes the client, closes its Send channel and announces the exit.

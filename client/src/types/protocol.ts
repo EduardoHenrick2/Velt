@@ -127,6 +127,8 @@ export const CloseCode = {
   Unauthorized: 4005,
   /** Outra conexão da mesma conta entrou na sala e tomou o lugar desta. */
   SessionReplaced: 4006,
+  /** O servidor dono da sala de voz foi excluído: a chamada acabou. */
+  ChannelRemoved: 4007,
 } as const;
 
 /** Fechamentos que NÃO devem causar reconexão automática com os mesmos parâmetros. */
@@ -137,7 +139,8 @@ export function isFatalCloseCode(code: number): boolean {
     code === CloseCode.InvalidProtocol ||
     code === CloseCode.WrongPassword ||
     code === CloseCode.Unauthorized ||
-    code === CloseCode.SessionReplaced
+    code === CloseCode.SessionReplaced ||
+    code === CloseCode.ChannelRemoved
   );
 }
 

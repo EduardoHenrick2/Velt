@@ -475,10 +475,14 @@ func (s *WebSocket) writePump(conn *websocket.Conn, c *hub.Client) {
 		case data, open := <-c.Send:
 			_ = conn.SetWriteDeadline(time.Now().Add(models.WriteWait))
 			if !open {
-				// A replaced session says so (4006); everyone else closes normally.
+				// A replaced session (4006) or a removed room (4007) says so;
+				// everyone else closes normally.
 				code, reason := websocket.CloseNormalClosure, ""
-				if replaced := c.CloseCode(); replaced != 0 {
-					code, reason = replaced, "session replaced"
+				switch c.CloseCode() {
+				case models.CloseSessionReplaced:
+					code, reason = models.CloseSessionReplaced, "session replaced"
+				case models.CloseChannelRemoved:
+					code, reason = models.CloseChannelRemoved, "channel removed"
 				}
 				_ = conn.WriteMessage(websocket.CloseMessage,
 					websocket.FormatCloseMessage(code, reason))

@@ -45,6 +45,8 @@ const (
 	// CloseSessionReplaced: another connection of the same account took this
 	// connection's place in the room.
 	CloseSessionReplaced = 4006
+	// CloseChannelRemoved: the server that owns the voice room was deleted.
+	CloseChannelRemoved = 4007
 )
 
 // Brute-force limit for room passwords: each client IP may get the password

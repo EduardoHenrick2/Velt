@@ -57,7 +57,9 @@ function errorMessage(body: unknown, status: number): string {
   return status === 429 ? 'Muitas tentativas. Aguarde um pouco.' : `Erro ${status} no servidor.`;
 }
 
-async function request<T>(method: 'GET' | 'POST' | 'DELETE', path: string, options: RequestOptions = {}): Promise<T> {
+type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+
+async function request<T>(method: HttpMethod, path: string, options: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (options.token) headers['Authorization'] = `Bearer ${options.token}`;
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
@@ -132,6 +134,28 @@ export const api = {
 
   createServer: async (token: string, name: string): Promise<ServerSummary> =>
     (await request<{ server: ServerSummary }>('POST', '/api/servers', { token, body: { name } })).server,
+
+  /**
+   * PATCH /api/servers/{id}: renomeia o servidor. Só o dono (403 para membro e
+   * admin, 404 para quem não é membro). `name`: 1 a 64 caracteres.
+   * Os membros online recebem `server_update` pela presença.
+   */
+  updateServer: async (token: string, serverId: string, changes: { name: string }): Promise<ServerSummary> =>
+    (
+      await request<{ server: ServerSummary }>('PATCH', `/api/servers/${encodeURIComponent(serverId)}`, {
+        token,
+        body: { name: changes.name },
+      })
+    ).server,
+
+  /**
+   * DELETE /api/servers/{id}: exclui o servidor com canais, mensagens e
+   * convites, sem volta. Só o dono. Quem estiver numa chamada dele é
+   * desconectado com 4007.
+   */
+  deleteServer: async (token: string, serverId: string): Promise<void> => {
+    await request<null>('DELETE', `/api/servers/${encodeURIComponent(serverId)}`, { token });
+  },
 
   listMembers: async (token: string, serverId: string, signal?: AbortSignal): Promise<Member[]> =>
     (

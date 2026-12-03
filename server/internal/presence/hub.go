@@ -53,7 +53,7 @@ type VoiceEvent struct {
 	Participants []VoiceParticipant `json:"participants"`
 	// Snapshot marks the state sent when a connection subscribes to a server,
 	// as opposed to a live change. Omitted on live events.
-	Snapshot     bool               `json:"snapshot,omitempty"`
+	Snapshot bool `json:"snapshot,omitempty"`
 }
 
 // Client is one presence connection (one tab or window of one account).
@@ -91,7 +91,7 @@ type Hub struct {
 	// voice is the occupancy of the voice rooms: serverID -> channelID ->
 	// participants (sorted by user id). Empty rooms are not stored. It lives
 	// independently of subs: a server with nobody watching still has calls.
-	voice  map[string]map[string][]VoiceParticipant
+	voice map[string]map[string][]VoiceParticipant
 }
 
 // New creates an empty hub.
@@ -138,6 +138,57 @@ func (h *Hub) SetVoiceRoom(serverID, channelID string, participants []VoiceParti
 		return
 	}
 	for peer := range h.subs[serverID] {
+		send(peer, data)
+	}
+}
+
+// ServerEventType is the "type" of the message about an edited or deleted server.
+const ServerEventType = "server_update"
+
+// Actions of a server_update.
+const (
+	ServerUpdated = "updated"
+	ServerDeleted = "deleted"
+)
+
+// ServerEvent tells the members that their server changed (protocol.md,
+// "server_update"). Name is only set for ServerUpdated.
+type ServerEvent struct {
+	Type     string `json:"type"`
+	ServerID string `json:"serverId"`
+	Action   string `json:"action"`
+	Name     string `json:"name,omitempty"`
+}
+
+// UpdateServer tells every connection watching the server its new name.
+func (h *Hub) UpdateServer(serverID, name string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.sendServerEventLocked(ServerEvent{Type: ServerEventType, ServerID: serverID, Action: ServerUpdated, Name: name})
+}
+
+// RemoveServer tells every connection watching the server that it was
+// deleted, then forgets the server: its watchers, who was online in it and its
+// voice rooms. Later events for that server reach nobody.
+func (h *Hub) RemoveServer(serverID string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.sendServerEventLocked(ServerEvent{Type: ServerEventType, ServerID: serverID, Action: ServerDeleted})
+	for c := range h.subs[serverID] {
+		delete(c.servers, serverID)
+	}
+	delete(h.subs, serverID)
+	delete(h.online, serverID)
+	delete(h.voice, serverID)
+}
+
+func (h *Hub) sendServerEventLocked(e ServerEvent) {
+	data, err := json.Marshal(e)
+	if err != nil {
+		log.Printf("presence: encode server event: %v", err)
+		return
+	}
+	for peer := range h.subs[e.ServerID] {
 		send(peer, data)
 	}
 }

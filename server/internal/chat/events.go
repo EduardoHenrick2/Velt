@@ -57,6 +57,27 @@ func encode(v any) []byte {
 	return data
 }
 
+// channelRemovedMessage is the text of the error sent when a subscribed
+// channel stops existing.
+const channelRemovedMessage = "este canal foi excluído"
+
+// CloseChannels ends every subscription to the given channels (their server
+// was deleted): each subscriber gets an error event with code not_found and
+// stops following the channel (protocol.md, "WebSocket: /ws/chat").
+func (h *Hub) CloseChannels(channelIDs []string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, channelID := range channelIDs {
+		data := encode(errorEvent{Type: eventError, ChannelID: channelID, Code: codeNotFound, Message: channelRemovedMessage})
+		for c := range h.channels[channelID] {
+			if data != nil {
+				c.Enqueue(data)
+			}
+			h.removeLocked(c, channelID)
+		}
+	}
+}
+
 // PublishMessage announces a saved message to everyone following its channel.
 func (h *Hub) PublishMessage(m Message) {
 	if data := encode(newMessageEvent{Type: eventNewMessage, ChannelID: m.ChannelID, Message: m}); data != nil {

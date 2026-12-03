@@ -122,6 +122,7 @@ func main() {
 			AppURL:         cfg.AppURL,
 			TrustProxy:     cfg.TrustProxy,
 			Google:         google,
+			Voice:          h,
 		}))
 		mux.Handle("/ws/presence", handler.NewPresence(handler.PresenceOptions{
 			Hub:            presenceHub,
