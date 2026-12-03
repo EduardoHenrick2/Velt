@@ -1,0 +1,103 @@
+// Textos de interface (src/copy): sem jargão, curtos e com variáveis bem formatadas.
+// Rodar: npm run test:unit  (node --test, TypeScript nativo do Node >= 23.6)
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as emptyStates from '../src/copy/emptyStates.ts';
+
+/** Palavras técnicas que nunca devem aparecer para o usuário. */
+const JARGON = [
+  /\bp2p\b/i,
+  /\bmesh\b/i,
+  /\bsignal(l)?ing\b/i,
+  /\bsinaliza(ção|cao|dor)\b/i,
+  /\bice\b/i,
+  /\bwebrtc\b/i,
+  /\bswarm\b/i,
+  /\bstun\b/i,
+  /\bsdp\b/i,
+  /\bpeers?\b/i,
+  /\btl;dr\b/i,
+  /ef[êe]mer[ao]/i,
+];
+
+/**
+ * Junta todos os textos de um módulo: strings soltas, objetos/arrays aninhados
+ * e o retorno de funções (chamadas com argumentos de exemplo).
+ */
+function collectStrings(value: unknown, out: string[] = []): string[] {
+  if (typeof value === 'string') {
+    out.push(value);
+  } else if (typeof value === 'function') {
+    const fn = value as (...args: unknown[]) => unknown;
+    collectStrings(fn(...Array.from({ length: fn.length }, () => 2)), out);
+  } else if (Array.isArray(value)) {
+    for (const v of value) collectStrings(v, out);
+  } else if (value && typeof value === 'object') {
+    for (const v of Object.values(value)) collectStrings(v, out);
+  }
+  return out;
+}
+
+/** Conta frases: cada terminador (. ! ? …) seguido de espaço abre uma nova frase. */
+function sentenceCount(text: string): number {
+  return (text.trim().match(/[.!?…]+(?=\s)/g) ?? []).length + 1;
+}
+
+function assertNoJargon(moduleName: string, mod: object): void {
+  const texts = collectStrings(mod);
+  assert.ok(texts.length > 0, `${moduleName} sem textos`);
+  for (const text of texts) {
+    for (const re of JARGON) {
+      assert.doesNotMatch(text, re, `${moduleName}: jargão em "${text}"`);
+    }
+    assert.doesNotMatch(text, /(?<!\.)\.\.(?!\.)/, `${moduleName}: ponto duplo em "${text}"`);
+    assert.equal(text, text.trim(), `${moduleName}: espaço sobrando em "${text}"`);
+  }
+}
+
+test('detector de jargão pega os termos proibidos', () => {
+  for (const bad of ['Conexão P2P', 'mesh ok', 'ICE candidate', 'WebRTC', 'o Swarm', 'Sala Efêmera', 'signaling']) {
+    assert.ok(JARGON.some((re) => re.test(bad)), bad);
+  }
+  for (const ok of ['Conexão direta', 'Serviço', 'Notícias', 'Salas Temporárias']) {
+    assert.ok(!JARGON.some((re) => re.test(ok)), ok);
+  }
+});
+
+test('contador de frases', () => {
+  assert.equal(sentenceCount('Ligar câmera'), 1);
+  assert.equal(sentenceCount('Uma frase. Outra frase!'), 2);
+  assert.equal(sentenceCount('Reconectando… tentativa 2 de 5'), 2);
+  assert.equal(sentenceCount('Versão 1.5 do app'), 1);
+});
+
+// --- T19: estados vazios ----------------------------------------------------
+
+test('estados vazios: sem jargão', () => {
+  assertNoJargon('emptyStates', emptyStates);
+});
+
+test('estados vazios: título e corpo curtos (corpo ≤ 2 frases)', () => {
+  const all = [...Object.values(emptyStates.EMPTY_STATES), emptyStates.textChannelEmpty('geral')];
+  for (const s of all) {
+    assert.ok(s.title.length > 0 && s.title.length <= 40, s.title);
+    assert.ok(sentenceCount(s.body) <= 2, s.body);
+    assert.doesNotMatch(s.title, /\.$/, `título sem ponto final: ${s.title}`);
+  }
+});
+
+test('estado vazio sem servidor mantém o texto aprovado de App.tsx', () => {
+  const s = emptyStates.EMPTY_STATES.noServers;
+  assert.equal(s.title, 'Crie seu primeiro servidor');
+  assert.equal(s.action, 'Criar servidor');
+  assert.equal(s.secondaryAction, 'Tenho um convite');
+});
+
+test('sala de voz vazia convida alguém', () => {
+  assert.match(emptyStates.EMPTY_STATES.voiceRoomAlone.body, /convide/i);
+});
+
+test('canal de texto vazio usa o nome do canal', () => {
+  const s = emptyStates.textChannelEmpty('geral');
+  assert.equal(s.title, 'Bem-vindo a #geral');
+});
