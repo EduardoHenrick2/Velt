@@ -52,6 +52,7 @@ import { ChannelMessageItem, PendingMessageItem } from '../chat/ChannelMessageIt
 import { Button } from '../ui/Button';
 import { Tooltip } from '../ui/Tooltip';
 import { TOOLTIPS } from '../../copy/tooltips';
+import { onlineInServerCount } from '../../copy/labels';
 
 export interface TextChannelViewProps {
   channel: Channel;
@@ -563,7 +564,7 @@ function TextChannelWorkspace({
           {typeof onlineCount === 'number' && (
             <span className="hidden md:inline-flex items-center gap-1.5 text-[#4ade80]">
               <span className="h-2 w-2 rounded-full bg-[#22c55e]" aria-hidden="true" />
-              <span>{onlineCount} online</span>
+              <span>{onlineInServerCount(onlineCount)}</span>
             </span>
           )}
           {onOpenSearch && (
@@ -1323,7 +1324,7 @@ function ChannelChatArea({
                   </span>
                 </div>
                 <div className="truncate text-[11px] text-[#8ba1b8]">
-                  Chamada P2P ativa neste servidor
+                  Chamada ativa neste servidor
                 </div>
               </div>
             </div>

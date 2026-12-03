@@ -54,6 +54,8 @@ import { Avatar } from './ui/Avatar';
 import { Button } from './ui/Button';
 import { Tooltip } from './ui/Tooltip';
 import { peerMuted, TOOLTIPS } from '../copy/tooltips';
+import { inCallCount, inCallCountAria, LABELS } from '../copy/labels';
+import { ERRORS, roomFull } from '../copy/errors';
 import type { GridParticipant } from './VideoGrid';
 
 const VideoGrid = lazy(() =>
@@ -137,21 +139,21 @@ const QUALITY_PRESETS: readonly QualityPreset[] = [
   {
     id: '1080p60',
     optionLabel: 'Qualidade: 1080p60 (8 Mbps)',
-    stageLabel: '1080p60 • 8.0 Mbps • Direct P2P',
+    stageLabel: `1080p60 • 8.0 Mbps • ${LABELS.directConnection}`,
     maxBitrate: 8_000_000,
     maxFramerate: 60,
   },
   {
     id: '1080p30',
     optionLabel: 'Qualidade: 1080p30 (4 Mbps)',
-    stageLabel: '1080p30 • 4.0 Mbps • Direct P2P',
+    stageLabel: `1080p30 • 4.0 Mbps • ${LABELS.directConnection}`,
     maxBitrate: 4_000_000,
     maxFramerate: 30,
   },
   {
     id: '720p60',
     optionLabel: 'Qualidade: 720p60 (3 Mbps)',
-    stageLabel: '720p60 • 3.0 Mbps • Direct P2P',
+    stageLabel: `720p60 • 3.0 Mbps • ${LABELS.directConnection}`,
     maxBitrate: 3_000_000,
     maxFramerate: 60,
   },
@@ -165,25 +167,24 @@ const TRANSITION_HARD_CAP_MS = 8000;
 
 const INITIAL_MEDIA: RemotePeer['media'] = { status: 'connecting', attempt: 0, maxAttempts: 0 };
 
-export const WRONG_PASSWORD_MESSAGE =
-  'Senha incorreta. Se a sala não tem senha, deixe o campo em branco.';
+export const WRONG_PASSWORD_MESSAGE = ERRORS.joinWrongPassword;
 
 function rejectionMessage(code: number | null): string {
   switch (code) {
     case CloseCode.RoomFull:
-      return `A sala está cheia (máximo de ${MAX_ROOM_USERS} participantes).`;
+      return roomFull(MAX_ROOM_USERS);
     case CloseCode.DuplicateUser:
-      return 'Conflito de sessão com o servidor. Saia e entre novamente.';
+      return ERRORS.joinDuplicateSession;
     case CloseCode.InvalidProtocol:
-      return 'O servidor recusou os dados de entrada (sala, apelido ou senha inválidos).';
+      return ERRORS.joinInvalidData;
     case CloseCode.WrongPassword:
       return WRONG_PASSWORD_MESSAGE;
     case CloseCode.Unauthorized:
-      return 'Sua sessão expirou. Entre de novo para continuar.';
+      return ERRORS.sessionExpired;
     case CloseCode.SessionReplaced:
-      return 'Você entrou nesta sala em outro lugar (outra aba ou dispositivo). Esta conexão foi encerrada.';
+      return ERRORS.sessionReplaced;
     default:
-      return 'O servidor recusou a conexão.';
+      return ERRORS.joinRefused;
   }
 }
 
@@ -227,7 +228,7 @@ const RoomTelemetry = memo(function RoomTelemetry({
     <QualityIndicator
       stats={connected ? stats : EMPTY_STATS}
       variant="telemetry"
-      networkLabel={connected ? 'P2P' : 'Conectando'}
+      networkLabel={connected ? 'Direta' /* TODO(copy): LABELS.directShort */ : LABELS.status.connecting}
       showDetails={Boolean(peerConnection)}
     />
   );
@@ -246,7 +247,7 @@ const PeerLatencyBadge = memo(function PeerLatencyBadge({
     return <span className="font-mono text-[11px] text-[#4ade80]">Local</span>;
   }
   if (!peerConnection || stats.latency <= 0) {
-    return <span className="font-mono text-[11px] text-[#8ba1b8]">P2P</span>;
+    return <span className="font-mono text-[11px] text-[#8ba1b8]">Direta{/* TODO(copy): LABELS.directShort */}</span>;
   }
   const ms = Math.round(stats.latency);
   const color = ms <= 40 ? 'text-[#4ade80]' : ms <= 80 ? 'text-[#06d6f0]' : ms <= 150 ? 'text-[#facc15]' : 'text-[#f87171]';
@@ -807,9 +808,9 @@ export function RoomView({
             {!focusMode && (
               <span
                 className="shrink-0 rounded bg-[#13202e] px-2 py-0.5 font-mono text-xs tabular-nums text-[#9db2c7]"
-                aria-label={`${participants.length} de ${MAX_ROOM_USERS} participantes`}
+                aria-label={inCallCountAria(participants.length, MAX_ROOM_USERS)}
               >
-                {participants.length} / {MAX_ROOM_USERS}
+                {inCallCount(participants.length, MAX_ROOM_USERS)}
               </span>
             )}
           </div>

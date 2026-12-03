@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { initialsFor } from '../../lib/avatar';
 import { cn } from '../../lib/utils';
+import { LABELS } from '../../copy/labels';
 import {
   friendFromMember,
   getPresenceStatusMeta,
@@ -170,7 +171,7 @@ function groupRingColor(group: FriendGroup): string {
 function interactionLabel(kind: InteractionKind): string {
   switch (kind) {
     case 'call':
-      return 'Chamada P2P';
+      return LABELS.directCall;
     case 'dm':
       return 'Mensagem direta';
     case 'invite':
@@ -463,7 +464,7 @@ export function FriendsView({
   const handleCallFriend = (friend: SocialFriendSummary) => {
     socialGraph.recordInteraction(friend.id, 'call');
     setSelectedFriendId(friend.id);
-    setActionFeedback(`Chamada P2P registrada com ${friend.username}.`);
+    setActionFeedback(`Chamada registrada com ${friend.username}.`);
     if (primaryVoiceChannel) {
       onStartCall();
     }
@@ -1697,7 +1698,7 @@ export function FriendsView({
                   type="button"
                   onClick={() => handleCallFriend(selectedSummary)}
                   disabled={!primaryVoiceChannel}
-                  title="Ligar P2P"
+                  title={LABELS.callFriend}
                   className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-velt-accent/14 px-2.5 py-1.5 text-xs font-semibold text-velt-accent transition hover:bg-velt-accent/25 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <Phone className="h-3.5 w-3.5" aria-hidden="true" />

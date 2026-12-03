@@ -10,7 +10,6 @@ import {
   ArrowRight,
   AudioLines,
   BookOpen,
-  CheckCircle2,
   ChevronDown,
   Clock,
   Code2,
@@ -27,11 +26,20 @@ import {
   RotateCcw,
   Settings,
   Sparkles,
+  UserRound,
   Utensils,
   Volume2,
   X,
 } from 'lucide-react';
-import { activeTemporaryRooms, archivedTemporaryRooms, LABELS } from '../../copy/labels';
+import {
+  activeTemporaryRooms,
+  archivedTemporaryRooms,
+  LABELS,
+  onlineInServerCount,
+  ROLE_BADGE_TOOLTIP,
+  roleBadge,
+} from '../../copy/labels';
+import { EMPTY_STATES } from '../../copy/emptyStates';
 import { cn } from '../../lib/utils';
 import { shouldShowTemporaryRooms } from '../../lib/hubSections';
 import {
@@ -265,10 +273,16 @@ export function ServerHubView({
                 >
                   {server.name}
                 </h1>
-                <span className="inline-flex items-center gap-1 rounded-full bg-velt-accent/16 px-2 py-0.5 text-xs font-medium text-velt-accent">
-                  <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                  {server.role === 'owner' ? 'Seu servidor' : 'Verificado'}
-                </span>
+                {/* Papel real no servidor (T24) no lugar do "Verificado" que não significava nada */}
+                <Tooltip content={ROLE_BADGE_TOOLTIP[server.role]}>
+                  <span
+                    tabIndex={0}
+                    className="inline-flex items-center gap-1 rounded-full bg-velt-accent/16 px-2 py-0.5 text-xs font-medium text-velt-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-velt-accent"
+                  >
+                    <UserRound className="h-3 w-3" aria-hidden="true" />
+                    {roleBadge(server.role)}
+                  </span>
+                </Tooltip>
               </div>
 
               <div
@@ -289,7 +303,7 @@ export function ServerHubView({
                     className="inline-flex items-center gap-1.5 text-[#4ade80] transition-opacity hover:opacity-85"
                   >
                     <span className="h-2 w-2 rounded-full bg-velt-success" aria-hidden="true" />
-                    <span>Online agora: {members.length}</span>
+                    <span>{onlineInServerCount(members.length)}</span>
                     <ChevronDown
                       className={cn('h-3 w-3 transition-transform', membersOpen && 'rotate-180')}
                       aria-hidden="true"
@@ -297,7 +311,7 @@ export function ServerHubView({
                   </button>
                 </Tooltip>
                 {!presenceConnected && (
-                  <span className="font-mono text-[11px] text-velt-warning">• reconectando</span>
+                  <span className="text-[11px] text-velt-warning">• {LABELS.status.reconnecting}</span>
                 )}
 
                 {membersOpen && (
@@ -374,16 +388,16 @@ export function ServerHubView({
         {!channelsLoading && !channelsError && (
           <div className="space-y-5">
               {/* Salas de Voz */}
-              <section aria-label="Salas de Voz" className="space-y-3">
+              <section aria-label={LABELS.voiceRooms} className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="flex items-center gap-2 text-sm font-semibold text-velt-text-primary">
                     <Volume2 className="h-4 w-4 text-velt-accent" aria-hidden="true" />
-                    <span>Salas de Voz</span>
+                    <span>{LABELS.voiceRooms}</span>
                   </h2>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center gap-1.5 text-xs text-[#4ade80]">
                       <span className="h-2 w-2 rounded-full bg-velt-success" aria-hidden="true" />
-                      {members.length} online
+                      {onlineInServerCount(members.length)}
                     </span>
                     {/* Ponto de entrada discreto para salas temporárias enquanto a seção está escondida (T13) */}
                     {!showTemporarySection && (
@@ -413,8 +427,9 @@ export function ServerHubView({
                 </div>
 
                 {voiceChannels.length === 0 ? (
-                  <div className="rounded-2xl border border-velt-border bg-velt-bg-secondary p-5 text-sm text-velt-text-secondary">
-                    Este servidor ainda não tem salas de voz.
+                  <div className="rounded-2xl border border-velt-border bg-velt-bg-secondary p-5 text-sm">
+                    <p className="font-semibold text-velt-text-primary">{EMPTY_STATES.noVoiceChannels.title}</p>
+                    <p className="mt-1 text-velt-text-secondary">{EMPTY_STATES.noVoiceChannels.body}</p>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -635,11 +650,11 @@ export function ServerHubView({
               )}
 
               {/* Canais de Texto */}
-              <section aria-label="Canais de Texto" className="space-y-2.5">
+              <section aria-label={LABELS.textChannels} className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <h2 className="flex items-center gap-2 text-sm font-semibold text-velt-text-primary">
                     <MessageSquare className="h-4 w-4 text-velt-accent" aria-hidden="true" />
-                    <span>Canais de Texto</span>
+                    <span>{LABELS.textChannels}</span>
                   </h2>
                   <span className="text-xs text-[#4ade80]">
                     • {textChannels.length} {textChannels.length === 1 ? 'ativo' : 'ativos'}
@@ -647,8 +662,9 @@ export function ServerHubView({
                 </div>
 
                 {textChannels.length === 0 ? (
-                  <div className="rounded-2xl border border-velt-border bg-velt-bg-secondary p-5 text-sm text-velt-text-secondary">
-                    Este servidor ainda não tem canais de texto.
+                  <div className="rounded-2xl border border-velt-border bg-velt-bg-secondary p-5 text-sm">
+                    <p className="font-semibold text-velt-text-primary">{EMPTY_STATES.noTextChannels.title}</p>
+                    <p className="mt-1 text-velt-text-secondary">{EMPTY_STATES.noTextChannels.body}</p>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 gap-2 md:grid-cols-2">

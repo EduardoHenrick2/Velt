@@ -32,7 +32,7 @@ import {
 import { Link } from 'react-router-dom';
 import { avatarColorIndex } from '../../lib/avatar';
 import { cn } from '../../lib/utils';
-import { LABELS } from '../../copy/labels';
+import { LABELS, onlineInServerCount } from '../../copy/labels';
 import { presenceModeTooltip, TOOLTIPS } from '../../copy/tooltips';
 import { Tooltip } from '../ui/Tooltip';
 import { veltAvatarBackgrounds } from '../../styles/tokens';
@@ -319,10 +319,10 @@ export function ServerSidebar({
     const firstText = channelsForTile.find((c) => c.type === 'text');
 
     if (live) {
-      return firstVoice ? `Em chamada • ${firstVoice.name}` : 'Em chamada P2P';
+      return firstVoice ? `Em chamada • ${firstVoice.name}` : 'Em chamada';
     }
     if (isCurrentSelected && typeof serverOnlineCount === 'number' && serverOnlineCount > 0) {
-      const onlineLabel = serverOnlineCount === 1 ? '1 online' : `${serverOnlineCount} online`;
+      const onlineLabel = onlineInServerCount(serverOnlineCount);
       return firstText ? `${onlineLabel} • #${firstText.name}` : onlineLabel;
     }
     if (firstText) {
@@ -531,7 +531,7 @@ export function ServerSidebar({
                 const tileHealth: ServerHealthStatus = live && !presenceConnected ? 'degraded' : health;
                 const tileHealthScore = live && !presenceConnected ? 55 : healthScore;
                 const tileHealthTooltip = `Saúde: ${tileHealthScore}/100 • ${
-                  live && !presenceConnected ? 'Chamada P2P ativa (presença reconectando)' : healthLabel
+                  live && !presenceConnected ? `Em chamada (${TOOLTIPS.presenceReconnecting.toLowerCase()})` : healthLabel
                 }`;
 
                 const canMoveUp =
@@ -889,7 +889,7 @@ export function ServerSidebar({
                   {roleLabel(previewServer.role)}
                   {isPinned(previewServer.id) ? ' • Fixado' : ''}
                   {previewServer.id === selectedServerId && typeof serverOnlineCount === 'number'
-                    ? ` • ${serverOnlineCount} online`
+                    ? ` • ${onlineInServerCount(serverOnlineCount)}`
                     : ''}
                 </p>
               </div>
@@ -940,7 +940,7 @@ export function ServerSidebar({
                     {previewServer.id === callServerId ? (
                       <span className="font-mono text-[10px] font-semibold text-velt-live">AO VIVO</span>
                     ) : (
-                      <span className="font-mono text-[10px] text-[#6d849b]">Voz P2P</span>
+                      <span className="font-mono text-[10px] text-[#8ba1b8]">Voz</span>
                     )}
                   </div>
                 ))}
@@ -957,7 +957,7 @@ export function ServerSidebar({
             ) : (
               <p className="rounded-lg bg-[#0f1722]/70 px-2.5 py-2 text-[11px] text-[#8ba1b8]">
                 {previewServer.id === callServerId
-                  ? 'Chamada de voz P2P em andamento neste servidor.'
+                  ? 'Chamada de voz em andamento neste servidor.'
                   : 'Entre no servidor para carregar salas de voz e canais em tempo real.'}
               </p>
             )}

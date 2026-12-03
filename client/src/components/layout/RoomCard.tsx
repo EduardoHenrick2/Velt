@@ -3,9 +3,10 @@
 // Card ao vivo de Sala de Voz (wireframe Cyber Ciano):
 // - Ocupada/AO VIVO: borda ciano com glow, waveform animada (.wave-bar), badge laranja AO VIVO,
 //   pilha de avatares, contador X / 6 e botão ciano "Entrar" / "Voltar à sala".
-// - Disponível: fundo #0c131d, badge "P2P • 1080p60", controles rápidos de mic/câmera e botão "Entrar".
+// - Disponível: fundo #0c131d, badge "Conexão direta", controles rápidos de mic/câmera e botão "Entrar".
 import { Headphones, Mic, MicOff, Video, VideoOff, Volume2 } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { inCallCountAria, inRoomCount, LABELS } from '../../copy/labels';
 import { MAX_ROOM_USERS } from '../../services/roomLimits';
 import { Avatar } from '../ui/Avatar';
 import { Tooltip } from '../ui/Tooltip';
@@ -91,7 +92,7 @@ export function RoomCard({
               </span>
             ) : (
               <span className="mb-1 inline-block rounded-full bg-[#152232] px-2 py-0.5 text-[10px] font-medium text-[#8ba1b8]">
-                P2P • 1080p60
+                {LABELS.roomCardBadge}
               </span>
             )}
             <h3
@@ -108,9 +109,9 @@ export function RoomCard({
             'shrink-0 rounded-md px-2 py-0.5 font-mono text-xs',
             active ? 'bg-[#0f2233] text-velt-accent' : 'bg-[#131f2e] text-velt-text-secondary',
           )}
-          aria-label={`${count} de ${MAX_ROOM_USERS} participantes`}
+          aria-label={inCallCountAria(count, MAX_ROOM_USERS)}
         >
-          {count} / {MAX_ROOM_USERS}
+          {inRoomCount(count)}
         </span>
       </div>
 

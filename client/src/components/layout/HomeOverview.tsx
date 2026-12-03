@@ -344,7 +344,7 @@ export function HomeOverview({
         kind: 'voice',
         label: vc.name,
         shortLabel: vc.name.slice(0, 12),
-        subtitle: live ? 'Sala P2P ao vivo (clique para voltar)' : 'Sala de voz • 1 clique para entrar',
+        subtitle: live ? LABELS.liveCallSubtitle : 'Sala de voz • 1 clique para entrar',
         active: live,
         onActivate: () => onSelectChannel(vc),
       });
@@ -395,7 +395,7 @@ export function HomeOverview({
           kind: 'cta',
           label: 'Criar Hub',
           shortLabel: '+HUB',
-          subtitle: 'Crie seu primeiro servidor P2P',
+          subtitle: LABELS.createFirstServer,
           active: true,
           onActivate: onCreateServer,
         },
@@ -657,7 +657,7 @@ export function HomeOverview({
                   </div>
                   <div className="space-y-1">
                     <h3 className="text-sm font-semibold text-velt-text-primary">
-                      Pronto para sua primeira sala P2P
+                      {LABELS.readyForFirstCall}
                     </h3>
                     <p className="max-w-md text-xs text-velt-text-secondary">
                       Crie seu próprio servidor com salas de voz em 1080p60 ou entre diretamente usando
@@ -1100,7 +1100,7 @@ export function HomeOverview({
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-velt-text-primary">
                     <Zap className="h-3.5 w-3.5 text-velt-accent" aria-hidden="true" />
-                    <span>Alvo P2P</span>
+                    <span>Qualidade de vídeo{/* TODO(copy): LABELS.qualityTarget */}</span>
                   </span>
                   <span
                     className={cn(
@@ -1125,7 +1125,7 @@ export function HomeOverview({
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   <span className="inline-flex items-center gap-1 rounded-md border border-[#1d3145] bg-[#0c1724] px-2 py-0.5 text-[11px] text-velt-text-secondary">
                     <Monitor className="h-3 w-3 text-velt-accent" aria-hidden="true" />
-                    <span>{isDesktop ? 'App Desktop' : 'Web P2P'}</span>
+                    <span>{isDesktop ? LABELS.desktopApp : LABELS.webApp}</span>
                   </span>
                   <span className="inline-flex items-center gap-1 rounded-md border border-[#1d3145] bg-[#0c1724] px-2 py-0.5 text-[11px] text-velt-text-secondary">
                     <Cpu className="h-3 w-3 text-velt-accent" aria-hidden="true" />
