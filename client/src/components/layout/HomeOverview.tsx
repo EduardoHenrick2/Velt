@@ -48,6 +48,7 @@ import {
 import { Link, useNavigate } from 'react-router-dom';
 import { activeTemporaryRooms, LABELS } from '../../copy/labels';
 import { initialsFor } from '../../lib/avatar';
+import { contextRoomAction } from '../../lib/hubSections';
 import { occupantsFor, toRoomPreviews } from '../../lib/voiceOccupancy';
 import type { SelfInCall, VoiceStateMap } from '../../lib/voiceOccupancy';
 import { cn } from '../../lib/utils';
@@ -760,7 +761,29 @@ export function HomeOverview({
                                   </div>
                                 </div>
                               </div>
-                              {/* T14: sem "Entrar" aqui; o único CTA de entrada é o do RoomCard acima. */}
+                              {/* T14: sem "Entrar" aqui; o único CTA de entrada é o do RoomCard acima.
+                                  "Participar" só marca você no tópico (sem chamada), como no hub. */}
+                              {user && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (contextRoomAction(room.activeParticipantIds, user.id) === 'join') {
+                                      contextRooms.joinContextRoom(room.id, user.id);
+                                    } else {
+                                      contextRooms.leaveContextRoom(room.id, user.id);
+                                    }
+                                  }}
+                                  aria-pressed={room.activeParticipantIds.includes(user.id)}
+                                  className={cn(
+                                    'inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition',
+                                    room.activeParticipantIds.includes(user.id)
+                                      ? 'border-velt-accent/60 bg-velt-accent/15 text-velt-accent'
+                                      : 'border-[#203448] bg-[#0f1b28] text-[#9db2c7] hover:border-velt-accent/40 hover:text-velt-text-primary',
+                                  )}
+                                >
+                                  {room.activeParticipantIds.includes(user.id) ? LABELS.joinedTopic : LABELS.joinTopic}
+                                </button>
+                              )}
                             </div>
                           );
                         })}
