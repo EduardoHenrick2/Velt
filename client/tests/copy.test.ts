@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import * as emptyStates from '../src/copy/emptyStates.ts';
 import * as errors from '../src/copy/errors.ts';
 import * as tooltips from '../src/copy/tooltips.ts';
+import * as onboarding from '../src/copy/onboarding.ts';
 
 /** Palavras técnicas que nunca devem aparecer para o usuário. */
 const JARGON = [
@@ -171,4 +172,31 @@ test('tooltips: funções com estado e variáveis', () => {
   assert.equal(tooltips.chatTooltip(false, 4), 'Abrir chat (4 mensagens novas)');
   assert.equal(tooltips.presenceModeTooltip('Ausente'), 'Seu status: Ausente (clique para mudar)');
   assert.equal(tooltips.peerMuted('Ana'), 'Ana está com o microfone desligado');
+});
+
+// --- T22: onboarding --------------------------------------------------------
+
+test('onboarding: sem jargão', () => {
+  assertNoJargon('onboarding', onboarding);
+});
+
+test('onboarding: 3 passos na ordem combinada, corpo ≤ 2 frases', () => {
+  const steps = onboarding.ONBOARDING_STEPS;
+  assert.deepEqual(steps.map((s) => s.id), ['welcome', 'join-voice', 'call-controls']);
+  assert.match(steps[0].body, /servidor/);
+  assert.match(steps[1].title, /sala de voz/);
+  assert.match(steps[2].title, /controles/);
+  for (const s of steps) assert.ok(sentenceCount(s.body) <= 2, s.body);
+  assert.equal(new Set(steps.map((s) => s.id)).size, steps.length);
+});
+
+test('onboarding: botões e progresso', () => {
+  assert.equal(onboarding.ONBOARDING.next, 'Próximo');
+  assert.equal(onboarding.ONBOARDING.skip, 'Pular');
+  assert.equal(onboarding.ONBOARDING.done, 'Concluir');
+  assert.equal(onboarding.onboardingProgress(1), 'Passo 1 de 3');
+  assert.equal(onboarding.onboardingProgress(2, 4), 'Passo 2 de 4');
+  assert.equal(onboarding.onboardingPrimaryAction(1), 'Próximo');
+  assert.equal(onboarding.onboardingPrimaryAction(2), 'Próximo');
+  assert.equal(onboarding.onboardingPrimaryAction(3), 'Concluir');
 });
