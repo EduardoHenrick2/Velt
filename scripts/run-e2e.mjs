@@ -1,8 +1,14 @@
 // scripts/run-e2e.mjs
 //
 // Sobe PostgreSQL, servidor Go (porta isolada) e Vite dev server (porta isolada),
-// executa a suíte E2E do Playwright (`tests/e2e/full-flow-v1.spec.ts`) e encerra
-// todos os processos filhos ao final.
+// executa a suíte E2E do Playwright e encerra todos os processos filhos ao final.
+//
+//   npm run test:e2e                                 # tudo em tests/e2e
+//   npm run test:e2e -- tests/e2e/velt-core.spec.ts  # só um arquivo (args vão ao Playwright)
+//
+// Banco: localmente sobe o Postgres do docker-compose.yml. Com CI=true ou
+// E2E_SKIP_DB=1 esse passo é pulado e vale o DATABASE_URL do ambiente (no CI o
+// Postgres é um service container, na mesma porta 5432).
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -46,14 +52,19 @@ function killTree(child) {
   }
 }
 
-console.log('[test:e2e] Garantindo PostgreSQL (docker compose)...');
-const db = spawnSync('docker', ['compose', 'up', '-d', '--wait', 'postgres'], {
-  cwd: root,
-  stdio: 'inherit',
-});
-if (db.status !== 0) {
-  console.error('[test:e2e] Falha ao subir PostgreSQL. Verifique o Docker Desktop.');
-  process.exit(db.status ?? 1);
+const skipDb = process.env.CI === 'true' || process.env.E2E_SKIP_DB === '1';
+if (skipDb) {
+  console.log('[test:e2e] CI/E2E_SKIP_DB: usando o PostgreSQL de DATABASE_URL (sem docker compose).');
+} else {
+  console.log('[test:e2e] Garantindo PostgreSQL (docker compose)...');
+  const db = spawnSync('docker', ['compose', 'up', '-d', '--wait', 'postgres'], {
+    cwd: root,
+    stdio: 'inherit',
+  });
+  if (db.status !== 0) {
+    console.error('[test:e2e] Falha ao subir PostgreSQL. Verifique o Docker Desktop.');
+    process.exit(db.status ?? 1);
+  }
 }
 
 const serverEnv = {
@@ -65,6 +76,12 @@ const serverEnv = {
   AUTH_RATE: '0',
   INVITE_RATE: '0',
   CHANNEL_MESSAGE_RATE: '0',
+  // Limites por conta/e-mail (T31): a suíte cria contas e servidores em sequência.
+  LOGIN_EMAIL_RATE: '0',
+  SERVER_CREATE_RATE: '0',
+  SERVER_EDIT_RATE: '0',
+  INVITE_ACCEPT_RATE: '0',
+  AVATAR_RATE: '0',
 };
 
 const clientEnv = {

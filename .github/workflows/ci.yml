@@ -5,7 +5,7 @@
 #
 # Checks a exigir na proteção de branch (docs/ci.md):
 #   "CI / go"  e  "CI / client"
-# O job "e2e" fica desligado até a suíte E2E rodar em CI (T34).
+# O job "e2e" roda a suíte Playwright (tests/e2e) contra servidor + app reais.
 name: CI
 
 on:
@@ -113,8 +113,6 @@ jobs:
 
   e2e:
     name: e2e
-    # Preparado, mas desligado até o T34 (ver docs/ci.md, "E2E").
-    if: false
     needs: [go, client]
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -153,6 +151,13 @@ jobs:
       - run: npm ci
         working-directory: client
       - run: npx playwright install --with-deps chromium
-      # Pendente: scripts/run-e2e.mjs roda "docker compose up -d --wait postgres"
-      # antes de tudo; no CI o banco já é o service acima. Ver docs/ci.md.
+      # CI=true: o run-e2e.mjs pula o docker compose e usa o DATABASE_URL acima.
       - run: npm run test:e2e
+      - name: artefatos do Playwright (traces, screenshots)
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-tests
+          path: e2e-tests/
+          retention-days: 7
+          if-no-files-found: ignore
