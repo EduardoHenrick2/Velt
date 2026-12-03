@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as emptyStates from '../src/copy/emptyStates.ts';
+import * as errors from '../src/copy/errors.ts';
 
 /** Palavras técnicas que nunca devem aparecer para o usuário. */
 const JARGON = [
@@ -100,4 +101,33 @@ test('sala de voz vazia convida alguém', () => {
 test('canal de texto vazio usa o nome do canal', () => {
   const s = emptyStates.textChannelEmpty('geral');
   assert.equal(s.title, 'Bem-vindo a #geral');
+});
+
+// --- T20: erros -------------------------------------------------------------
+
+test('erros: sem jargão', () => {
+  assertNoJargon('errors', errors);
+});
+
+test('erros: no máximo 2 frases e o aviso de queda não se repete por tentativa', () => {
+  for (const text of collectStrings(errors.ERRORS)) {
+    assert.ok(sentenceCount(text) <= 2, text);
+  }
+  // O texto da queda é fixo: não leva número de tentativa.
+  assert.doesNotMatch(collectStrings(errors.ERRORS.connectionLost).join(' '), /\d/);
+});
+
+test('erros: tentativa de reconexão formata X de N (padrão 5)', () => {
+  assert.equal(errors.RECONNECT_MAX_ATTEMPTS, 5);
+  assert.equal(errors.reconnectAttempt(2), 'Tentativa 2 de 5');
+  assert.equal(errors.reconnectAttempt(3, 8), 'Tentativa 3 de 8');
+  assert.equal(errors.ERRORS.reconnectFailed.action, 'Reconectar');
+});
+
+test('erros: sala cheia e avatar usam os limites passados', () => {
+  assert.match(errors.roomFull(6), /máximo de 6 pessoas/);
+  assert.match(errors.avatarTooLarge(), /5 MB/);
+  assert.match(errors.avatarTooLarge(2), /2 MB/);
+  assert.equal(errors.ERRORS.avatarHint, 'PNG, JPG ou WebP, até 5 MB.');
+  assert.match(errors.ERRORS.avatarInvalidType, /PNG, JPG ou WebP\.$/);
 });

@@ -2,3 +2,4 @@
 // Os componentes importam daqui: `import { EMPTY_STATES } from '@/copy'`.
 // Os testes importam cada arquivo direto (node --test não resolve import sem extensão).
 export * from './emptyStates';
+export * from './errors';
