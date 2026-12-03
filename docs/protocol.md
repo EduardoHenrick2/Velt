@@ -289,7 +289,7 @@ Avatar (foto de perfil):
   - A resposta traz o `user` com `avatarUrl = /api/users/{id}/avatar?v=<16 primeiros hex do SHA-256 da imagem>`. A versão muda a cada foto nova, então a URL pode ficar em cache para sempre.
 - **Remoção (`DELETE /api/me/avatar`):** apaga a foto enviada; `avatarUrl` volta a ser a foto do Google, se houver, ou `null`. Sem foto enviada também responde 200.
 - **Leitura (`GET /api/users/{id}/avatar`):** pública (um `<img>` não envia token). Id malformado ou sem foto enviada: 404. Resposta `Content-Type: image/jpeg`, `Cache-Control: public, max-age=31536000, immutable`, `ETag` (a versão), `X-Content-Type-Options: nosniff` e `Content-Security-Policy: default-src 'none'`. `If-None-Match` igual ao `ETag`: 304 sem corpo. O parâmetro `v` não é conferido; serve só para trocar a URL.
-- Depois de enviar ou remover, os membros online dos servidores da conta recebem `member_update` (`status: online`) com o `avatarUrl` novo.
+- Depois de enviar ou remover, e quando um login com Google troca o `avatarUrl` (foto do Google nova e nenhuma foto enviada), os membros online dos servidores da conta recebem `member_update` (`status: online`) com o `avatarUrl` novo. Login sem mudança de foto não gera evento.
 - Armazenamento: tabela `user_avatars` no PostgreSQL (`bytea`, ~20 a 40 KB por foto), apagada junto com a conta.
 
 Editar e excluir servidor:

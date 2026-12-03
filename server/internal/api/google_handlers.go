@@ -149,8 +149,27 @@ func (a *API) refreshGoogleAvatar(r *http.Request, user *models.User, picture st
 		log.Printf("api: google avatar user=%q: %v", user.ID, err)
 		return
 	}
+	before := user.AvatarURL
 	user.GoogleAvatarURL = &picture
 	user.AvatarURL = next
+	a.announceAvatarChange(user.ID, before, next)
+}
+
+// announceAvatarChange re-announces the account to the members of its servers
+// (member_update with the new avatarUrl) when the photo actually changed.
+func (a *API) announceAvatarChange(userID string, before, after *string) {
+	if sameOptional(before, after) {
+		return
+	}
+	a.presence.UpdateProfile(userID, after)
+}
+
+// sameOptional compares two optional strings by value (nil equals nil only).
+func sameOptional(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // freeUsername deriva um nome de usuário válido a partir do nome ou do e-mail
