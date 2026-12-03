@@ -13,6 +13,7 @@ import {
   ArrowLeft,
   ChevronDown,
   Compass,
+  Download,
   FileText,
   Hash,
   LoaderCircle,
@@ -36,6 +37,7 @@ import {
 import { useAuth } from '../../hooks/useAuth';
 import { useVeltChannelMessages } from '../../hooks/useVeltChannelMessages';
 import { useVeltChatSocket } from '../../hooks/useVeltChatSocket';
+import { ApiError, api } from '../../services/api';
 import { cn } from '../../lib/utils';
 import { LOAD_OLDER_PX, isNearBottom } from '../../services/channelChat';
 import type { ChatSocketStatus } from '../../services/chatSocket';
@@ -61,6 +63,14 @@ import {
 } from '../../copy/labels';
 import { ERRORS } from '../../copy/errors';
 import { textChannelEmpty } from '../../copy/emptyStates';
+
+// Textos do "Exportar conversa" (T38): provisórios, aguardam o ux-writer movê-los para copy/.
+const EXPORT_COPY = {
+  button: 'Exportar conversa',
+  tooltip: 'Baixar o histórico deste canal (arquivo JSON)',
+  exporting: 'Exportando…',
+  failed: 'Não foi possível exportar a conversa. Tente de novo em instantes.',
+} as const;
 
 export interface TextChannelViewProps {
   channel: Channel;
@@ -180,6 +190,28 @@ function TextChannelWorkspace({
     const timer = window.setTimeout(() => setToast(null), TOAST_MS);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  // Exportar conversa (T38): baixa o histórico inteiro como JSON.
+  const [exporting, setExporting] = useState(false);
+  const exportConversation = useCallback(async (): Promise<void> => {
+    if (!token || exporting) return;
+    setExporting(true);
+    try {
+      const { blob, filename } = await api.exportChannelMessages(token, channel.id);
+      const href = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = href;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(href), 10_000);
+    } catch (error) {
+      notify(error instanceof ApiError && error.status === 429 ? error.message : EXPORT_COPY.failed);
+    } finally {
+      setExporting(false);
+    }
+  }, [token, exporting, channel.id, notify]);
 
   const chat = useVeltChannelMessages(channel.id, socket, notify);
   const { messages } = chat;
@@ -576,6 +608,22 @@ function TextChannelWorkspace({
               <span>{onlineInServerCount(onlineCount)}</span>
             </span>
           )}
+          <Tooltip content={EXPORT_COPY.tooltip}>
+            <button
+              type="button"
+              onClick={() => void exportConversation()}
+              disabled={exporting || !token}
+              aria-label={exporting ? EXPORT_COPY.exporting : EXPORT_COPY.button}
+              aria-busy={exporting}
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-[#8ba1b8] transition-colors hover:bg-white/5 hover:text-[#e6f1f8] disabled:opacity-50"
+            >
+              {exporting ? (
+                <LoaderCircle className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              ) : (
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+            </button>
+          </Tooltip>
           {onOpenSearch && (
             <button
               type="button"

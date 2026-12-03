@@ -87,6 +87,8 @@ type Config struct {
 	InviteAcceptBurst int
 	AvatarRate        float64 // uploads and removals share it
 	AvatarBurst       int
+	ExportRate        float64 // chat exports
+	ExportBurst       int
 }
 
 // Defaults sized for a mesh of at most 6 people per room. One join produces
@@ -122,6 +124,8 @@ const (
 	defaultInviteAcceptBurst   = 20
 	defaultAvatarRate          = 5.0 / 60 // 5 per minute per account
 	defaultAvatarBurst         = 5
+	defaultExportRate          = 5.0 / 3600 // 5 chat exports per hour per account
+	defaultExportBurst         = 5
 	minJWTSecretLength         = 32
 	defaultSTUN                = "stun:stun.l.google.com:19302"
 )
@@ -173,6 +177,8 @@ func Load(getenv func(string) string) (Config, error) {
 		InviteAcceptBurst:      p.integer("INVITE_ACCEPT_BURST", defaultInviteAcceptBurst),
 		AvatarRate:             p.number("AVATAR_RATE", defaultAvatarRate),
 		AvatarBurst:            p.integer("AVATAR_BURST", defaultAvatarBurst),
+		ExportRate:             p.number("EXPORT_RATE", defaultExportRate),
+		ExportBurst:            p.integer("EXPORT_BURST", defaultExportBurst),
 	}
 
 	for _, origin := range cfg.AllowedOrigins {

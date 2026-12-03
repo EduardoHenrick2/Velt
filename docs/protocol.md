@@ -268,6 +268,7 @@ Limites de taxa (429):
 | Aceitar convite | IP (como o auth) e conta | conta: 20 por hora | `INVITE_ACCEPT_RATE`, `INVITE_ACCEPT_BURST` |
 | Enviar ou remover foto de perfil (orçamento único) | conta | 5 por minuto | `AVATAR_RATE`, `AVATAR_BURST` |
 | Mensagem em canal | conta | rajada 10, 2 por segundo | `CHANNEL_MESSAGE_RATE`, `CHANNEL_MESSAGE_BURST` |
+| Exportar conversa | conta | 5 por hora | `EXPORT_RATE`, `EXPORT_BURST` |
 
 - Orçamento por e-mail no login: cada tentativa gasta uma ficha ANTES de consultar o banco e a ficha volta se a senha estiver certa, então só falhas contam. Vale igual para e-mail cadastrado e inexistente, com a mesma mensagem (`muitas tentativas, aguarde um pouco`) e o mesmo momento da resposta: o 429 não revela se a conta existe. Efeito colateral aceito: quem errar a senha de outra pessoa 5 vezes trava o login dela por alguns minutos (só 429 temporário, nunca bloqueio da conta).
 - Os contadores ficam na memória de cada instância do servidor. Com N instâncias atrás de um balanceador, o limite efetivo pode chegar a N vezes o configurado, e reiniciar o processo zera tudo. Para mais de uma instância, o caminho é mover os contadores para Redis (junto com a presença).
@@ -452,12 +453,30 @@ Chat da chamada: um canal de **voz** também tem chat persistido, com as mesmas 
 | --- | --- | --- | --- |
 | `POST /api/channels/{id}/messages` | sim | `{"content"}` | 201 `{"message":Message}` |
 | `GET /api/channels/{id}/messages?before={cursor}&limit=50` | sim | | 200 `{"messages":[Message],"nextCursor":"string\|null"}` |
+| `GET /api/channels/{id}/messages/export?format=json` | sim | | 200 arquivo JSON (download, ver "Exportar a conversa") |
 
 - `content`: 1 a 2000 caracteres depois de remover espaços e quebras de linha nas pontas. Não pode conter o caractere NUL. O texto é Markdown e o servidor o guarda como veio; quem exibe é responsável por não interpretar HTML. Mais de 10 mensagens em rajada ou 2 por segundo por conta: 429.
 - `GET` devolve as mensagens mais recentes primeiro na paginação, mas cada página vem em ordem cronológica (a mais antiga primeiro). Sem `before`, devolve a página mais recente. `before` é o `nextCursor` da página anterior: devolve só mensagens mais antigas que ele. `nextCursor` é `null` quando não há mais nada para carregar. O cursor é opaco; o cliente só o repassa. Cursor inválido: 400.
 - `limit`: 1 a 100, padrão 50. Acima de 100 vale 100. Não numérico ou menor que 1: 400.
 - Ordem total: `(createdAt, id)`. `createdAt` sempre tem 6 casas decimais e fuso UTC (`2025-01-31T14:03:09.123456Z`), então comparar as strings dá a mesma ordem do servidor.
 - Uma mensagem enviada aparece na resposta do `POST` e também no evento `new_message` (inclusive para quem enviou). O cliente deduplica por `id`.
+
+Exportar a conversa (`GET /api/channels/{id}/messages/export?format=json`):
+
+- Baixa o histórico INTEIRO de um canal com chat (texto ou voz, ver "Chat da chamada") como um arquivo JSON. Mesmas regras de acesso das outras rotas de mensagens: token obrigatório; quem não é membro, id malformado ou inexistente recebem 404 `canal não encontrado`.
+- `format`: só `json` (padrão quando ausente). `pdf` e qualquer outro valor: 400 `formato não suportado`. (TODO: PDF ainda não existe; quando existir, entra aqui como `format=pdf`.)
+- Limite: 5 exportações por hora por conta (`EXPORT_RATE`, `EXPORT_BURST`); acima, 429 com `Retry-After`.
+- Resposta 200, `Content-Type: application/json; charset=utf-8`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store` e `Content-Disposition: attachment` com nome seguro:
+  - `filename="velt-<canal>-<AAAA-MM-DD>.json"`: o nome do canal reduzido a letras ASCII, dígitos, `-`, `_` e `.` (o resto vira `-`, sem pontos nas pontas, no máximo 60 caracteres; vazio vira `canal`). Aspas, barras, `..`, quebras de linha e caracteres de controle nunca chegam ao header.
+  - `filename*=UTF-8''<mesmo nome, percent-encoded>` (RFC 6266/5987).
+- Corpo, gerado aos poucos (streaming, lotes de 500 mensagens pela mesma ordem `(createdAt, id)`), sem carregar o canal inteiro na memória:
+
+```json
+{ "channel": { "id": "uuid", "serverId": "uuid", "name": "string", "type": "text|voice" }, "exportedAt": "RFC3339 UTC", "messages": [Message] }
+```
+
+- `messages` vai da mais antiga para a mais recente, no formato `Message` acima. O conteúdo é o Markdown guardado, sem interpretação: quem abrir o arquivo não deve renderizar HTML.
+- Se o banco falhar no meio da exportação, a conexão é abortada (o download fica incompleto e o cliente vê erro), em vez de entregar um JSON que parece completo.
 
 ```json
 Message { "id": "uuid", "channelId": "uuid", "userId": "uuid", "content": "string", "createdAt": "RFC3339 UTC, 6 casas", "author": { "id": "uuid", "username": "string", "avatarUrl": "string|null" } }

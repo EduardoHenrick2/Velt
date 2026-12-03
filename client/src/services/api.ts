@@ -136,6 +136,54 @@ async function requestOnce<T>(method: HttpMethod, path: string, options: Request
   return payload as T;
 }
 
+/** Arquivo baixado da API (export do chat). */
+export interface DownloadedFile {
+  blob: Blob;
+  /** Nome sugerido pelo servidor (Content-Disposition), já seguro. */
+  filename: string;
+}
+
+/** Nome do arquivo no Content-Disposition (filename= simples; o servidor já o sanitiza). */
+export function filenameFromDisposition(header: string | null, fallback: string): string {
+  const match = header ? /filename="([^"]+)"/.exec(header) : null;
+  const name = match?.[1] ?? '';
+  // Defesa extra: nunca caminhos nem caracteres estranhos no nome salvo.
+  return /^[A-Za-z0-9._-]{1,120}$/.test(name) && !name.includes('..') ? name : fallback;
+}
+
+/** GET autenticado que devolve um arquivo (não JSON). 401: renova uma vez e repete. */
+async function download(path: string, token: string, fallbackName: string): Promise<DownloadedFile> {
+  const attempt = async (bearer: string): Promise<Response> => {
+    try {
+      return await fetch(signalingHttpUrl(path), {
+        headers: { Authorization: `Bearer ${bearer}` },
+        signal: AbortSignal.timeout(120_000),
+      });
+    } catch {
+      throw new ApiError(0, NETWORK_ERROR);
+    }
+  };
+  let response = await attempt(token);
+  if (response.status === 401 && tokenRefresher) {
+    const fresh = await tokenRefresher(token).catch(() => null);
+    if (fresh && fresh !== token) response = await attempt(fresh);
+  }
+  if (!response.ok) {
+    let payload: unknown = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    if (response.status === 401) unauthorizedHandler?.();
+    throw new ApiError(response.status, errorMessage(payload, response.status));
+  }
+  return {
+    blob: await response.blob(),
+    filename: filenameFromDisposition(response.headers.get('Content-Disposition'), fallbackName),
+  };
+}
+
 function isAuthResponse(value: unknown): value is AuthResponse {
   if (typeof value !== 'object' || value === null) return false;
   const v = value as Record<string, unknown>;
@@ -292,6 +340,14 @@ export const api = {
     if (!page) throw new ApiError(502, 'Resposta inesperada do servidor.');
     return page;
   },
+  /**
+   * GET /api/channels/{id}/messages/export?format=json: o histórico inteiro do
+   * canal (texto ou voz) como arquivo JSON. Só membros (404 para os demais).
+   * 429 (limite por hora) vem como ApiError com a mensagem do servidor.
+   */
+  exportChannelMessages: (token: string, channelId: string): Promise<DownloadedFile> =>
+    download(`/api/channels/${encodeURIComponent(channelId)}/messages/export?format=json`, token, 'velt-conversa.json'),
+
   /** Envia uma mensagem. O mesmo texto também chega a todos pelo WebSocket (inclusive a quem enviou). */
   sendMessage: async (token: string, channelId: string, content: string): Promise<ChannelMessage> => {
     const message = parseSentMessage(

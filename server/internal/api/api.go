@@ -53,6 +53,10 @@ type API struct {
 	serverCreateRate *limit.IPRate
 	serverEditRate   *limit.IPRate
 	inviteAcceptRate *limit.IPRate
+	exportRate       *limit.IPRate
+
+	// exports reads channels for the chat export; nil = the chat store.
+	exports exportStore
 
 	// Login sessions (refresh tokens) and the sockets to close on revocation.
 	sessions       sessionManager
@@ -100,6 +104,8 @@ type Options struct {
 	ServerEditRate *limit.IPRate
 	// InviteAcceptRate limits accepted invites per account. nil = unlimited.
 	InviteAcceptRate *limit.IPRate
+	// ExportRate limits chat exports per account. nil = unlimited.
+	ExportRate *limit.IPRate
 	// Sessions keeps the refresh tokens. nil = PostgreSQL (DB).
 	Sessions *session.Manager
 	// SessionClosers close the sockets of a revoked session (signaling,
@@ -131,6 +137,7 @@ func New(o Options) http.Handler {
 		serverCreateRate: o.ServerCreateRate,
 		serverEditRate:   o.ServerEditRate,
 		inviteAcceptRate: o.InviteAcceptRate,
+		exportRate:       o.ExportRate,
 
 		sessionClosers: o.SessionClosers,
 	}
@@ -170,6 +177,7 @@ func New(o Options) http.Handler {
 	mux.Handle("DELETE /api/invites/{code}", protected(http.HandlerFunc(a.revokeInvite)))
 	mux.Handle("POST /api/channels/{id}/messages", protected(http.HandlerFunc(a.postMessage)))
 	mux.Handle("GET /api/channels/{id}/messages", protected(http.HandlerFunc(a.listMessages)))
+	mux.Handle("GET /api/channels/{id}/messages/export", protected(http.HandlerFunc(a.exportMessages)))
 	return a.cors(mux)
 }
 
