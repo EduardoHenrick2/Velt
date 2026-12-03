@@ -50,7 +50,8 @@ import {
 import type { AuthUser, Channel, ServerRole, ServerSummary } from '../../types/api';
 import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
-import { canDeleteServer } from '../../lib/serverActions';
+import { canDeleteServer, canRenameServer } from '../../lib/serverActions';
+import { useUpdateServer } from '../../hooks/useVeltServers';
 import { ServerActionsMenu } from '../server/ServerActionsMenu';
 import { ReplayTourButton } from '../onboarding/OnboardingTour';
 import type { TopViewMode } from './TopNavBar';
@@ -207,12 +208,15 @@ export function ServerSidebar({
     healthLabel,
   } = useServerHubAgent(servers, callServerId, presenceConnected);
 
-  // Menu de contexto (clique direito ou tecla de menu) no servidor: "Excluir servidor" para o dono.
+  // Renomear pelo menu de contexto (T25): a mutation já atualiza o cache da lista de servidores.
+  const updateServer = useUpdateServer();
+
+  // Menu de contexto (clique direito ou tecla de menu) no servidor: "Renomear" e "Excluir servidor" para o dono.
   // O servidor fica guardado depois de o menu fechar: a confirmação de exclusão vive dentro dele.
   const [menuServer, setMenuServer] = useState<ServerSummary | null>(null);
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
   const openServerMenu = (event: MouseEvent<HTMLElement>, server: ServerSummary): void => {
-    if (!onDeleteServer || !canDeleteServer(server)) return;
+    if (!onDeleteServer || !(canDeleteServer(server) || canRenameServer(server))) return;
     event.preventDefault();
     // Pela tecla de menu (Shift+F10) não há posição do mouse: usa a do próprio item.
     const rect = event.currentTarget.getBoundingClientRect();
@@ -1051,6 +1055,13 @@ export function ServerSidebar({
       {menuServer && onDeleteServer && (
         <ServerActionsMenu
           server={menuServer}
+          onRename={
+            canRenameServer(menuServer)
+              ? async (name) => {
+                  await updateServer.mutateAsync({ serverId: menuServer.id, name });
+                }
+              : undefined
+          }
           onDelete={() => onDeleteServer(menuServer.id)}
           onDeleted={() => onServerDeleted?.(menuServer.id)}
           contextPosition={menuPosition}
