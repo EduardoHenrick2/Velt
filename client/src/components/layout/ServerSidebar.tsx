@@ -32,6 +32,9 @@ import {
 import { Link } from 'react-router-dom';
 import { avatarColorIndex } from '../../lib/avatar';
 import { cn } from '../../lib/utils';
+import { LABELS } from '../../copy/labels';
+import { presenceModeTooltip, TOOLTIPS } from '../../copy/tooltips';
+import { Tooltip } from '../ui/Tooltip';
 import { veltAvatarBackgrounds } from '../../styles/tokens';
 import {
   PRESENCE_MODES,
@@ -692,12 +695,13 @@ export function ServerSidebar({
       {/* Presence Mode Switcher + Bottom Profile Card */}
       <div className="mt-3 space-y-1.5">
         <div data-presence-switcher="true" className="relative">
+          <Tooltip content={presenceModeTooltip(presenceMeta.label)}>
           <button
             type="button"
             onClick={() => setPresenceMenuOpen((prev) => !prev)}
             aria-haspopup="listbox"
             aria-expanded={presenceMenuOpen}
-            aria-label={`Modo de presença: ${presenceMeta.label}`}
+            aria-label={presenceModeTooltip(presenceMeta.label)}
             className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#15212e] bg-[#0a111a] px-2.5 py-1.5 text-left text-xs transition-colors hover:border-velt-accent/40 hover:bg-[#0e1724]"
           >
             <span className="flex min-w-0 items-center gap-2">
@@ -732,6 +736,7 @@ export function ServerSidebar({
               />
             </span>
           </button>
+          </Tooltip>
 
           {presenceMenuOpen && (
             <div
@@ -789,10 +794,11 @@ export function ServerSidebar({
         </div>
 
         {/* Bottom Profile Card -> abre Drawer Direito de Perfil & Configurações */}
+        <Tooltip content={TOOLTIPS.profileAndSettings}>
         <button
           type="button"
           onClick={closeAnd(onOpenSettings)}
-          aria-label={`Perfil de ${user.username} — abrir configurações`}
+          aria-label={TOOLTIPS.profileAndSettings}
           className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#15212e] bg-[#0c131d]/90 px-2.5 py-2.5 text-left transition-colors hover:border-velt-accent/40 hover:bg-[#101b29]"
         >
           <div className="flex min-w-0 items-center gap-2.5">
@@ -829,14 +835,15 @@ export function ServerSidebar({
                     (liveProfile.presenceMode !== 'online'
                       ? presenceMeta.label
                       : presenceConnected
-                        ? 'P2P Ready'
-                        : 'Reconectando')}
+                        ? TOOLTIPS.presenceConnected
+                        : LABELS.status.reconnecting)}
                 </span>
               </div>
             </div>
           </div>
           <ChevronRight className="h-4 w-4 shrink-0 text-[#6d849b]" aria-hidden="true" />
         </button>
+        </Tooltip>
       </div>
 
       {/* Desktop Hover Preview Card (position: fixed para evitar clipping de overflow-y-auto) */}

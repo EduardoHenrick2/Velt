@@ -43,6 +43,8 @@ import {
 import type { ContextRoom, ContextRoomIconKey } from '../../swarm';
 import type { Channel, Member, ServerSummary } from '../../types/api';
 import { Avatar } from '../ui/Avatar';
+import { Tooltip } from '../ui/Tooltip';
+import { TOOLTIPS } from '../../copy/tooltips';
 import { MemberList } from './MemberList';
 import { RoomCard } from './RoomCard';
 import { serverInitials } from './ServerSidebar';
@@ -278,20 +280,22 @@ export function ServerHubView({
                   {voiceChannels.length + textChannels.length === 1 ? 'canal' : 'canais'}
                 </span>
                 <span aria-hidden="true">•</span>
-                <button
-                  type="button"
-                  onClick={() => setMembersOpen((v) => !v)}
-                  aria-expanded={membersOpen}
-                  aria-haspopup="true"
-                  className="inline-flex items-center gap-1.5 text-[#4ade80] transition-opacity hover:opacity-85"
-                >
-                  <span className="h-2 w-2 rounded-full bg-velt-success" aria-hidden="true" />
-                  <span>Online agora: {members.length}</span>
-                  <ChevronDown
-                    className={cn('h-3 w-3 transition-transform', membersOpen && 'rotate-180')}
-                    aria-hidden="true"
-                  />
-                </button>
+                <Tooltip content={TOOLTIPS.membersList}>
+                  <button
+                    type="button"
+                    onClick={() => setMembersOpen((v) => !v)}
+                    aria-expanded={membersOpen}
+                    aria-haspopup="true"
+                    className="inline-flex items-center gap-1.5 text-[#4ade80] transition-opacity hover:opacity-85"
+                  >
+                    <span className="h-2 w-2 rounded-full bg-velt-success" aria-hidden="true" />
+                    <span>Online agora: {members.length}</span>
+                    <ChevronDown
+                      className={cn('h-3 w-3 transition-transform', membersOpen && 'rotate-180')}
+                      aria-hidden="true"
+                    />
+                  </button>
+                </Tooltip>
                 {!presenceConnected && (
                   <span className="font-mono text-[11px] text-velt-warning">• reconectando</span>
                 )}
@@ -313,35 +317,41 @@ export function ServerHubView({
 
           <div className="flex flex-wrap items-center gap-2">
             {onOpenAudioTest && (
-              <button
-                type="button"
-                onClick={onOpenAudioTest}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#22384f] bg-[#0f1b28] px-3 py-2 text-xs font-medium text-velt-text-primary transition hover:border-velt-accent/50 hover:bg-white/5"
-              >
-                <AudioLines className="h-3.5 w-3.5 text-velt-accent" aria-hidden="true" />
-                <span className="hidden sm:inline">Testar áudio</span>
-              </button>
+              <Tooltip content={TOOLTIPS.audioTest}>
+                <button
+                  type="button"
+                  onClick={onOpenAudioTest}
+                  aria-label={TOOLTIPS.audioTest}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#22384f] bg-[#0f1b28] px-3 py-2 text-xs font-medium text-velt-text-primary transition hover:border-velt-accent/50 hover:bg-white/5"
+                >
+                  <AudioLines className="h-3.5 w-3.5 text-velt-accent" aria-hidden="true" />
+                  <span className="hidden sm:inline">Testar áudio</span>
+                </button>
+              </Tooltip>
             )}
             {canInvite && onInvite && (
+              <Tooltip content={TOOLTIPS.invite}>
+                <button
+                  type="button"
+                  onClick={onInvite}
+                  aria-label={TOOLTIPS.invite}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#22384f] bg-[#0f1b28] px-3.5 py-2 text-xs font-medium text-velt-text-primary transition hover:border-velt-accent/50 hover:bg-white/5"
+                >
+                  <Link2 className="h-3.5 w-3.5 text-velt-accent" aria-hidden="true" />
+                  <span>Convidar</span>
+                </button>
+              </Tooltip>
+            )}
+            <Tooltip content={TOOLTIPS.settings}>
               <button
                 type="button"
-                onClick={onInvite}
-                aria-label="Convidar pessoas"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#22384f] bg-[#0f1b28] px-3.5 py-2 text-xs font-medium text-velt-text-primary transition hover:border-velt-accent/50 hover:bg-white/5"
+                onClick={onOpenSettings}
+                aria-label={TOOLTIPS.settings}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#22384f] bg-[#0f1b28] text-velt-text-secondary transition hover:border-velt-accent/50 hover:text-velt-text-primary"
               >
-                <Link2 className="h-3.5 w-3.5 text-velt-accent" aria-hidden="true" />
-                <span>Convidar</span>
+                <Settings className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
-            )}
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              aria-label="Configurações"
-              title="Configurações"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#22384f] bg-[#0f1b28] text-velt-text-secondary transition hover:border-velt-accent/50 hover:text-velt-text-primary"
-            >
-              <Settings className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
+            </Tooltip>
           </div>
         </header>
 
@@ -491,15 +501,16 @@ export function ServerHubView({
                       >
                         {LABELS.newTemporaryRoomField}
                       </label>
-                      <button
-                        type="button"
-                        onClick={() => setSpawnOpen(false)}
-                        aria-label={LABELS.closeNewTemporaryRoom}
-                        title={LABELS.closeNewTemporaryRoom}
-                        className="rounded-lg p-1 text-[#6d849b] transition hover:text-velt-text-primary"
-                      >
-                        <X className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
+                      <Tooltip content={LABELS.closeNewTemporaryRoom}>
+                        <button
+                          type="button"
+                          onClick={() => setSpawnOpen(false)}
+                          aria-label={LABELS.closeNewTemporaryRoom}
+                          className="rounded-lg p-1 text-[#6d849b] transition hover:text-velt-text-primary"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </Tooltip>
                     </div>
                     <div className="flex flex-col gap-2 sm:flex-row">
                       <input

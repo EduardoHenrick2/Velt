@@ -8,6 +8,7 @@ import { Headphones, Mic, MicOff, Video, VideoOff, Volume2 } from 'lucide-react'
 import { cn } from '../../lib/utils';
 import { MAX_ROOM_USERS } from '../../services/roomLimits';
 import { Avatar } from '../ui/Avatar';
+import { Tooltip } from '../ui/Tooltip';
 
 export interface RoomParticipantPreview {
   name: string;
@@ -141,36 +142,38 @@ export function RoomCard({
           )}
 
           <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={onToggleMic}
-              aria-pressed={micOn}
-              aria-label={micOn ? 'Microfone ligado ao entrar' : 'Microfone desligado ao entrar'}
-              title={micOn ? 'Entrar com microfone ligado' : 'Entrar com microfone desligado'}
-              className={cn(
-                'flex h-7 w-7 items-center justify-center rounded-lg border transition-colors',
-                micOn
-                  ? 'border-velt-accent/40 bg-velt-accent/10 text-velt-accent'
-                  : 'border-[#1f3042] bg-[#0f1824] text-[#7e97b0] hover:border-velt-accent/40 hover:text-velt-text-primary',
-              )}
-            >
-              {micOn ? <Mic className="h-3.5 w-3.5" aria-hidden="true" /> : <MicOff className="h-3.5 w-3.5" aria-hidden="true" />}
-            </button>
-            <button
-              type="button"
-              onClick={onToggleCam}
-              aria-pressed={camOn}
-              aria-label={camOn ? 'Câmera ligada ao entrar' : 'Câmera desligada ao entrar'}
-              title={camOn ? 'Entrar com câmera ligada' : 'Entrar com câmera desligada'}
-              className={cn(
-                'flex h-7 w-7 items-center justify-center rounded-lg border transition-colors',
-                camOn
-                  ? 'border-velt-accent/40 bg-velt-accent/10 text-velt-accent'
-                  : 'border-[#1f3042] bg-[#0f1824] text-[#7e97b0] hover:border-velt-accent/40 hover:text-velt-text-primary',
-              )}
-            >
-              {camOn ? <Video className="h-3.5 w-3.5" aria-hidden="true" /> : <VideoOff className="h-3.5 w-3.5" aria-hidden="true" />}
-            </button>
+            <Tooltip content={micOn ? 'Entrar com microfone ligado' : 'Entrar com microfone desligado'}>
+              <button
+                type="button"
+                onClick={onToggleMic}
+                aria-pressed={micOn}
+                aria-label={micOn ? 'Entrar com microfone ligado' : 'Entrar com microfone desligado'}
+                className={cn(
+                  'flex h-7 w-7 items-center justify-center rounded-lg border transition-colors',
+                  micOn
+                    ? 'border-velt-accent/40 bg-velt-accent/10 text-velt-accent'
+                    : 'border-[#1f3042] bg-[#0f1824] text-[#7e97b0] hover:border-velt-accent/40 hover:text-velt-text-primary',
+                )}
+              >
+                {micOn ? <Mic className="h-3.5 w-3.5" aria-hidden="true" /> : <MicOff className="h-3.5 w-3.5" aria-hidden="true" />}
+              </button>
+            </Tooltip>
+            <Tooltip content={camOn ? 'Entrar com câmera ligada' : 'Entrar com câmera desligada'}>
+              <button
+                type="button"
+                onClick={onToggleCam}
+                aria-pressed={camOn}
+                aria-label={camOn ? 'Entrar com câmera ligada' : 'Entrar com câmera desligada'}
+                className={cn(
+                  'flex h-7 w-7 items-center justify-center rounded-lg border transition-colors',
+                  camOn
+                    ? 'border-velt-accent/40 bg-velt-accent/10 text-velt-accent'
+                    : 'border-[#1f3042] bg-[#0f1824] text-[#7e97b0] hover:border-velt-accent/40 hover:text-velt-text-primary',
+                )}
+              >
+                {camOn ? <Video className="h-3.5 w-3.5" aria-hidden="true" /> : <VideoOff className="h-3.5 w-3.5" aria-hidden="true" />}
+              </button>
+            </Tooltip>
           </div>
         </div>
 

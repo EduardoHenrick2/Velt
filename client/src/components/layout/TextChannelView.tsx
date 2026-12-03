@@ -50,6 +50,8 @@ import type { Channel, Member, ServerSummary } from '../../types/api';
 import { CHAT_LIMITS } from '../../types/channelChat';
 import { ChannelMessageItem, PendingMessageItem } from '../chat/ChannelMessageItem';
 import { Button } from '../ui/Button';
+import { Tooltip } from '../ui/Tooltip';
+import { TOOLTIPS } from '../../copy/tooltips';
 
 export interface TextChannelViewProps {
   channel: Channel;
@@ -369,15 +371,17 @@ function TextChannelWorkspace({
       {/* Topbar do Canal */}
       <header className="relative z-20 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[#15212e] bg-[#0a1017] px-3 sm:px-4">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-          <button
-            type="button"
-            onClick={onBackToServer}
-            aria-label="Voltar ao hub do servidor"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-[#8ba1b8] transition-colors hover:bg-white/5 hover:text-[#e6f1f8]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Hub</span>
-          </button>
+          <Tooltip content={TOOLTIPS.backToServer}>
+            <button
+              type="button"
+              onClick={onBackToServer}
+              aria-label={TOOLTIPS.backToServer}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-[#8ba1b8] transition-colors hover:bg-white/5 hover:text-[#e6f1f8]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Hub</span>
+            </button>
+          </Tooltip>
 
           <div className="flex min-w-0 items-center gap-2 text-sm font-semibold text-[#e6f1f8]">
             {server?.iconUrl ? (
@@ -456,14 +460,16 @@ function TextChannelWorkspace({
                       <ShieldCheck className="h-4 w-4 text-[#06d6f0]" aria-hidden="true" />
                       <span>Escudo de Conteúdo</span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setShieldPopoverOpen(false)}
-                      aria-label="Fechar painel do Escudo de Conteúdo"
-                      className="rounded-md p-0.5 text-[#6d849b] hover:text-[#e6f1f8]"
-                    >
-                      <X className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
+                    <Tooltip content={TOOLTIPS.closeShieldPanel}>
+                      <button
+                        type="button"
+                        onClick={() => setShieldPopoverOpen(false)}
+                        aria-label={TOOLTIPS.closeShieldPanel}
+                        className="rounded-md p-0.5 text-[#6d849b] hover:text-[#e6f1f8]"
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </Tooltip>
                   </div>
 
                   <div className="space-y-2 text-xs">
@@ -918,14 +924,16 @@ function ChannelChatArea({
         >
           <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#06d6f0]" aria-hidden="true" />
           <span className="min-w-0 break-words">{toast.text}</span>
-          <button
-            type="button"
-            onClick={onDismissToast}
-            aria-label="Fechar aviso"
-            className="shrink-0 rounded-sm text-[#6d849b] transition-colors hover:text-[#e6f1f8]"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+          <Tooltip content={TOOLTIPS.dismissToast}>
+            <button
+              type="button"
+              onClick={onDismissToast}
+              aria-label={TOOLTIPS.dismissToast}
+              className="shrink-0 rounded-sm text-[#6d849b] transition-colors hover:text-[#e6f1f8]"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
       )}
 
@@ -966,14 +974,16 @@ function ChannelChatArea({
                       </>
                     )}
                   </button>
-                  <button
-                    type="button"
-                    onClick={onDismissHotTopic}
-                    aria-label="Dispensar sugestão de sala efêmera"
-                    className="rounded-md p-1 text-[#6d849b] transition hover:text-[#e6f1f8]"
-                  >
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
+                  <Tooltip content={TOOLTIPS.dismissRoomSuggestion}>
+                    <button
+                      type="button"
+                      onClick={onDismissHotTopic}
+                      aria-label={TOOLTIPS.dismissRoomSuggestion}
+                      className="rounded-md p-1 text-[#6d849b] transition hover:text-[#e6f1f8]"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </Tooltip>
                 </div>
               </div>
             )}
@@ -1002,14 +1012,16 @@ function ChannelChatArea({
                     <PhoneCall className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Abrir call de mediação</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={onDismissFriction}
-                    aria-label="Dispensar banner de mediação"
-                    className="rounded-lg p-1 text-[#9db2c7] transition hover:bg-white/5 hover:text-[#e6f1f8]"
-                  >
-                    <X className="h-4 w-4" aria-hidden="true" />
-                  </button>
+                  <Tooltip content={TOOLTIPS.dismissCallSuggestion}>
+                    <button
+                      type="button"
+                      onClick={onDismissFriction}
+                      aria-label={TOOLTIPS.dismissCallSuggestion}
+                      className="rounded-lg p-1 text-[#9db2c7] transition hover:bg-white/5 hover:text-[#e6f1f8]"
+                    >
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </Tooltip>
                 </div>
               </div>
             )}
@@ -1056,14 +1068,16 @@ function ChannelChatArea({
                         )}
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={onCloseTldr}
-                      aria-label="Ocultar TL;DR"
-                      className="rounded-lg p-1 text-[#6d849b] transition hover:text-[#e6f1f8]"
-                    >
-                      <X className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
+                    <Tooltip content={TOOLTIPS.hideSummary}>
+                      <button
+                        type="button"
+                        onClick={onCloseTldr}
+                        aria-label={TOOLTIPS.hideSummary}
+                        className="rounded-lg p-1 text-[#6d849b] transition hover:text-[#e6f1f8]"
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </Tooltip>
                   </div>
                 </div>
 
@@ -1128,14 +1142,16 @@ function ChannelChatArea({
                     </div>
                     <p className="text-[11px] text-[#9db2c7]">{onboarding.summary}</p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={onDismissOnboarding}
-                    aria-label="Dispensar onboarding inteligente"
-                    className="shrink-0 rounded-lg p-1 text-[#6d849b] transition hover:text-[#e6f1f8]"
-                  >
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
+                  <Tooltip content={TOOLTIPS.dismissTips}>
+                    <button
+                      type="button"
+                      onClick={onDismissOnboarding}
+                      aria-label={TOOLTIPS.dismissTips}
+                      className="shrink-0 rounded-lg p-1 text-[#6d849b] transition hover:text-[#e6f1f8]"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </Tooltip>
                 </div>
 
                 {onboarding.recommendations.length > 0 && (
@@ -1352,16 +1368,18 @@ function ChannelChatArea({
                 tooLong && 'text-velt-error',
               )}
             />
-            <button
-              type="button"
-              onClick={submit}
-              disabled={!canSend}
-              aria-label="Enviar mensagem"
-              className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#06d6f0] px-3 text-xs font-bold text-[#041016] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <SendHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Enviar</span>
-            </button>
+            <Tooltip content={TOOLTIPS.sendMessage}>
+              <button
+                type="button"
+                onClick={submit}
+                disabled={!canSend}
+                aria-label={TOOLTIPS.sendMessage}
+                className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#06d6f0] px-3 text-xs font-bold text-[#041016] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <SendHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Enviar</span>
+              </button>
+            </Tooltip>
           </div>
 
           {length >= COUNTER_FROM && (

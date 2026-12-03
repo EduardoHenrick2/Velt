@@ -52,6 +52,8 @@ import { ParticipantVolume } from './ParticipantVolume';
 import { QualityIndicator } from './QualityIndicator';
 import { Avatar } from './ui/Avatar';
 import { Button } from './ui/Button';
+import { Tooltip } from './ui/Tooltip';
+import { peerMuted, TOOLTIPS } from '../copy/tooltips';
 import type { GridParticipant } from './VideoGrid';
 
 const VideoGrid = lazy(() =>
@@ -890,19 +892,20 @@ export function RoomView({
             </select>
           )}
 
-          <button
-            type="button"
-            onClick={toggleFullscreen}
-            aria-label={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
-            title={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
-            className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#1f3247] bg-[#0f1824] text-[#9db2c7] transition-colors hover:border-[#06d6f0]/60 hover:text-[#e6f1f8]"
-          >
-            {isFullscreen ? (
-              <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-              <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
-          </button>
+          <Tooltip content={isFullscreen ? TOOLTIPS.fullscreenExit : TOOLTIPS.fullscreenEnter}>
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              aria-label={isFullscreen ? TOOLTIPS.fullscreenExit : TOOLTIPS.fullscreenEnter}
+              className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#1f3247] bg-[#0f1824] text-[#9db2c7] transition-colors hover:border-[#06d6f0]/60 hover:text-[#e6f1f8]"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+            </button>
+          </Tooltip>
         </div>
       </header>
 
@@ -941,9 +944,11 @@ export function RoomView({
         >
           <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span className="flex-1">{share.state.error}</span>
-          <button type="button" onClick={share.dismiss} aria-label="Fechar aviso" className="rounded p-1 hover:bg-velt-error/10">
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+          <Tooltip content={TOOLTIPS.dismissNotice}>
+            <button type="button" onClick={share.dismiss} aria-label={TOOLTIPS.dismissNotice} className="rounded p-1 hover:bg-velt-error/10">
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
       )}
 
@@ -954,9 +959,11 @@ export function RoomView({
         >
           <MonitorOff className="h-4 w-4 shrink-0 text-[#06d6f0]" aria-hidden="true" />
           <span className="flex-1">O compartilhamento de tela foi encerrado pelo navegador ou pelo sistema.</span>
-          <button type="button" onClick={share.dismiss} aria-label="Fechar aviso" className="rounded p-1 hover:bg-white/5">
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+          <Tooltip content={TOOLTIPS.dismissNotice}>
+            <button type="button" onClick={share.dismiss} aria-label={TOOLTIPS.dismissNotice} className="rounded p-1 hover:bg-white/5">
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </Tooltip>
         </div>
       )}
 
@@ -1096,14 +1103,16 @@ export function RoomView({
               <span>Participantes ({participants.length})</span>
             </button>
 
-            <button
-              type="button"
-              onClick={closeSidePanel}
-              aria-label="Fechar painel lateral"
-              className="mr-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#8ba1b8] transition-colors hover:bg-white/5 hover:text-[#e6f1f8] lg:hidden"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
+            <Tooltip content={TOOLTIPS.closeSidePanel}>
+              <button
+                type="button"
+                onClick={closeSidePanel}
+                aria-label={TOOLTIPS.closeSidePanel}
+                className="mr-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#8ba1b8] transition-colors hover:bg-white/5 hover:text-[#e6f1f8] lg:hidden"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </Tooltip>
           </div>
 
           {/* Conteúdo da aba Chat (mantido montado para preservar rascunho/scroll) */}
@@ -1155,7 +1164,11 @@ export function RoomView({
                       <PeerLatencyBadge peerConnection={p.peerConnection} isLocal={isLocal} />
                       {!isLocal && <ParticipantVolume nickname={p.nickname} />}
                       {p.isMuted && (
-                        <MicOff className="h-3.5 w-3.5 text-[#f87171]" aria-label="Microfone mutado" />
+                        <Tooltip content={TOOLTIPS.participantMuted}>
+                          <span role="img" aria-label={peerMuted(p.nickname)} className="inline-flex">
+                            <MicOff className="h-3.5 w-3.5 text-[#f87171]" aria-hidden="true" />
+                          </span>
+                        </Tooltip>
                       )}
                     </div>
                   </div>

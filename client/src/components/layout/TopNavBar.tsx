@@ -14,7 +14,9 @@ import {
 } from '../../swarm';
 import type { AuthUser, ServerSummary } from '../../types/api';
 import { Avatar } from '../ui/Avatar';
+import { Tooltip } from '../ui/Tooltip';
 import { VeltLogo } from '../ui/VeltLogo';
+import { TOOLTIPS, withShortcut } from '../../copy/tooltips';
 
 export type TopViewMode = 'home' | 'friends' | 'server' | 'channel';
 
@@ -42,12 +44,13 @@ export interface TopNavBarProps {
 function SignalBars({ connected }: { connected: boolean }) {
   const heights = [6, 9, 12, 15];
   const activeCount = connected ? 4 : 1;
+  const label = connected ? TOOLTIPS.presenceConnected : TOOLTIPS.presenceReconnecting;
   return (
+    <Tooltip content={label} side="bottom">
     <span
       className="hidden items-end gap-0.5 sm:inline-flex"
       role="status"
-      aria-label={connected ? 'Conectado ao servidor' : 'Reconectando ao servidor'}
-      title={connected ? 'Presença online conectada • P2P Ready' : 'Reconectando presença...'}
+      aria-label={label}
     >
       {heights.map((h, i) => (
         <span
@@ -61,6 +64,7 @@ function SignalBars({ connected }: { connected: boolean }) {
         />
       ))}
     </span>
+    </Tooltip>
   );
 }
 
@@ -95,8 +99,8 @@ export function TopNavBar({
   const profileTooltip = [
     user.username,
     primaryTag ? `[${primaryTag}]` : null,
-    customStatus || (presenceConnected ? 'P2P Ready' : 'Reconectando'),
-    'Perfil e configurações',
+    customStatus || (presenceConnected ? TOOLTIPS.presenceConnected : TOOLTIPS.presenceReconnecting),
+    TOOLTIPS.profileAndSettings,
   ]
     .filter(Boolean)
     .join(' • ');
@@ -106,10 +110,11 @@ export function TopNavBar({
       {/* Esquerda: menu mobile + marca Velt + contexto */}
       <div className="flex min-w-0 items-center gap-2.5">
         {onToggleMobileSidebar && (
+          <Tooltip content={mobileSidebarOpen ? TOOLTIPS.mobileMenuClose : TOOLTIPS.mobileMenuOpen} side="bottom">
           <button
             type="button"
             onClick={onToggleMobileSidebar}
-            aria-label={mobileSidebarOpen ? 'Fechar menu lateral' : 'Abrir menu lateral'}
+            aria-label={mobileSidebarOpen ? TOOLTIPS.mobileMenuClose : TOOLTIPS.mobileMenuOpen}
             aria-expanded={mobileSidebarOpen}
             className="flex h-8 w-8 items-center justify-center rounded-lg border border-velt-border bg-[#0f1722] text-velt-text-secondary transition-colors hover:border-velt-accent/40 hover:text-velt-text-primary md:hidden"
           >
@@ -119,17 +124,20 @@ export function TopNavBar({
               <Menu className="h-4 w-4" aria-hidden="true" />
             )}
           </button>
+          </Tooltip>
         )}
 
+        <Tooltip content={TOOLTIPS.home} side="bottom">
         <button
           type="button"
           onClick={onGoHome}
-          aria-label="Início do Velt"
+          aria-label={TOOLTIPS.home}
           className="flex shrink-0 items-center gap-2 rounded-lg px-1 py-1 text-sm font-semibold tracking-tight text-velt-text-primary transition-opacity hover:opacity-90"
         >
           <VeltLogo variant="glyph" size={22} decorative />
           <span className="font-display text-base font-bold tracking-tight">Velt</span>
         </button>
+        </Tooltip>
 
         {viewMode === 'friends' && (
           <span className="hidden rounded-md bg-[#132130] px-2 py-0.5 text-xs font-medium text-velt-accent sm:inline-flex">
@@ -150,10 +158,12 @@ export function TopNavBar({
 
       {/* Centro: Busca global (Ctrl+K) */}
       <div className="flex flex-1 justify-center px-1">
+        <Tooltip content={withShortcut(TOOLTIPS.search, 'Ctrl+K')} side="bottom">
         <button
           type="button"
           onClick={onOpenSearch}
-          aria-label="Buscar servidores, salas, amigos (Ctrl+K)"
+          aria-label={withShortcut(TOOLTIPS.search, 'Ctrl+K')}
+          aria-keyshortcuts="Control+K"
           className="flex h-8 w-full max-w-md items-center gap-2 rounded-lg border border-[#1c2b3b] bg-[#0f1722] px-3 text-xs text-[#8ba1b8] transition-colors hover:border-velt-accent/50 hover:text-velt-text-primary"
         >
           <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -162,6 +172,7 @@ export function TopNavBar({
             Ctrl+K
           </kbd>
         </button>
+        </Tooltip>
       </div>
 
       {/* Direita: Ação contextual + sinal + avatar (perfil/configurações) + sair */}
@@ -183,7 +194,7 @@ export function TopNavBar({
           <button
             type="button"
             onClick={onOpenSettings}
-            aria-label="Abrir configurações"
+            aria-label={TOOLTIPS.profileAndSettings}
             title={profileTooltip}
             className="relative flex items-center gap-2 rounded-full border border-transparent p-0.5 transition-all hover:border-velt-accent/40 hover:bg-white/[0.04]"
           >
@@ -221,7 +232,7 @@ export function TopNavBar({
               )}
             </div>
             <p className="mt-0.5 truncate text-[11px] text-[#9db2c7]">
-              {customStatus || (presenceConnected ? 'Online • P2P Ready' : 'Reconectando...')}
+              {customStatus || (presenceConnected ? TOOLTIPS.presenceConnected : TOOLTIPS.presenceReconnecting)}
             </p>
             <p className="mt-1 font-mono text-[10px] text-velt-accent">
               Clique para abrir perfil e configurações
@@ -229,15 +240,17 @@ export function TopNavBar({
           </div>
         </div>
 
+        {/* TODO(copy): TOOLTIPS.logout ("Sair da conta") */}
+        <Tooltip content="Sair da conta" side="bottom">
         <button
           type="button"
           onClick={onLogout}
           aria-label="Sair da conta"
-          title="Sair da conta"
           className="flex h-8 w-8 items-center justify-center rounded-lg text-velt-text-secondary transition-colors hover:bg-velt-error/10 hover:text-velt-error"
         >
           <LogOut className="h-4 w-4" aria-hidden="true" />
         </button>
+        </Tooltip>
       </div>
     </header>
   );
