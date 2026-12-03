@@ -141,11 +141,26 @@ func (s *WebSocket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// The id is the account id: a newer connection of the same account takes
 	// the seat instead of failing with 4002 (reconnects, second device).
 	client.Replace = account != nil
-	// The server owning this voice channel, for voice_state (best effort).
-	client.Scope = s.scopeOf(room)
+	// Voice channel of a server: only its members get in (before the password
+	// and before the upgrade, so a refusal reveals nothing and is never seen
+	// by the room). The scope labels the room for voice_state.
+	accountID := ""
+	if account != nil {
+		accountID = account.UserID
+	}
+	scope, err := s.checkRoom(room, accountID)
+	switch {
+	case errors.Is(err, errNotMember):
+		http.Error(w, "sala não encontrada", http.StatusNotFound)
+		return
+	case err != nil:
+		refuseTemporarily(w, busyRetryAfter)
+		return
+	}
+	client.Scope = scope
 	// admit applies the password brute-force limit. Its refusal is temporary:
 	// a legitimate client retries with backoff and gets in once a token is back.
-	err := s.admit(ip, room, userID, password, func(ctx context.Context) error {
+	err = s.admit(ip, room, userID, password, func(ctx context.Context) error {
 		return s.hub.JoinWithPassword(ctx, client, password)
 	})
 	if err != nil {
@@ -228,13 +243,16 @@ func (s *WebSocket) admit(ip, room, userID, password string, enter func(ctx cont
 // client is not told to give up.
 func entryCloseCode(err error) (int, string) {
 	switch {
-	case errors.Is(err, hub.ErrWrongPassword):
+	case errors.Is(err, hub.ErrWrongPassword), errors.Is(err, errNotMember):
+		// Same code and reason on purpose: a refused switch to another
+		// server's channel must not reveal that the channel exists.
 		return models.CloseWrongPassword, "wrong password"
 	case errors.Is(err, hub.ErrRoomFull):
 		return models.CloseRoomFull, "room full"
 	case errors.Is(err, hub.ErrDuplicateUser):
 		return models.CloseDuplicateUser, "duplicate user"
-	case errors.Is(err, hub.ErrTooManyRooms), errors.Is(err, hub.ErrBusy), errors.Is(err, errPasswordBudget):
+	case errors.Is(err, hub.ErrTooManyRooms), errors.Is(err, hub.ErrBusy), errors.Is(err, errPasswordBudget),
+		errors.Is(err, errAccessUnavailable):
 		return websocket.CloseTryAgainLater, "server busy"
 	default:
 		return websocket.CloseInternalServerErr, "internal error"
@@ -254,7 +272,8 @@ const (
 // are answered before the upgrade (see ServeHTTP); final ones get a close code.
 func entryRetryAfter(err error) (time.Duration, bool) {
 	switch {
-	case errors.Is(err, hub.ErrWrongPassword), errors.Is(err, hub.ErrRoomFull), errors.Is(err, hub.ErrDuplicateUser):
+	case errors.Is(err, hub.ErrWrongPassword), errors.Is(err, hub.ErrRoomFull), errors.Is(err, hub.ErrDuplicateUser),
+		errors.Is(err, errNotMember):
 		return 0, false
 	case errors.Is(err, errPasswordBudget):
 		return passwordRetryAfter, true
@@ -269,6 +288,7 @@ func isKnownEntryError(err error) bool {
 	for _, known := range []error{
 		hub.ErrWrongPassword, hub.ErrRoomFull, hub.ErrDuplicateUser,
 		hub.ErrTooManyRooms, hub.ErrBusy, errPasswordBudget,
+		errNotMember, errAccessUnavailable,
 	} {
 		if errors.Is(err, known) {
 			return true
@@ -442,7 +462,12 @@ func (s *WebSocket) switchRoom(c *hub.Client, ip string, msg *models.Message) er
 	from := c.Room
 	scope := ""
 	if req.To != from {
-		scope = s.scopeOf(req.To)
+		// Same membership check as a join; a refusal closes with 4004 (not a
+		// member) or 1013 (check unavailable), see entryCloseCode.
+		var err error
+		if scope, err = s.checkRoom(req.To, s.accountID(c)); err != nil {
+			return err
+		}
 	}
 	err := s.admit(ip, req.To, c.ID, req.Password, func(ctx context.Context) error {
 		return s.hub.SwitchRoomScoped(ctx, c, req.To, scope, req.Password)

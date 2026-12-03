@@ -88,6 +88,7 @@ Mover a MESMA conexão WebSocket de uma sala para outra, sem fechar o socket nem
 - Pedido com payload inválido (sem `to`, `to` ou `password` grandes demais) fecha a conexão com 4003, como um `chat` inválido.
 - Limite: 2 trocas por segundo por conexão, rajada de 4. Acima disso o servidor fecha com 1013 (não fatal).
 - Se a troca for recusada, o servidor fecha a conexão com o mesmo código de uma entrada recusada (4001, 4002, 4004, 1013). Não existe mensagem de erro em JSON. A conexão nunca fica "sem sala".
+- Com contas, a troca para um canal de voz de um servidor de que a conta não é membro é recusada com 4004 (o mesmo código e `reason` de senha errada, de propósito: a recusa não revela se o canal existe). Falha na consulta de membership: 1013.
 
 #### Aviso de conclusão (servidor para quem trocou)
 
@@ -136,7 +137,7 @@ Com `DATABASE_URL` e `JWT_SECRET` configurados, o servidor tem contas persistent
 - A validação do token vem antes de qualquer outra (4005, depois 4003, 4004, 4001).
 - Como o `userId` é o id da conta, o mesmo usuário não pode estar duas vezes na mesma sala. Uma nova conexão autenticada com o mesmo `userId` **substitui** a anterior (em vez de 4002): a conexão antiga é fechada com 4006, os demais participantes recebem `user-left` e depois `user-joined` para o mesmo id, e o novo cliente recebe o sync normal. Isso cobre a reconexão logo após uma queda (o servidor leva até 25 s para notar a conexão morta) e uma segunda aba ou dispositivo.
 - Sem `JWT_SECRET`, o servidor mantém o comportamento anterior (anônimo, `userId` aleatório por conexão, 4002 em duplicata).
-- Limitação da Fase 1: o servidor de sinalização ainda não confere se a conta é membro do servidor dono do canal de voz. O nome da sala é o id (UUID) do canal, que só quem é membro enxerga.
+- Membership (com contas): quando a sala é o `id` de um canal de voz, o servidor confere no banco, ANTES do upgrade e antes da senha, se a conta do token é membro do servidor dono do canal. Quem não é membro recebe HTTP 404 (`sala não encontrada`) e não entra, não aparece para a sala nem no `voice_state`. Se a consulta falhar, a entrada é recusada como temporária (HTTP 503 com `Retry-After: 5`); nunca se entra sem a checagem. Salas cujo nome não é um canal de voz (inexistente, canal de texto, nome livre) seguem abertas como antes e não geram `voice_state`. Sem contas (modo anônimo, sem banco) nada muda.
 
 ### Senha da sala
 
@@ -384,8 +385,8 @@ Quem está em qual sala de voz do servidor, para quem está fora da chamada (con
 - **Snapshot:** ao conectar em `/ws/presence`, logo depois de se inscrever em cada servidor, a conexão recebe um `voice_state` com `"snapshot": true` para cada sala de voz ocupada desse servidor. Salas vazias não aparecem no snapshot. O mesmo vale para um servidor em que a conta entra pelo convite com a conexão aberta. Eventos ao vivo não têm o campo `snapshot` (ou vêm com `false`): o cliente não deve tocar som nem mostrar aviso para um snapshot.
 - Garantia de ordem: para uma mesma conexão de presença, os eventos de uma sala chegam na ordem em que as mudanças aconteceram, e o snapshot chega antes de qualquer evento ao vivo desse servidor. Ao reconectar, o cliente descarta o que tinha e espera o snapshot novo.
 - `username` é o nome da conta (o mesmo do `user-joined` com token). Uma conta com duas abas em salas diferentes aparece nas duas.
-- Só salas de voz de servidores (a sala do `/ws` cujo nome é o `id` de um canal de voz) geram `voice_state`. O servidor descobre o servidor dono do canal no banco ao entrar na sala; se a consulta falhar, a chamada funciona normalmente, mas essa sala não aparece na ocupação. Sem contas (modo anônimo) não há `voice_state`.
-- Limitação (a mesma da sinalização, "Autenticação"): o `/ws` ainda não confere se quem entra é membro do servidor, então alguém que conheça o `id` do canal aparece na ocupação. Salas com senha também aparecem (a senha protege a chamada, não a lista de quem está nela).
+- Só salas de voz de servidores (a sala do `/ws` cujo nome é o `id` de um canal de voz) geram `voice_state`. O servidor descobre o servidor dono do canal no banco ao entrar na sala, na mesma consulta que confere a membership (ver "Autenticação"): só membros entram, então só membros aparecem na ocupação. Se a consulta falhar, a entrada é recusada (503 ou 1013), nunca liberada sem checagem. Sem contas (modo anônimo) não há `voice_state`.
+- Salas com senha também aparecem para os membros (a senha protege a chamada, não a lista de quem está nela).
 - Clientes antigos ignoram `type` desconhecido.
 
 ### `server_update` (servidor editado ou excluído)

@@ -41,25 +41,37 @@ func (s GormStore) Profile(ctx context.Context, userID string) (Profile, bool, e
 	return Profile{Username: user.Username, AvatarURL: user.AvatarURL}, true, nil
 }
 
-// VoiceChannelServer returns the server that owns a voice channel. ok is
-// false when channelID is not the id of a voice channel (malformed, missing,
-// or a text channel): such a room has no voice_state.
-func (s GormStore) VoiceChannelServer(ctx context.Context, channelID string) (serverID string, ok bool, err error) {
+// voiceAccessRow is one row of the VoiceChannelAccess query.
+type voiceAccessRow struct {
+	ServerID string `gorm:"column:server_id"`
+	Member   bool   `gorm:"column:member"`
+}
+
+// VoiceChannelAccess finds the server that owns a voice channel and whether
+// userID is a member of it, in one query. isVoice is false when channelID is
+// not the id of a voice channel (malformed, missing, or a text channel): such
+// a room is not checked and has no voice_state.
+func (s GormStore) VoiceChannelAccess(ctx context.Context, channelID, userID string) (serverID string, isVoice, isMember bool, err error) {
 	if !isUUID(channelID) {
-		return "", false, nil // also keeps a non-UUID out of the uuid column
+		return "", false, false, nil // also keeps a non-UUID out of the uuid column
 	}
-	var ch models.Channel
-	res := s.DB.WithContext(ctx).
-		Select("server_id").
-		Where("id = ? AND type = ?", channelID, models.ChannelVoice).
-		Limit(1).Find(&ch)
-	if res.Error != nil {
-		return "", false, res.Error
+	if !isUUID(userID) {
+		// Account ids are UUIDs; anything else cannot be a member.
+		userID = "00000000-0000-0000-0000-000000000000"
 	}
-	if res.RowsAffected == 0 {
-		return "", false, nil
+	var rows []voiceAccessRow
+	err = s.DB.WithContext(ctx).Raw(`
+		SELECT c.server_id,
+		       EXISTS (SELECT 1 FROM server_members m WHERE m.server_id = c.server_id AND m.user_id = ?) AS member
+		FROM channels c
+		WHERE c.id = ? AND c.type = ?`, userID, channelID, models.ChannelVoice).Scan(&rows).Error
+	if err != nil {
+		return "", false, false, err
 	}
-	return ch.ServerID, true, nil
+	if len(rows) == 0 {
+		return "", false, false, nil
+	}
+	return rows[0].ServerID, true, rows[0].Member, nil
 }
 
 // isUUID accepts the canonical 8-4-4-4-12 hex form.
