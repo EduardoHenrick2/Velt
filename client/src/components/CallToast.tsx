@@ -21,10 +21,13 @@ import { useVeltCallStore } from '../store/useVeltCallStore';
 export interface CallToastProps {
   /** Seu userId: avisos sobre você não tocam som. */
   selfId: string;
-  /** channelId → nome da sala, para "começou uma chamada em X". */
-  channelNames: ReadonlyMap<string, string>;
+  /**
+   * Onde a chamada começou ("Sala de voz" ou "Sala de voz · Servidor"), para
+   * avisos de qualquer servidor seu. Ver callStartedPlace.
+   */
+  describePlace: (notice: CallNotice) => string;
   /** "Entrar" de um aviso de chamada começando. */
-  onEnter?: (channelId: string) => void;
+  onEnter?: (notice: CallNotice) => void;
   /**
    * A tela da chamada está visível com o chat aberto: a entrada já aparece no
    * painel, então o toast de entrada/saída não aparece (o som continua).
@@ -68,18 +71,18 @@ function playNoticeSound(kind: CallNotice['kind']): void {
   window.setTimeout(releaseAudioContext, 400);
 }
 
-function noticeText(notice: CallNotice, channelNames: ReadonlyMap<string, string>): string {
+function noticeText(notice: CallNotice, describePlace: (notice: CallNotice) => string): string {
   switch (notice.kind) {
     case 'joined':
       return userJoinedCall(notice.name);
     case 'left':
       return userLeftCall(notice.name);
     case 'call-started':
-      return callStarted(notice.name, channelNames.get(notice.channelId ?? '') ?? '');
+      return callStarted(notice.name, describePlace(notice));
   }
 }
 
-export function CallToast({ selfId, channelNames, onEnter, roomChatVisible = false, raised = false }: CallToastProps) {
+export function CallToast({ selfId, describePlace, onEnter, roomChatVisible = false, raised = false }: CallToastProps) {
   const notices = useVeltCallStore((state) => state.noticeQueue.notices);
   const dismiss = useVeltCallStore((state) => state.dismissNotice);
   // id → timer de sumir. Um aviso só toca som e ganha timer uma vez.
@@ -132,12 +135,12 @@ export function CallToast({ selfId, channelNames, onEnter, roomChatVisible = fal
               className={notice.kind === 'left' ? 'h-4 w-4 shrink-0 text-velt-text-secondary' : 'h-4 w-4 shrink-0 text-velt-accent'}
               aria-hidden="true"
             />
-            <span className="min-w-0 flex-1 truncate">{noticeText(notice, channelNames)}</span>
+            <span className="min-w-0 flex-1 truncate">{noticeText(notice, describePlace)}</span>
             {notice.kind === 'call-started' && notice.channelId && onEnter && (
               <button
                 type="button"
                 onClick={() => {
-                  onEnter(notice.channelId ?? '');
+                  onEnter(notice);
                   dismiss(notice.id);
                 }}
                 className="shrink-0 rounded-lg bg-velt-accent px-2.5 py-1 text-xs font-semibold text-velt-bg-primary hover:bg-velt-accent-hover"

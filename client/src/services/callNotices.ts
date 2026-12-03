@@ -17,6 +17,8 @@ export interface CallNotice {
   name: string;
   /** Sala do aviso (call-started: a sala onde a chamada começou). */
   channelId: string | null;
+  /** Servidor da sala (call-started); ausente nos avisos da sua própria sala. */
+  serverId?: string | null;
   /** Date.now() de quando o aviso foi criado. */
   at: number;
 }
@@ -141,19 +143,60 @@ export interface VoiceChangeLike {
 /**
  * Uma mudança ao vivo do voice_state → aviso "Fulano começou uma chamada em X",
  * ou null. Só quando a sala estava vazia (todos os presentes acabaram de
- * entrar), fora da sua sala, sobre outra pessoa e no servidor que você está
- * vendo (o nome da sala e o "Entrar" são desse servidor). Snapshot da
+ * entrar), fora da sua sala e sobre outra pessoa, em QUALQUER servidor seu
+ * (`serverIds`; ausente = qualquer um que a presença mandar). Snapshot da
  * (re)conexão nunca avisa.
  */
 export function noticeFromVoiceChange(
   change: VoiceChangeLike,
-  ctx: VoiceDiffContext & { serverId: string | null },
+  ctx: VoiceDiffContext & { serverIds?: ReadonlySet<string> },
 ): CallNoticeInput | null {
   if (change.snapshot) return null;
-  if (ctx.serverId === null || change.serverId !== ctx.serverId) return null;
+  if (ctx.serverIds && !ctx.serverIds.has(change.serverId)) return null;
   if (change.channelId === ctx.myChannelId) return null;
   if (change.joined.length === 0 || change.joined.length !== change.participants.length) return null;
   const starter = change.joined.find((p) => p.userId !== ctx.selfId);
   if (!starter) return null;
-  return { kind: 'call-started', userId: starter.userId, name: starter.username, channelId: change.channelId };
+  return {
+    kind: 'call-started',
+    userId: starter.userId,
+    name: starter.username,
+    channelId: change.channelId,
+    serverId: change.serverId,
+  };
+}
+
+/**
+ * Onde a chamada começou, para "começou uma chamada em X": no servidor aberto,
+ * só o nome da sala; em outro servidor, "sala · servidor" (ou só o servidor,
+ * se os canais dele ainda não foram carregados).
+ */
+export function callStartedPlace(
+  channelName: string | null | undefined,
+  serverName: string | null | undefined,
+  sameServer: boolean,
+): string {
+  const room = channelName?.trim() || '';
+  const server = serverName?.trim() || '';
+  if (sameServer || !server) return room || server;
+  return room ? `${room} · ${server}` : server;
+}
+
+export interface PendingJoin {
+  serverId: string;
+  channelId: string;
+}
+
+/**
+ * "Entrar" num aviso de outro servidor: o App navega para o servidor e espera os
+ * canais dele. 'wait' = ainda não; 'drop' = a sala não existe mais; senão, a sala.
+ */
+export function resolvePendingJoin<C extends { id: string; type: string }>(
+  pending: PendingJoin,
+  selectedServerId: string | null | undefined,
+  channels: readonly C[] | undefined,
+): C | 'wait' | 'drop' {
+  if (selectedServerId !== pending.serverId || channels === undefined) return 'wait';
+  const channel = channels.find((c) => c.id === pending.channelId && c.type === 'voice');
+  return channel ?? 'drop';
 }

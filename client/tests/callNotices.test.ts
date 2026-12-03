@@ -11,6 +11,8 @@ import {
   dismissNotice,
   enqueueNotice,
   noticeFromVoiceChange,
+  callStartedPlace,
+  resolvePendingJoin,
   loadCallSoundsEnabled,
   saveCallSoundsEnabled,
   shouldPlaySound,
@@ -97,7 +99,7 @@ const change = (over: Partial<Parameters<typeof noticeFromVoiceChange>[0]> = {})
   snapshot: false,
   ...over,
 });
-const ctx = { selfId: 'u-eu', myChannelId: null, serverId: 's1' };
+const ctx = { selfId: 'u-eu', myChannelId: null, serverIds: new Set(['s1', 's2']) };
 
 test('voice_state ao vivo: sala vazia que ganhou alguém vira call-started', () => {
   assert.deepEqual(noticeFromVoiceChange(change(), ctx), {
@@ -105,13 +107,18 @@ test('voice_state ao vivo: sala vazia que ganhou alguém vira call-started', () 
     userId: 'u-ana',
     name: 'Ana',
     channelId: 'sala-1',
+    serverId: 's1',
   });
 });
 
-test('voice_state: ignora snapshot, outro servidor, sua sala e você mesmo', () => {
+test('voice_state: avisa em qualquer servidor seu, não só no aberto', () => {
+  assert.equal(noticeFromVoiceChange(change({ serverId: 's2' }), ctx)?.serverId, 's2');
+  assert.equal(noticeFromVoiceChange(change({ serverId: 's9' }), ctx), null, 'servidor que não é seu');
+  assert.equal(noticeFromVoiceChange(change({ serverId: 's9' }), { selfId: 'u-eu', myChannelId: null })?.serverId, 's9');
+});
+
+test('voice_state: ignora snapshot, sua sala e você mesmo', () => {
   assert.equal(noticeFromVoiceChange(change({ snapshot: true }), ctx), null);
-  assert.equal(noticeFromVoiceChange(change({ serverId: 's2' }), ctx), null);
-  assert.equal(noticeFromVoiceChange(change(), { ...ctx, serverId: null }), null);
   assert.equal(noticeFromVoiceChange(change(), { ...ctx, myChannelId: 'sala-1' }), null);
   assert.equal(noticeFromVoiceChange(change({ participants: [eu], joined: [eu] }), ctx), null);
 });
@@ -119,4 +126,25 @@ test('voice_state: ignora snapshot, outro servidor, sua sala e você mesmo', () 
 test('voice_state: alguém entrando numa sala já ocupada não é "começou uma chamada"', () => {
   assert.equal(noticeFromVoiceChange(change({ participants: [ana, bia], joined: [bia] }), ctx), null);
   assert.equal(noticeFromVoiceChange(change({ participants: [ana], joined: [] }), ctx), null);
+});
+
+test('lugar do aviso: sala no servidor aberto; "sala · servidor" ou só o servidor fora dele', () => {
+  assert.equal(callStartedPlace('Sala de voz', 'Meu servidor', true), 'Sala de voz');
+  assert.equal(callStartedPlace('Sala de voz', 'Outro', false), 'Sala de voz · Outro');
+  assert.equal(callStartedPlace(null, 'Outro', false), 'Outro');
+  assert.equal(callStartedPlace('Sala de voz', null, false), 'Sala de voz');
+  assert.equal(callStartedPlace(undefined, undefined, false), '');
+});
+
+test('Entrar em aviso de outro servidor: espera o servidor e os canais, depois abre a sala', () => {
+  const pending = { serverId: 's2', channelId: 'v1' };
+  const channels = [
+    { id: 't1', type: 'text' },
+    { id: 'v1', type: 'voice' },
+  ];
+  assert.equal(resolvePendingJoin(pending, 's1', channels), 'wait', 'ainda no servidor antigo');
+  assert.equal(resolvePendingJoin(pending, 's2', undefined), 'wait', 'canais ainda carregando');
+  assert.deepEqual(resolvePendingJoin(pending, 's2', channels), { id: 'v1', type: 'voice' });
+  assert.equal(resolvePendingJoin({ serverId: 's2', channelId: 'sumiu' }, 's2', channels), 'drop');
+  assert.equal(resolvePendingJoin({ serverId: 's2', channelId: 't1' }, 's2', channels), 'drop', 'canal de texto não é sala');
 });

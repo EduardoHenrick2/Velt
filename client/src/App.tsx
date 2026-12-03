@@ -7,7 +7,8 @@
 // - Visão "Servidor": cabeçalho do servidor + "01 Voz" (fichas de sala com entrada direta) + "02 Texto".
 // - Visão "Canal de texto": abas no topo + coluna de leitura centralizada.
 // - Sala de chamada em tela cheia (HUD em pílulas + visor + dock flutuante) que sobrevive à navegação.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { MotionConfig } from 'framer-motion';
 import { Plus, Ticket, TriangleAlert } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -38,7 +39,16 @@ import { useAuth } from './hooks/useAuth';
 import { usePushToTalk } from './hooks/usePushToTalk';
 import { GLOBAL_SHORTCUT_LABELS, useTauriIntegration } from './hooks/useTauriIntegration';
 import { useMembers, usePresence, useVoiceStateMap } from './hooks/useVeltMembers';
-import { useChannels, useCreateServer, useDeleteServer, useServers, useUpdateServer } from './hooks/useVeltServers';
+import {
+  channelsKey,
+  useChannels,
+  useCreateServer,
+  useDeleteServer,
+  useServers,
+  useUpdateServer,
+} from './hooks/useVeltServers';
+import { callStartedPlace, resolvePendingJoin } from './services/callNotices';
+import type { CallNotice, PendingJoin } from './services/callNotices';
 import { callEndsOnServerDelete, callServerGone } from './lib/serverActions';
 import { useVeltMedia } from './hooks/useVeltMedia';
 import { useVoiceStateNotices } from './hooks/useVoiceStateNotices';
@@ -152,11 +162,16 @@ export function App() {
   // Membros do servidor DA CHAMADA (pode não ser o aberto na tela): fotos na lista de participantes.
   const callMembersQuery = useMembers(session?.serverId);
   // "Fulano começou uma chamada" para quem está fora dela (voice_state → CallToast).
+  // Em qualquer servidor seu, não só no aberto (T25).
+  const serverIds = useMemo(() => new Set((servers ?? []).map((s) => s.id)), [servers]);
   useVoiceStateNotices({
     selfId: user?.id ?? '',
-    serverId: selectedServer?.id ?? null,
+    serverIds,
     myChannelId: session?.channelId ?? null,
   });
+  const queryClient = useQueryClient();
+  // "Entrar" num aviso de outro servidor: navega para ele e entra quando os canais chegarem.
+  const [pendingJoin, setPendingJoin] = useState<PendingJoin | null>(null);
   const transition = useVeltCallStore((state) => state.transition);
   const beginTransition = useVeltCallStore((state) => state.beginTransition);
   const resetTransition = useVeltCallStore((state) => state.reset);
@@ -249,6 +264,15 @@ export function App() {
     },
     [selectedServer, session, media, beginTransition, preferDevice, prefs, setMic, setCamera],
   );
+
+  // Aviso de outro servidor: o servidor abriu e os canais chegaram → entra na sala.
+  useEffect(() => {
+    if (!pendingJoin) return;
+    const target = resolvePendingJoin(pendingJoin, selectedServer?.id, channels);
+    if (target === 'wait') return;
+    setPendingJoin(null);
+    if (target !== 'drop') handleEnterVoiceDirect(target);
+  }, [pendingJoin, selectedServer, channels, handleEnterVoiceDirect]);
 
   const handleOpenTextChannel = useCallback(
     (channel: Channel): void => {
@@ -710,10 +734,27 @@ export function App() {
       {/* Avisos de chamada em qualquer tela: a sala fica oculta quando a chamada está minimizada. */}
       <CallToast
         selfId={user.id}
-        channelNames={new Map(voiceChannels.map((c) => [c.id, c.name]))}
-        onEnter={(id) => {
-          const channel = voiceChannels.find((c) => c.id === id);
-          if (channel) handleEnterVoiceDirect(channel);
+        describePlace={(notice: CallNotice) => {
+          const sid = notice.serverId ?? selectedServer?.id ?? null;
+          const same = sid !== null && sid === selectedServer?.id;
+          // Canais de outro servidor: só se já estiverem no cache (sem buscar só para o aviso).
+          const list = same ? channels : sid ? queryClient.getQueryData<Channel[]>(channelsKey(sid)) : undefined;
+          const channelName = list?.find((c) => c.id === notice.channelId)?.name;
+          const serverName = servers?.find((s) => s.id === sid)?.name;
+          return callStartedPlace(channelName, serverName, same);
+        }}
+        onEnter={(notice: CallNotice) => {
+          const sid = notice.serverId ?? selectedServer?.id;
+          if (!sid || !notice.channelId) return;
+          if (sid === selectedServer?.id) {
+            const channel = voiceChannels.find((c) => c.id === notice.channelId);
+            if (channel) handleEnterVoiceDirect(channel);
+            return;
+          }
+          setCallExpanded(false);
+          setViewMode('server');
+          navigate(`/app/${sid}`);
+          setPendingJoin({ serverId: sid, channelId: notice.channelId });
         }}
         roomChatVisible={viewingCall}
         raised={callActive && !viewingCall}
