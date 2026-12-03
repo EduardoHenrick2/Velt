@@ -46,27 +46,35 @@ jobs:
       # Liga os testes de integração (api, chat), que pulam sem esta variável.
       VELT_TEST_DATABASE_URL: postgres://velt:velt_ci_password@localhost:5432/velt?sslmode=disable
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
 
+      # Os três passos rodam sempre (if: always()), então um erro de
+      # formatação não esconde erros de compilação, vet ou testes. Qualquer
+      # um que falhar reprova o job.
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test -race
+        if: always()
+        run: go test -race -count=1 ./...
+
       - name: gofmt
+        if: always()
         run: |
           unformatted="$(gofmt -l .)"
           if [ -n "$unformatted" ]; then
             echo "Arquivos fora do gofmt (rode 'gofmt -w .' em server/):"
             echo "$unformatted"
+            echo
+            echo "Diff do gofmt:"
+            gofmt -d .
             exit 1
           fi
-
-      - name: go vet
-        run: go vet ./...
-
-      - name: go test -race
-        run: go test -race -count=1 ./...
 
   client:
     name: client
@@ -76,13 +84,14 @@ jobs:
       run:
         working-directory: client
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           # Os testes usam type stripping nativo e module.registerHooks; a suíte
           # é validada localmente em Node 26.
           node-version: '26'
+          # (actions v7: rodam em Node 24 no runner, sem o aviso de Node 20.)
           cache: npm
           cache-dependency-path: client/package-lock.json
 
@@ -124,12 +133,12 @@ jobs:
       # O playwright.config.ts usa o Chrome instalado por padrão; no CI, Chromium.
       PLAYWRIGHT_CHROME_CHANNEL: chromium
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '26'
           cache: npm
