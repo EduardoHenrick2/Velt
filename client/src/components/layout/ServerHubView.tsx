@@ -40,7 +40,7 @@ import {
 } from '../../copy/labels';
 import { EMPTY_STATES } from '../../copy/emptyStates';
 import { cn } from '../../lib/utils';
-import { shouldShowTemporaryRooms } from '../../lib/hubSections';
+import { contextRoomAction, shouldShowTemporaryRooms } from '../../lib/hubSections';
 import { occupantsFor, toRoomPreviews, totalInVoice } from '../../lib/voiceOccupancy';
 import type { SelfInCall, VoiceStateMap } from '../../lib/voiceOccupancy';
 import {
@@ -186,7 +186,19 @@ export function ServerHubView({
     touchRoomActivity,
     archiveExpiredRooms,
     archiveRoom,
+    joinContextRoom,
+    leaveContextRoom,
   } = useContextRooms(server.id, members, profile.tags);
+
+  // T14: participar do tópico sem entrar em chamada (o "Entrar" é só o do card da sala de voz).
+  const toggleParticipation = (room: ContextRoom): void => {
+    if (contextRoomAction(room.activeParticipantIds, currentUserId) === 'join') {
+      joinContextRoom(room.id, currentUserId);
+    } else {
+      leaveContextRoom(room.id, currentUserId);
+    }
+    setNowMs(Date.now());
+  };
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [spawnOpen, setSpawnOpen] = useState(false);
@@ -599,6 +611,7 @@ export function ServerHubView({
                           setMorphText('');
                         }}
                         onApplyMorph={(topic) => handleMorphRoom(room.id, topic)}
+                        onToggleParticipation={() => toggleParticipation(room)}
                         onArchive={() => {
                           archiveRoom(room.id);
                           if (morphingRoomId === room.id) setMorphingRoomId(null);
@@ -740,6 +753,8 @@ interface ContextRoomCardProps {
   onMorphTextChange: (value: string) => void;
   onToggleMorph: () => void;
   onApplyMorph: (topic: string) => void;
+  /** Marca/desmarca você como participante do tópico (sem entrar em chamada). */
+  onToggleParticipation: () => void;
   onArchive: () => void;
 }
 
@@ -754,8 +769,10 @@ function ContextRoomCard({
   onMorphTextChange,
   onToggleMorph,
   onApplyMorph,
+  onToggleParticipation,
   onArchive,
 }: ContextRoomCardProps) {
+  const isUserActive = room.activeParticipantIds.includes(currentUserId);
   const Icon = CONTEXT_ROOM_ICONS[room.iconKey] ?? Sparkles;
   const remainingMs = Math.max(0, room.expiresAt - nowMs);
   const expiringSoon = remainingMs <= 120_000;
@@ -956,9 +973,26 @@ function ContextRoomCard({
       )}
 
       {/* Ações do card */}
-      {/* T14: sem "Entrar" aqui (só levava à 1ª sala de voz); o único CTA de entrada é o do RoomCard. */}
+      {/* T14: sem "Entrar" aqui (só levava à 1ª sala de voz); o único CTA de entrada é o do RoomCard.
+          "Participar" só marca você no tópico (activeParticipantIds), sem chamada. */}
       <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
         <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onToggleParticipation}
+            aria-pressed={isUserActive}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition',
+              isUserActive
+                ? 'border-velt-accent/60 bg-velt-accent/15 text-velt-accent'
+                : 'border-[#203448] bg-[#0f1b28] text-[#9db2c7] hover:border-velt-accent/40 hover:text-velt-text-primary',
+            )}
+          >
+            <UserRound className="h-3 w-3" aria-hidden="true" />
+            {/* TODO(copy): rótulos do botão de participar do tópico. */}
+            <span>{isUserActive ? 'Participando' : 'Participar'}</span>
+          </button>
+
           <button
             type="button"
             onClick={onToggleMorph}

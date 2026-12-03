@@ -2,7 +2,7 @@
 // Rodar: npm run test:unit
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { shouldShowTemporaryRooms } from '../src/lib/hubSections.ts';
+import { contextRoomAction, shouldShowTemporaryRooms } from '../src/lib/hubSections.ts';
 
 const base = { activeCount: 0, spawnOpen: false, showArchived: false, archivedCount: 0 };
 
@@ -28,4 +28,10 @@ test('arquivadas "abertas" mas vazias: não aparece', () => {
 
 test('só existir arquivada não basta para mostrar a seção', () => {
   assert.equal(shouldShowTemporaryRooms({ ...base, archivedCount: 3 }), false);
+});
+
+test('sala temporária: "Participar" entra no tópico; de novo, sai', () => {
+  assert.equal(contextRoomAction([], 'u-eu'), 'join');
+  assert.equal(contextRoomAction(['u-ana'], 'u-eu'), 'join');
+  assert.equal(contextRoomAction(['u-ana', 'u-eu'], 'u-eu'), 'leave');
 });

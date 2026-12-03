@@ -23,3 +23,11 @@ export function shouldShowTemporaryRooms(v: TemporaryRoomsVisibility): boolean {
   if (v.spawnOpen) return true;
   return v.showArchived && v.archivedCount > 0;
 }
+
+/**
+ * Botão "Participar" da sala temporária (T14): marca/desmarca você como ativo
+ * no tópico, sem entrar em chamada (o único "Entrar" é o do card da sala de voz).
+ */
+export function contextRoomAction(activeParticipantIds: readonly string[], userId: string): 'join' | 'leave' {
+  return activeParticipantIds.includes(userId) ? 'leave' : 'join';
+}
