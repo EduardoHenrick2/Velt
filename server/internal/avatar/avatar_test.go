@@ -138,8 +138,8 @@ func TestProcessRefusesBadInput(t *testing.T) {
 		data []byte
 		want error
 	}{
-		"too wide":      {encodePNG(t, image.NewGray(MaxDimension+1, 1)), ErrInvalid},
-		"too tall":      {encodePNG(t, image.NewGray(1, MaxDimension+1)), ErrInvalid},
+		"too wide":      {encodePNG(t, image.NewGray(image.Rect(0, 0, MaxDimension+1, 1))), ErrInvalid},
+		"too tall":      {encodePNG(t, image.NewGray(image.Rect(0, 0, 1, MaxDimension+1))), ErrInvalid},
 		"truncated png": {good[:len(good)/2], ErrInvalid},
 		"only magic":    {[]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, ErrInvalid},
 		"webp":          {[]byte("RIFF\x24\x00\x00\x00WEBPVP8 "), ErrUnsupported},
@@ -151,7 +151,7 @@ func TestProcessRefusesBadInput(t *testing.T) {
 			t.Errorf("%s: err = %v, want %v", name, err, tc.want)
 		}
 	}
-	if _, err := Process(encodePNG(t, image.NewGray(MaxDimension, 1))); err != nil {
+	if _, err := Process(encodePNG(t, image.NewGray(image.Rect(0, 0, MaxDimension, 1)))); err != nil {
 		t.Errorf("exactly the limit must pass: %v", err)
 	}
 }
