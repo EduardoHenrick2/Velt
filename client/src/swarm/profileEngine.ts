@@ -16,6 +16,22 @@ import {
 
 export const PROFILE_PREFS_KEY = 'velt.profile.v1';
 
+export const AVATAR_ALLOWED_MIME_TYPES = [
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+] as const;
+
+export type AvatarMimeType = (typeof AVATAR_ALLOWED_MIME_TYPES)[number];
+
+/** Maximum accepted avatar upload size (5 MiB). */
+export const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
+const MAX_AVATAR_DATA_URI_LENGTH = 7_200_000;
+const MAX_AVATAR_HTTP_URL_LENGTH = 2048;
+
+const AVATAR_DATA_URI_RE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i;
+const AVATAR_HTTP_URL_RE = /^https?:\/\/[^\s"'<>]+$/i;
+
 export const PROFILE_TAG_PRESETS = [
   'Gamer',
   'Dev',
@@ -79,6 +95,7 @@ export interface ProfileIntegrationPrefs {
 }
 
 export interface UserProfilePrefs {
+  avatarUrl: string | null;
   bio: string;
   customStatus: string;
   tags: string[];
@@ -122,6 +139,7 @@ const FRIEND_POLICIES: readonly FriendRequestPolicy[] = [
 ];
 
 export const DEFAULT_PROFILE_PREFS: Readonly<UserProfilePrefs> = Object.freeze({
+  avatarUrl: null,
   bio: '',
   customStatus: '',
   tags: Object.freeze([]) as unknown as string[],
@@ -200,6 +218,84 @@ function asTimeString(value: unknown, fallback: string): string {
   return typeof value === 'string' && HH_MM_PATTERN.test(value) ? value : fallback;
 }
 
+/** Validates and normalizes an avatar URL or image DataURI; returns null when unsafe/invalid. */
+export function sanitizeAvatarUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (AVATAR_DATA_URI_RE.test(trimmed) && trimmed.length <= MAX_AVATAR_DATA_URI_LENGTH) {
+    return trimmed;
+  }
+  if (AVATAR_HTTP_URL_RE.test(trimmed) && trimmed.length <= MAX_AVATAR_HTTP_URL_LENGTH) {
+    return trimmed;
+  }
+  return null;
+}
+
+export interface AvatarValidationResult {
+  valid: boolean;
+  error?: string;
+}
+
+/** Validates image MIME type (PNG/JPEG/WebP) and 5 MB limit before encoding. */
+export function validateAvatarFile(
+  file: Pick<File, 'type' | 'size'> | null | undefined,
+): AvatarValidationResult {
+  if (!file) {
+    return { valid: false, error: 'Selecione uma imagem para enviar.' };
+  }
+  const mime = file.type.trim().toLowerCase();
+  if (!(AVATAR_ALLOWED_MIME_TYPES as readonly string[]).includes(mime)) {
+    return {
+      valid: false,
+      error: 'Formato inválido. Envie apenas imagens PNG, JPEG ou WebP.',
+    };
+  }
+  if (!Number.isFinite(file.size) || file.size <= 0) {
+    return { valid: false, error: 'O arquivo de imagem está vazio.' };
+  }
+  if (file.size > MAX_AVATAR_BYTES) {
+    return {
+      valid: false,
+      error: 'A imagem excede o limite de 5 MB.',
+    };
+  }
+  return { valid: true };
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...slice);
+  }
+  return btoa(binary);
+}
+
+/** Converts an image Blob/File to a Base64 DataURI using FileReader (with ArrayBuffer fallback). */
+export async function readFileAsDataUri(file: Blob): Promise<string> {
+  if (typeof FileReader !== 'undefined') {
+    const raw = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          resolve(reader.result);
+        } else {
+          reject(new Error('Falha ao ler a imagem selecionada.'));
+        }
+      };
+      reader.onerror = () => reject(new Error('Falha ao ler a imagem selecionada.'));
+      reader.readAsDataURL(file);
+    });
+    return raw.replace(/^data:image\/jpg;base64,/i, 'data:image/jpeg;base64,');
+  }
+
+  const buffer = await file.arrayBuffer();
+  const mime = file.type.trim().toLowerCase() || 'image/png';
+  return `data:${mime};base64,${bytesToBase64(new Uint8Array(buffer))}`;
+}
+
 /** Validates and normalizes untrusted profile JSON into a fresh UserProfilePrefs object. */
 export function sanitizeProfilePrefs(raw: unknown): UserProfilePrefs {
   const root = asRecord(raw);
@@ -209,6 +305,7 @@ export function sanitizeProfilePrefs(raw: unknown): UserProfilePrefs {
   const contentShield = asRecord(root.contentShield);
 
   return {
+    avatarUrl: sanitizeAvatarUrl(root.avatarUrl),
     bio: asString(root.bio, DEFAULT_PROFILE_PREFS.bio, MAX_BIO_LENGTH),
     customStatus: asString(root.customStatus, DEFAULT_PROFILE_PREFS.customStatus, MAX_STATUS_LENGTH),
     tags: asStringList(root.tags, MAX_TAGS, MAX_TAG_LENGTH),
@@ -483,6 +580,8 @@ export interface ProfileEngineOptions {
 export interface ProfileEngineResult {
   profile: UserProfilePrefs;
   updateProfile: (patch: UserProfilePatch) => UserProfilePrefs;
+  updateAvatar: (file: File) => Promise<string>;
+  removeAvatar: () => UserProfilePrefs;
   toggleTag: (tag: string) => UserProfilePrefs;
   toggleServerMute: (serverId: string) => UserProfilePrefs;
   toggleIntegration: (integration: keyof ProfileIntegrationPrefs) => UserProfilePrefs;
@@ -554,6 +653,32 @@ export function useProfileEngine(options?: ProfileEngineOptions): ProfileEngineR
     },
     [commit],
   );
+
+  const updateAvatar = useCallback(
+    async (file: File): Promise<string> => {
+      const validation = validateAvatarFile(file);
+      if (!validation.valid) {
+        throw new Error(validation.error ?? 'Imagem inválida.');
+      }
+      const dataUri = await readFileAsDataUri(file);
+      const safeDataUri = sanitizeAvatarUrl(dataUri);
+      if (!safeDataUri) {
+        throw new Error('Não foi possível processar a imagem selecionada.');
+      }
+      const next = mergeProfilePrefs(profileRef.current, { avatarUrl: safeDataUri });
+      commit(next, 'Foto de perfil atualizada', ['avatarUrl']);
+      return safeDataUri;
+    },
+    [commit],
+  );
+
+  const removeAvatar = useCallback((): UserProfilePrefs => {
+    if (profileRef.current.avatarUrl === null) {
+      return profileRef.current;
+    }
+    const next = mergeProfilePrefs(profileRef.current, { avatarUrl: null });
+    return commit(next, 'Foto de perfil removida', ['avatarUrl']);
+  }, [commit]);
 
   const toggleTag = useCallback(
     (tag: string): UserProfilePrefs => {
@@ -660,6 +785,8 @@ export function useProfileEngine(options?: ProfileEngineOptions): ProfileEngineR
   return {
     profile,
     updateProfile,
+    updateAvatar,
+    removeAvatar,
     toggleTag,
     toggleServerMute,
     toggleIntegration,

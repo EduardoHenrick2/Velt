@@ -10,18 +10,20 @@
 // - Notificações (horário silencioso, alertas sonoros)
 // - Temas & Acessibilidade (escala, contraste, movimento, fonte, alvos grandes, foco)
 // - Integrações & Swarm (Spotify/GitHub/Twitch + 7 agentes do SWARM_AGENTS_REGISTRY)
-import { useId, useMemo, useState } from 'react';
-import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
+import type { ChangeEvent, DragEvent, FormEvent, KeyboardEvent, ReactNode } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import {
   Accessibility,
   Activity,
   AudioLines,
   Bell,
+  Camera,
   Cpu,
   Eye,
   Gauge,
   GitBranch,
+  LoaderCircle,
   LogOut,
   Mic,
   Music2,
@@ -32,6 +34,7 @@ import {
   Sparkles,
   Trash2,
   Tv,
+  Upload,
   User,
   X,
 } from 'lucide-react';
@@ -42,6 +45,7 @@ import type { A11yPrefs } from '../services/a11yPrefs';
 import type { LobbyPrefs } from '../services/lobbyPrefs';
 import type { MicMode } from '../services/pushToTalk';
 import {
+  AVATAR_ALLOWED_MIME_TYPES,
   PRESENCE_MODES,
   PROFILE_TAG_PRESETS,
   SWARM_AGENTS_REGISTRY,
@@ -297,12 +301,18 @@ export function SettingsModal({
   const [scenarioIdx, setScenarioIdx] = useState(0);
   const [ghostFriendInput, setGhostFriendInput] = useState('');
   const [shieldKeywordInput, setShieldKeywordInput] = useState('');
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const [avatarDragOver, setAvatarDragOver] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const tabBaseId = useId();
   const devices = useMediaDevices(open, stream);
 
   const {
     profile,
     updateProfile,
+    updateAvatar,
+    removeAvatar,
     toggleTag,
     toggleIntegration,
     setPresenceMode,
@@ -311,6 +321,40 @@ export function SettingsModal({
     resetProfile,
     isInQuietHours,
   } = useProfileEngine();
+
+  const effectiveAvatarUrl = profile.avatarUrl ?? user.avatarUrl;
+
+  const processAvatarFile = async (file: File | null | undefined): Promise<void> => {
+    if (!file) return;
+    setAvatarError(null);
+    setAvatarBusy(true);
+    try {
+      await updateAvatar(file);
+    } catch (err) {
+      setAvatarError(err instanceof Error ? err.message : 'Não foi possível atualizar a foto de perfil.');
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleAvatarInputChange = (event: ChangeEvent<HTMLInputElement>): void => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    void processAvatarFile(file);
+  };
+
+  const handleAvatarDrop = (event: DragEvent<HTMLElement>): void => {
+    event.preventDefault();
+    setAvatarDragOver(false);
+    if (avatarBusy) return;
+    const file = event.dataTransfer.files?.[0];
+    void processAvatarFile(file);
+  };
+
+  const handleRemoveAvatar = (): void => {
+    setAvatarError(null);
+    removeAvatar();
+  };
 
   const storedFriends = useMemo(() => {
     void open;
@@ -465,7 +509,7 @@ export function SettingsModal({
           {/* Drawer Header */}
           <div className="flex items-start justify-between gap-4 border-b border-[#15212e] bg-[#0a1017] px-5 py-4 sm:px-6">
             <div className="flex min-w-0 items-center gap-3">
-              <Avatar name={user.username} size={32} src={user.avatarUrl} decorative />
+              <Avatar name={user.username} size={32} src={effectiveAvatarUrl} decorative />
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <DialogPrimitive.Title className="font-display text-lg font-bold text-velt-text-primary">
@@ -533,39 +577,132 @@ export function SettingsModal({
             {/* 1. IDENTIDADE */}
             {tab === 'identity' && (
               <div className="space-y-5">
-                <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#15212e] bg-[#0c131d] p-4">
-                  <div className="flex min-w-0 items-center gap-3.5">
-                    <Avatar name={user.username} size={64} src={user.avatarUrl} decorative />
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="truncate font-display text-xl font-bold text-velt-text-primary">
-                          {user.username}
-                        </h3>
-                        <span className="rounded-md bg-[#132130] px-2 py-0.5 font-mono text-xs text-velt-accent">
-                          {shortTag(user.id)}
+                <section
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setAvatarDragOver(true);
+                  }}
+                  onDragLeave={() => setAvatarDragOver(false)}
+                  onDrop={handleAvatarDrop}
+                  className={cn(
+                    'space-y-3 rounded-2xl border p-4 transition-colors',
+                    avatarDragOver
+                      ? 'border-velt-accent bg-velt-accent/10'
+                      : 'border-[#15212e] bg-[#0c131d]',
+                  )}
+                >
+                  <input
+                    ref={avatarInputRef}
+                    type="file"
+                    accept={AVATAR_ALLOWED_MIME_TYPES.join(',')}
+                    onChange={handleAvatarInputChange}
+                    aria-label="Selecionar arquivo de foto de perfil"
+                    className="sr-only"
+                  />
+
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex min-w-0 items-center gap-3.5">
+                      <button
+                        type="button"
+                        onClick={() => avatarInputRef.current?.click()}
+                        disabled={avatarBusy}
+                        aria-label="Alterar foto de perfil"
+                        title="Clique ou arraste uma imagem para alterar a foto de perfil"
+                        className="group relative shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-velt-accent"
+                      >
+                        <Avatar
+                          name={user.username}
+                          size={64}
+                          src={effectiveAvatarUrl}
+                          decorative
+                          className="transition-opacity group-hover:opacity-80"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="absolute -bottom-0.5 -right-0.5 flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#0c131d] bg-velt-accent text-[#041016] shadow-md transition-transform group-hover:scale-105"
+                        >
+                          {avatarBusy ? (
+                            <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Camera className="h-3.5 w-3.5" />
+                          )}
                         </span>
+                      </button>
+
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="truncate font-display text-xl font-bold text-velt-text-primary">
+                            {user.username}
+                          </h3>
+                          <span className="rounded-md bg-[#132130] px-2 py-0.5 font-mono text-xs text-velt-accent">
+                            {shortTag(user.id)}
+                          </span>
+                        </div>
+                        <p className="truncate font-mono text-xs text-velt-text-secondary">
+                          {user.email}
+                        </p>
+                        <p className="mt-1 truncate text-xs text-[#8ba1b8]">
+                          {profile.customStatus.trim() || 'Sem status customizado'}
+                        </p>
                       </div>
-                      <p className="truncate font-mono text-xs text-velt-text-secondary">
-                        {user.email}
-                      </p>
-                      <p className="mt-1 truncate text-xs text-[#8ba1b8]">
-                        {profile.customStatus.trim() || 'Sem status customizado'}
-                      </p>
                     </div>
+
+                    <Button
+                      variant="off"
+                      size="control-sm"
+                      shape="cut"
+                      onClick={() => {
+                        onOpenChange(false);
+                        onLogout();
+                      }}
+                    >
+                      <LogOut className="h-4 w-4" aria-hidden="true" />
+                      Sair da conta
+                    </Button>
                   </div>
 
-                  <Button
-                    variant="off"
-                    size="control-sm"
-                    shape="cut"
-                    onClick={() => {
-                      onOpenChange(false);
-                      onLogout();
-                    }}
-                  >
-                    <LogOut className="h-4 w-4" aria-hidden="true" />
-                    Sair da conta
-                  </Button>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#15212e] pt-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={avatarBusy}
+                        onClick={() => avatarInputRef.current?.click()}
+                        className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-velt-accent/40 bg-velt-accent/12 px-3 text-xs font-semibold text-velt-accent transition-colors hover:border-velt-accent hover:bg-velt-accent/20 disabled:opacity-50"
+                      >
+                        {avatarBusy ? (
+                          <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                        {profile.avatarUrl ? 'Alterar foto' : 'Enviar foto'}
+                      </button>
+
+                      {profile.avatarUrl && (
+                        <button
+                          type="button"
+                          disabled={avatarBusy}
+                          onClick={handleRemoveAvatar}
+                          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#2a3b4e] bg-[#090e15] px-3 text-xs font-semibold text-velt-text-secondary transition-colors hover:border-velt-error/50 hover:text-velt-error disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          Remover foto
+                        </button>
+                      )}
+                    </div>
+
+                    <span className="font-mono text-[11px] text-[#6d849b]">
+                      PNG, JPEG ou WebP • máx. 5 MB (arraste aqui)
+                    </span>
+                  </div>
+
+                  {avatarError && (
+                    <p
+                      role="alert"
+                      className="rounded-lg border border-velt-error/40 bg-velt-error/10 px-3 py-2 text-xs text-velt-error"
+                    >
+                      {avatarError}
+                    </p>
+                  )}
                 </section>
 
                 <div className="grid gap-4 sm:grid-cols-2">

@@ -700,8 +700,8 @@ export function HomeOverview({
                         const isLive = ch.id === callChannelId;
                         const participants = isLive
                           ? currentUserMember
-                            ? [{ name: currentUserMember.username, avatarUrl: currentUserMember.avatarUrl }]
-                            : [{ name: centerLabel, avatarUrl: user?.avatarUrl }]
+                            ? [{ name: currentUserMember.username, avatarUrl: profile.avatarUrl ?? currentUserMember.avatarUrl }]
+                            : [{ name: centerLabel, avatarUrl: profile.avatarUrl ?? user?.avatarUrl }]
                           : [];
 
                         return (

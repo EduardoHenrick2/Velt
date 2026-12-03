@@ -42,7 +42,7 @@ import { MAX_ROOM_USERS } from '../services/roomLimits';
 import { audioHint } from '../services/screenShare';
 import { loadIceServers } from '../services/webrtcConfig';
 import { useVeltCallStore } from '../store/useVeltCallStore';
-import { veltSwarmBus } from '../swarm';
+import { useProfileEngine, veltSwarmBus } from '../swarm';
 import { CloseCode } from '../types/protocol';
 import { ChatComposer } from './chat/ChatComposer';
 import { ChatMessageList } from './chat/ChatMessageList';
@@ -282,6 +282,7 @@ const ParticipantStripCard = memo(function ParticipantStripCard({
         <Avatar
           name={participant.nickname}
           size={32}
+          src={participant.avatarUrl}
           decorative
           className={cn(
             'border-[#0c131d] transition-[box-shadow]',
@@ -722,10 +723,13 @@ export function RoomView({
     return () => window.clearTimeout(timer);
   }, [transitionStartedAt, endTransition]);
 
+  const { profile: localProfile } = useProfileEngine();
+
   const participants: GridParticipant[] = [
     {
       userId,
       nickname,
+      avatarUrl: localProfile.avatarUrl,
       stream: localStream,
       isMuted: !transmitting,
       isCameraOff: !camOn,
@@ -1135,7 +1139,7 @@ export function RoomView({
                     className="flex items-center justify-between gap-2 rounded-xl border border-[#152232] bg-[#0f1924] px-2.5 py-2"
                   >
                     <div className="flex min-w-0 items-center gap-2">
-                      <Avatar name={p.nickname} size={24} decorative className="border-[#0f1924]" />
+                      <Avatar name={p.nickname} size={24} src={p.avatarUrl} decorative className="border-[#0f1924]" />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <span className="truncate font-medium text-[#e6f1f8]">

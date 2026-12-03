@@ -1,5 +1,5 @@
 // client/src/components/ui/Avatar.tsx
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ComponentProps } from 'react';
 
 import { avatarColorIndex, initialsFor } from '../../lib/avatar';
@@ -14,12 +14,20 @@ const SIZE_CLASS: Record<VeltAvatarSize, string> = {
   64: 'h-16 w-16',
 };
 
+const VALID_HTTP_SRC_RE = /^https?:\/\//i;
+const VALID_DATA_IMAGE_SRC_RE = /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
+
+export function isSupportedAvatarSrc(src: string | null | undefined): boolean {
+  if (!src) return false;
+  return VALID_HTTP_SRC_RE.test(src) || VALID_DATA_IMAGE_SRC_RE.test(src);
+}
+
 export interface AvatarProps extends Omit<ComponentProps<'span'>, 'children'> {
   /** Nome da pessoa ou do servidor: gera as iniciais, a cor e o nome acessível. */
   name: string;
   /** 24 e 28 para pilhas de rostos; 32 padrão; 64 em perfil e vídeo sem câmera. */
   size?: VeltAvatarSize;
-  /** Foto (só http/https). Se falhar ao carregar, volta às iniciais. */
+  /** Foto (http/https ou DataURI PNG/JPEG/WebP/GIF). Se falhar ao carregar, volta às iniciais. */
   src?: string | null;
   /** Use quando o nome já está escrito ao lado: o avatar some do leitor de tela. */
   decorative?: boolean;
@@ -35,7 +43,12 @@ export interface AvatarProps extends Omit<ComponentProps<'span'>, 'children'> {
  */
 export function Avatar({ name, size = 32, src, decorative = false, className, style, ...props }: AvatarProps) {
   const [broken, setBroken] = useState(false);
-  const showPhoto = Boolean(src) && !broken && /^https?:\/\//i.test(src ?? '');
+
+  useEffect(() => {
+    setBroken(false);
+  }, [src]);
+
+  const showPhoto = !broken && isSupportedAvatarSrc(src);
   const background = veltAvatarBackgrounds[avatarColorIndex(name, veltAvatarBackgrounds.length)];
   const a11y = decorative ? ({ 'aria-hidden': true } as const) : ({ role: 'img', 'aria-label': name } as const);
 

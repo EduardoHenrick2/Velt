@@ -797,7 +797,7 @@ export function ServerSidebar({
         >
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="relative shrink-0">
-              <Avatar name={user.username} size={32} src={user.avatarUrl} className="border-velt-bg-sidebar" decorative />
+              <Avatar name={user.username} size={32} src={liveProfile.avatarUrl ?? user.avatarUrl} className="border-velt-bg-sidebar" decorative />
               <span
                 className={cn(
                   'absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-velt-bg-sidebar',

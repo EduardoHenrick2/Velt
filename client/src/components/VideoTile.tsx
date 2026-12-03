@@ -21,6 +21,7 @@ import { Chip } from './ui/Chip';
 export interface VideoTileProps {
   userId: string;
   nickname: string;
+  avatarUrl?: string | null;
   stream: MediaStream | null;
   isLocal: boolean;
   /**
@@ -191,6 +192,7 @@ function TileQuality({ peerConnection, stream }: { peerConnection: RTCPeerConnec
 export const VideoTile = memo(function VideoTile({
   userId,
   nickname,
+  avatarUrl,
   stream,
   isLocal,
   isSpeaking,
@@ -253,6 +255,7 @@ export const VideoTile = memo(function VideoTile({
           <Avatar
             name={nickname}
             size={64}
+            src={avatarUrl}
             decorative
             className={cn(
               'border-[#0c131d] transition-[box-shadow] duration-200',

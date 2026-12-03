@@ -24,7 +24,9 @@ export type {
 } from './bus';
 
 export {
+  AVATAR_ALLOWED_MIME_TYPES,
   DEFAULT_PROFILE_PREFS,
+  MAX_AVATAR_BYTES,
   PRESENCE_MODES,
   PROFILE_PREFS_KEY,
   PROFILE_TAG_PRESETS,
@@ -34,12 +36,17 @@ export {
   isVisibleToPeer,
   loadProfilePrefs,
   mergeProfilePrefs,
+  readFileAsDataUri,
+  sanitizeAvatarUrl,
   sanitizeProfilePrefs,
   saveProfilePrefs,
   useProfileEngine,
+  validateAvatarFile,
 } from './profileEngine';
 export type {
   AdaptiveQualityPreset,
+  AvatarMimeType,
+  AvatarValidationResult,
   ContentShieldEvaluation,
   ContentShieldPrefs,
   FriendRequestPolicy,

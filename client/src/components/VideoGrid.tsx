@@ -13,6 +13,7 @@ import { TileVideo, VideoTile } from './VideoTile';
 export interface GridParticipant {
   userId: string;
   nickname: string;
+  avatarUrl?: string | null;
   stream: MediaStream | null;
   isSpeaking?: boolean;
   isMuted?: boolean;
@@ -127,6 +128,7 @@ export function VideoGrid({
       key={p.userId}
       userId={p.userId}
       nickname={p.nickname}
+      avatarUrl={p.avatarUrl}
       stream={p.stream}
       isLocal={p.userId === localUserId}
       isSpeaking={p.isSpeaking}

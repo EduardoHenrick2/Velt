@@ -1048,3 +1048,47 @@ test('sync-v2: novos hooks renderizam no SSR e sincronizam storage + bus sem err
   const html = renderToStaticMarkup(createElement(NextLevelSwarmHarness));
   assert.equal(html, '<div>ghost_selective|1|1|1|Café Aleatório do Swarm</div>');
 });
+
+// ---------------------------------------------------------------------------
+// 11. Upload e Gestão de Avatar no AgentProfileEngine
+// ---------------------------------------------------------------------------
+
+test('profileEngine: valida formato (PNG/JPEG/WebP), limite de 5MB, sanitização e DataURI do avatar', async () => {
+  assert.equal(swarm.MAX_AVATAR_BYTES, 5 * 1024 * 1024);
+
+  for (const mime of ['image/png', 'image/jpeg', 'image/webp']) {
+    const ok = swarm.validateAvatarFile({ type: mime, size: 1024 });
+    assert.equal(ok.valid, true);
+  }
+
+  const badMime = swarm.validateAvatarFile({ type: 'image/svg+xml', size: 512 });
+  assert.equal(badMime.valid, false);
+  assert.ok(badMime.error?.includes('PNG, JPEG ou WebP'));
+
+  const empty = swarm.validateAvatarFile({ type: 'image/png', size: 0 });
+  assert.equal(empty.valid, false);
+
+  const tooBig = swarm.validateAvatarFile({ type: 'image/webp', size: swarm.MAX_AVATAR_BYTES + 1 });
+  assert.equal(tooBig.valid, false);
+  assert.ok(tooBig.error?.includes('5 MB'));
+
+  const sampleBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const sampleBlob = new Blob([sampleBytes], { type: 'image/png' });
+  const dataUri = await swarm.readFileAsDataUri(sampleBlob);
+  assert.ok(dataUri.startsWith('data:image/png;base64,'));
+  assert.equal(swarm.sanitizeAvatarUrl(dataUri), dataUri);
+
+  // Sanitização rejeita SVG/JavaScript e aceita HTTPS
+  assert.equal(swarm.sanitizeAvatarUrl('javascript:alert(1)'), null);
+  assert.equal(swarm.sanitizeAvatarUrl('data:image/svg+xml;base64,PHN2Zz4='), null);
+  assert.equal(swarm.sanitizeAvatarUrl('https://cdn.velt.app/avatar.webp'), 'https://cdn.velt.app/avatar.webp');
+
+  const storage = memoryStorage();
+  const updated = swarm.mergeProfilePrefs(swarm.DEFAULT_PROFILE_PREFS, { avatarUrl: dataUri });
+  swarm.saveProfilePrefs(storage, updated);
+  assert.equal(swarm.loadProfilePrefs(storage).avatarUrl, dataUri);
+
+  const cleared = swarm.mergeProfilePrefs(updated, { avatarUrl: null });
+  swarm.saveProfilePrefs(storage, cleared);
+  assert.equal(swarm.loadProfilePrefs(storage).avatarUrl, null);
+});

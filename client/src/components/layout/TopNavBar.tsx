@@ -191,7 +191,7 @@ export function TopNavBar({
               <Avatar
                 name={user.username}
                 size={28}
-                src={user.avatarUrl}
+                src={liveProfile.avatarUrl ?? user.avatarUrl}
                 className="border-velt-bg-topbar"
                 decorative
               />

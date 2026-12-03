@@ -7,7 +7,7 @@
 // - Visão "Servidor": cabeçalho do servidor + "01 Voz" (fichas de sala com entrada direta) + "02 Texto".
 // - Visão "Canal de texto": abas no topo + coluna de leitura centralizada.
 // - Sala de chamada em tela cheia (HUD em pílulas + visor + dock flutuante) que sobrevive à navegação.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { Plus, Ticket, TriangleAlert } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -51,7 +51,7 @@ import { browserStorage, loadLobbyPrefs, saveLobbyPrefs } from './services/lobby
 import type { LobbyPrefs } from './services/lobbyPrefs';
 import { isTransmitting, pttAriaKey, pttKeyLabel, pttVisualState } from './services/pushToTalk';
 import { useVeltCallStore } from './store/useVeltCallStore';
-import { useUsageInsights } from './swarm';
+import { useProfileEngine, useUsageInsights } from './swarm';
 import type { Channel } from './types/api';
 
 /** Campo de preferência de cada dispositivo. */
@@ -82,6 +82,11 @@ function isEditableTarget(target: EventTarget | null): boolean {
 
 export function App() {
   const { user, token, logout } = useAuth();
+  const { profile: swarmProfile } = useProfileEngine();
+  const effectiveUser = useMemo(
+    () => (user ? { ...user, avatarUrl: swarmProfile.avatarUrl ?? user.avatarUrl } : null),
+    [user, swarmProfile.avatarUrl],
+  );
   const navigate = useNavigate();
 
   // /app/:serverId/:channelId, lido da rota curinga.
@@ -371,7 +376,7 @@ export function App() {
   const callActive = session !== null && localStream !== null;
   const usageInsights = useUsageInsights(Boolean(user && token) && callActive);
 
-  if (!user || !token) return null;
+  if (!effectiveUser || !token) return null;
 
   const canInvite = selectedServer?.role === 'owner' || selectedServer?.role === 'admin';
   const viewingCall = callActive && callExpanded;
@@ -386,7 +391,7 @@ export function App() {
   const voiceChannels = (channels ?? []).filter((c) => c.type === 'voice');
   const primaryVoiceChannel = voiceChannels[0] ?? null;
   const onlineMembers = membersQuery.data ?? [];
-  const onlineFriendsCount = onlineMembers.filter((m) => m.userId !== user.id).length;
+  const onlineFriendsCount = onlineMembers.filter((m) => m.userId !== effectiveUser.id).length;
   const showUnifiedSidebar = !viewingCall && effectiveView !== 'channel';
 
   return (
@@ -413,7 +418,7 @@ export function App() {
             callServerId={session?.serverId ?? null}
             onSelectServer={handleSelectServer}
             onCreateServer={() => setCreateOpen(true)}
-            user={user}
+            user={effectiveUser}
             presenceConnected={presenceConnected}
             onOpenSearch={() => setSearchOpen(true)}
             onOpenSettings={() => setSettingsOpen(true)}
@@ -450,7 +455,7 @@ export function App() {
               callServerId={session?.serverId ?? null}
               isLoading={serversQuery.isPending}
               onlineFriendsCount={onlineFriendsCount}
-              user={user}
+              user={effectiveUser}
               presenceConnected={presenceConnected}
               onGoHome={() => {
                 setCallExpanded(false);
@@ -489,7 +494,7 @@ export function App() {
                     micOn={prefs.micOn}
                     camOn={prefs.camOn}
                     canInvite={canInvite}
-                    user={user}
+                    user={effectiveUser}
                     presenceConnected={presenceConnected}
                     isDesktop={desktop.isDesktop}
                     pttMode={ptt.mode}
@@ -507,7 +512,7 @@ export function App() {
                   />
                 ) : effectiveView === 'friends' ? (
                   <FriendsView
-                    currentUser={user}
+                    currentUser={effectiveUser}
                     members={onlineMembers}
                     primaryVoiceChannel={primaryVoiceChannel}
                     onStartCall={() => {
@@ -573,7 +578,7 @@ export function App() {
                     members={onlineMembers}
                     membersLoading={membersQuery.isPending}
                     membersError={membersQuery.isError ? membersQuery.error.message : null}
-                    currentUserId={user.id}
+                    currentUserId={effectiveUser.id}
                     presenceConnected={presenceConnected}
                     callChannelId={session?.channelId ?? null}
                     micOn={prefs.micOn}
@@ -600,7 +605,7 @@ export function App() {
                 <RoomView
                   room={session.channelId}
                   roomLabel={`${session.serverName} / ${session.channelName}`}
-                  nickname={user.username}
+                  nickname={effectiveUser.username}
                   token={token}
                   onUnauthorized={logout}
                   localStream={localStream}
@@ -683,7 +688,7 @@ export function App() {
       <SettingsModal
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
-        user={user}
+        user={effectiveUser}
         prefs={prefs}
         onUpdatePrefs={updatePrefs}
         onDeviceChange={handleDevicePrefChange}

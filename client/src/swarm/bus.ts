@@ -296,12 +296,10 @@ export function useBusStorageSync<T>(config: BusStorageSyncConfig<T>): void {
     const sync = (event?: SwarmEvent): void => {
       if (selfPublishingRef.current) return;
       if (event && callbacksRef.current.shouldIgnoreEvent?.(event)) return;
+      const fromEventCandidate = event ? (callbacksRef.current.fromEvent?.(event) ?? null) : null;
       const storage = resolveStorage();
-      const candidate = storage
-        ? callbacksRef.current.loadFromStorage(storage)
-        : event
-          ? (callbacksRef.current.fromEvent?.(event) ?? null)
-          : null;
+      const candidate =
+        fromEventCandidate ?? (storage ? callbacksRef.current.loadFromStorage(storage) : null);
       if (candidate === null) return;
       if (JSON.stringify(candidate) === JSON.stringify(stateRef.current)) return;
       stateRef.current = candidate;
