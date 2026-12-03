@@ -806,7 +806,7 @@ function ContextRoomCard({
 
   return (
     <article
-      aria-label={`Sala temporária ${room.title}`} // TODO(copy): LABELS.temporaryRoomAria
+      aria-label={LABELS.temporaryRoomAria(room.title)}
       className="flex flex-col justify-between gap-3 rounded-2xl border border-[#1d3347] bg-gradient-to-br from-[#0b1824] to-[#09121b] p-4 shadow-[0_0_24px_rgba(6,214,240,0.06)] transition hover:border-velt-accent/50"
     >
       <div className="space-y-2.5">
@@ -833,7 +833,7 @@ function ContextRoomCard({
               <p className="text-[11px] text-[#7e97b0]">
                 {room.activeParticipantIds.length > 0
                   ? `${room.activeParticipantIds.length} ${room.activeParticipantIds.length === 1 ? 'ativo na sala' : 'ativos na sala'}`
-                  : 'Sala temporária' /* TODO(copy): LABELS.temporaryRoomIdle */}
+                  : LABELS.temporaryRoomIdle}
               </p>
             </div>
           </div>

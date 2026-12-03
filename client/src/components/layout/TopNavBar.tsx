@@ -240,12 +240,11 @@ export function TopNavBar({
           </div>
         </div>
 
-        {/* TODO(copy): TOOLTIPS.logout ("Sair da conta") */}
-        <Tooltip content="Sair da conta" side="bottom">
+        <Tooltip content={TOOLTIPS.logout} side="bottom">
         <button
           type="button"
           onClick={onLogout}
-          aria-label="Sair da conta"
+          aria-label={TOOLTIPS.logout}
           className="flex h-8 w-8 items-center justify-center rounded-lg text-velt-text-secondary transition-colors hover:bg-velt-error/10 hover:text-velt-error"
         >
           <LogOut className="h-4 w-4" aria-hidden="true" />

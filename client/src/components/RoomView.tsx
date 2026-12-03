@@ -238,7 +238,7 @@ const RoomTelemetry = memo(function RoomTelemetry({
     <QualityIndicator
       stats={connected ? stats : EMPTY_STATS}
       variant="telemetry"
-      networkLabel={connected ? 'Direta' /* TODO(copy): LABELS.directShort */ : LABELS.status.connecting}
+      networkLabel={connected ? LABELS.directShort : LABELS.status.connecting}
       showDetails={Boolean(peerConnection)}
     />
   );
@@ -257,7 +257,7 @@ const PeerLatencyBadge = memo(function PeerLatencyBadge({
     return <span className="font-mono text-[11px] text-[#4ade80]">Local</span>;
   }
   if (!peerConnection || stats.latency <= 0) {
-    return <span className="font-mono text-[11px] text-[#8ba1b8]">Direta{/* TODO(copy): LABELS.directShort */}</span>;
+    return <span className="font-mono text-[11px] text-[#8ba1b8]">{LABELS.directShort}</span>;
   }
   const ms = Math.round(stats.latency);
   const color = ms <= 40 ? 'text-[#4ade80]' : ms <= 80 ? 'text-[#06d6f0]' : ms <= 150 ? 'text-[#facc15]' : 'text-[#f87171]';

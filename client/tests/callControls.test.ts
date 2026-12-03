@@ -2,14 +2,26 @@
 // Rodar: npm run test:unit
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  layoutCallControls,
-  menuKeyAction,
-  micBadgeText,
-  MUTED_BADGE,
-  triggerKeyOpensAt,
-  type CallControlsContext,
-} from '../src/lib/callControls.ts';
+import { registerHooks } from 'node:module';
+import type { CallControlsContext } from '../src/lib/callControls.ts';
+
+// callControls importa copy/labels sem extensão (padrão do Vite): o Node precisa do `.ts`.
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (
+      context.parentURL?.includes('/client/src/') &&
+      (specifier.startsWith('./') || specifier.startsWith('../')) &&
+      !specifier.endsWith('.ts')
+    ) {
+      return nextResolve(`${specifier}.ts`, context);
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+const { layoutCallControls, menuKeyAction, micBadgeText, MUTED_BADGE, triggerKeyOpensAt } = await import(
+  '../src/lib/callControls.ts'
+);
 import { contrastRatio, WCAG_AA } from '../src/lib/contrast.ts';
 
 const desktop: CallControlsContext = {

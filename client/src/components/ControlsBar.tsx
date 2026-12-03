@@ -23,6 +23,7 @@ import { MoreMenu } from './MoreMenu';
 import type { MoreMenuItem } from './MoreMenu';
 import { layoutCallControls, micBadgeText, MUTED_BADGE } from '../lib/callControls';
 import { cameraTooltip, chatTooltip, micTooltip, TOOLTIPS, withShortcut } from '../copy/tooltips';
+import { LABELS } from '../copy/labels';
 
 /** Controles do Push-to-Talk exibidos na barra. */
 export interface PttControls {
@@ -253,7 +254,7 @@ export function ControlsBar({
           ? [
               {
                 id,
-                label: 'Falar só segurando uma tecla', // TODO(copy): LABELS.pushToTalkMenuItem
+                label: LABELS.pushToTalkMenuItem,
                 icon: <Radio className="h-4 w-4" />,
                 checked: pttOn,
                 hint: ptt.keyLabel,
@@ -330,7 +331,7 @@ export function ControlsBar({
                 </motion.span>
               ) : (
                 <span aria-hidden="true" className={CAPTION}>
-                  Microfone {/* TODO(copy): LABELS.dockMic */}
+                  {LABELS.dockMic}
                 </span>
               )
             }
@@ -374,7 +375,7 @@ export function ControlsBar({
           )}
 
           {/* Câmera */}
-          <Slot caption={<span aria-hidden="true" className={CAPTION}>Câmera {/* TODO(copy): LABELS.dockCamera */}</span>}>
+          <Slot caption={<span aria-hidden="true" className={CAPTION}>{LABELS.dockCamera}</span>}>
             <Tooltip content={<ShortcutHint label={camLabel} windowKey="C" global={globalShortcuts.camera} />}>
               <button
                 type="button"
@@ -400,7 +401,7 @@ export function ControlsBar({
 
           {/* Compartilhar tela */}
           {onToggleScreenShare && visible.has('screen') && (
-            <Slot caption={<span aria-hidden="true" className={CAPTION}>Tela {/* TODO(copy): LABELS.dockScreen */}</span>}>
+            <Slot caption={<span aria-hidden="true" className={CAPTION}>{LABELS.dockScreen}</span>}>
               <Tooltip
                 content={
                   isScreenSharing ? (
@@ -440,7 +441,7 @@ export function ControlsBar({
 
           {/* Chat / Participantes: visível por causa do contador de não lidas */}
           {onToggleChat && visible.has('chat') && (
-            <Slot caption={<span aria-hidden="true" className={CAPTION}>Chat {/* TODO(copy): LABELS.dockChat */}</span>}>
+            <Slot caption={<span aria-hidden="true" className={CAPTION}>{LABELS.dockChat}</span>}>
               <Tooltip content={chatLabel}>
                 <button
                   ref={chatToggleRef}
@@ -473,7 +474,7 @@ export function ControlsBar({
           {visible.has('more') && (
             <MoreMenu
               label={TOOLTIPS.moreOptions}
-              caption="Mais" // TODO(copy): LABELS.dockMore
+              caption={LABELS.dockMore}
               items={menuItems}
               buttonClassName={cn(circleBase, neutral)}
               captionClassName={cn(CAPTION, 'mt-1')}

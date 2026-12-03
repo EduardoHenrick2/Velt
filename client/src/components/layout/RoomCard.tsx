@@ -7,6 +7,7 @@
 import { Headphones, Mic, MicOff, Video, VideoOff, Volume2 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { inCallCountAria, inRoomCount, LABELS } from '../../copy/labels';
+import { TOOLTIPS } from '../../copy/tooltips';
 import { MAX_ROOM_USERS } from '../../services/roomLimits';
 import { Avatar } from '../ui/Avatar';
 import { Tooltip } from '../ui/Tooltip';
@@ -144,12 +145,12 @@ export function RoomCard({
           )}
 
           <div className="flex items-center gap-1">
-            <Tooltip content={micOn ? 'Entrar com microfone ligado' : 'Entrar com microfone desligado'}>
+            <Tooltip content={micOn ? TOOLTIPS.joinWithMicOn : TOOLTIPS.joinWithMicOff}>
               <button
                 type="button"
                 onClick={onToggleMic}
                 aria-pressed={micOn}
-                aria-label={micOn ? 'Entrar com microfone ligado' : 'Entrar com microfone desligado'}
+                aria-label={micOn ? TOOLTIPS.joinWithMicOn : TOOLTIPS.joinWithMicOff}
                 className={cn(
                   'flex h-7 w-7 items-center justify-center rounded-lg border transition-colors',
                   micOn
@@ -160,12 +161,12 @@ export function RoomCard({
                 {micOn ? <Mic className="h-3.5 w-3.5" aria-hidden="true" /> : <MicOff className="h-3.5 w-3.5" aria-hidden="true" />}
               </button>
             </Tooltip>
-            <Tooltip content={camOn ? 'Entrar com câmera ligada' : 'Entrar com câmera desligada'}>
+            <Tooltip content={camOn ? TOOLTIPS.joinWithCameraOn : TOOLTIPS.joinWithCameraOff}>
               <button
                 type="button"
                 onClick={onToggleCam}
                 aria-pressed={camOn}
-                aria-label={camOn ? 'Entrar com câmera ligada' : 'Entrar com câmera desligada'}
+                aria-label={camOn ? TOOLTIPS.joinWithCameraOn : TOOLTIPS.joinWithCameraOff}
                 className={cn(
                   'flex h-7 w-7 items-center justify-center rounded-lg border transition-colors',
                   camOn

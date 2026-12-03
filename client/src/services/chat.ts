@@ -10,6 +10,10 @@
 //   "entregue ao socket aberto", não "lida pelos outros";
 // - acima de 2 msg/s (rajada 10) o servidor descarta em silêncio. O limite
 //   local abaixo é mais apertado para nenhuma mensagem sumir sem aviso.
+//
+// Textos de entrada/saída vêm de copy/systemLines (sem imports; o teste resolve
+// o '.ts' do import relativo com registerHooks).
+import { userJoinedRoomLine, userLeftRoomLine } from '../copy/systemLines';
 
 /** Tamanho máximo de uma mensagem, em caracteres (code points). */
 export const CHAT_MAX_LENGTH = 500;
@@ -377,7 +381,7 @@ export class ChatSession {
       this.syncRoster.push(name);
       return;
     }
-    this.pushSystem(`${name} entrou na sala.`, 'info');
+    this.pushSystem(userJoinedRoomLine(name), 'info');
     // Conta como não lida: o badge do chat acende quando alguém chega.
     if (!this.viewing) this.unread += 1;
     this.emit();
@@ -388,7 +392,7 @@ export class ChatSession {
     const name = this.nicknames.get(userId);
     if (name === undefined) return;
     this.nicknames.delete(userId);
-    this.pushSystem(`${name} saiu da sala.`, 'info');
+    this.pushSystem(userLeftRoomLine(name), 'info');
     this.emit();
     this.notifyParticipant({ kind: 'left', userId, name });
   }

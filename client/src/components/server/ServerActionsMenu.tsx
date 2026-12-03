@@ -10,14 +10,11 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { Link2, Settings, Trash2 } from 'lucide-react';
 
-import { DELETE_SERVER, TOOLTIPS } from '@/copy';
+import { DELETE_SERVER, LABELS, TOOLTIPS } from '@/copy';
 import { serverMenuItems, type ServerMenuItem, type ServerRoleLike } from '../../lib/serverActions';
 import { cn } from '../../lib/utils';
 import { Tooltip } from '../ui/Tooltip';
 import { DeleteServerDialog } from './DeleteServerDialog';
-
-// TODO(copy): "Convidar pessoas" existe só como ação de estado vazio (EMPTY_STATES); falta um rótulo de menu.
-const LABEL_INVITE = 'Convidar pessoas';
 
 export interface ServerActionsMenuProps {
   server: { id: string; name: string; role: ServerRoleLike };
@@ -155,7 +152,7 @@ export function ServerActionsMenu({
               ) : (
                 <Link2 className="h-4 w-4 text-velt-accent" aria-hidden="true" />
               )}
-              {item === 'delete' ? DELETE_SERVER.menuItem : LABEL_INVITE}
+              {item === 'delete' ? DELETE_SERVER.menuItem : LABELS.invitePeople}
             </button>
           ))}
         </div>

@@ -1,6 +1,7 @@
 // client/src/components/layout/ChannelSidebar.tsx
 import type { ReactNode } from 'react';
 import { ArrowLeft, Hash, LoaderCircle, LogOut, Settings, UserPlus, Volume2 } from 'lucide-react';
+import { TOOLTIPS } from '../../copy/tooltips';
 import { cn } from '../../lib/utils';
 import type { AuthUser, Channel, ServerSummary } from '../../types/api';
 import { Avatar } from '../ui/Avatar';
@@ -259,8 +260,8 @@ export function ChannelSidebar({
         <button
           type="button"
           onClick={onLogout}
-          aria-label="Sair da conta"
-          title="Sair da conta"
+          aria-label={TOOLTIPS.logout}
+          title={TOOLTIPS.logout}
           className="rounded-lg p-1.5 text-[#8ba1b8] transition-colors duration-150 hover:bg-velt-error/10 hover:text-velt-error"
         >
           <LogOut className="h-4 w-4" aria-hidden="true" />

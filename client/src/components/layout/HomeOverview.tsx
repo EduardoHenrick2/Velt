@@ -1105,7 +1105,7 @@ export function HomeOverview({
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-velt-text-primary">
                     <Zap className="h-3.5 w-3.5 text-velt-accent" aria-hidden="true" />
-                    <span>Qualidade de vídeo{/* TODO(copy): LABELS.qualityTarget */}</span>
+                    <span>{LABELS.qualityTarget}</span>
                   </span>
                   <span
                     className={cn(

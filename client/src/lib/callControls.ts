@@ -1,6 +1,7 @@
 // Barra de controles da chamada (T17/T18): o que fica visível, o que vai para o
-// menu "Mais opções" e como o teclado anda nesse menu. Módulo folha, sem React
-// nem DOM, para ser testado com node --test.
+// menu "Mais opções" e como o teclado anda nesse menu. Sem React nem DOM, para ser
+// testado com node --test (o teste resolve o import relativo de copy/ com registerHooks).
+import { LABELS } from '../copy/labels';
 
 /** Controles da barra. */
 export type CallControlId =
@@ -141,7 +142,7 @@ export const MUTED_BADGE = {
 
 /** Texto do badge ao lado do mic: microfone sumido tem prioridade sobre mutado. */
 export function micBadgeText(isMuted: boolean, micUnavailable: boolean): string | null {
-  if (micUnavailable) return 'SEM MIC'; // TODO(copy): LABELS.micBadgeUnavailable
-  if (isMuted) return 'MUTADO'; // TODO(copy): LABELS.micBadgeMuted
+  if (micUnavailable) return LABELS.micBadgeUnavailable;
+  if (isMuted) return LABELS.micBadgeMuted;
   return null;
 }

@@ -8,7 +8,7 @@
 import { useEffect, useRef } from 'react';
 import { PhoneIncoming, UserMinus, UserPlus, X } from 'lucide-react';
 
-import { TOOLTIPS, callStarted, userJoinedCall, userLeftCall } from '@/copy';
+import { LABELS, TOOLTIPS, callStarted, userJoinedCall, userLeftCall } from '@/copy';
 import {
   NOTICE_TTL_MS,
   loadCallSoundsEnabled,
@@ -17,9 +17,6 @@ import {
 } from '../services/callNotices';
 import { acquireAudioContext, releaseAudioContext } from '../services/sharedAudioContext';
 import { useVeltCallStore } from '../store/useVeltCallStore';
-
-// TODO(copy): rótulo do botão de entrar na chamada anunciada.
-const LABEL_ENTER = 'Entrar';
 
 export interface CallToastProps {
   /** Seu userId: avisos sobre você não tocam som. */
@@ -145,7 +142,7 @@ export function CallToast({ selfId, channelNames, onEnter, roomChatVisible = fal
                 }}
                 className="shrink-0 rounded-lg bg-velt-accent px-2.5 py-1 text-xs font-semibold text-velt-bg-primary hover:bg-velt-accent-hover"
               >
-                {LABEL_ENTER}
+                {LABELS.joinCallAction}
               </button>
             )}
             <button

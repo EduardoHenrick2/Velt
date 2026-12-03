@@ -7,14 +7,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Camera, LoaderCircle } from 'lucide-react';
 
-import { AVATAR_MAX_MB, ERRORS, avatarTooLarge } from '@/copy';
+import { AVATAR_MAX_MB, ERRORS, LABELS, avatarTooLarge } from '@/copy';
 import { AVATAR_MIME_TYPES, validateAvatarFile } from '../lib/avatar';
 import { Avatar } from './ui/Avatar';
 import { Button } from './ui/Button';
 
-// TODO(copy): rótulos do botão e do estado de envio ainda não existem em client/src/copy/.
-const LABEL_CHANGE = 'Trocar foto';
-const LABEL_SENDING = 'Enviando…';
 
 export interface AvatarUploaderProps {
   /** Nome da conta: iniciais e nome acessível do avatar. */
@@ -98,7 +95,7 @@ export function AvatarUploader({ name, currentSrc, upload, onUploaded }: AvatarU
           ) : (
             <Camera className="h-4 w-4" aria-hidden="true" />
           )}
-          {sending ? LABEL_SENDING : LABEL_CHANGE}
+          {sending ? LABELS.uploadingPhoto : LABELS.changePhoto}
         </Button>
         <p id={hintId} className="text-xs text-velt-text-secondary">
           {ERRORS.avatarHint}

@@ -62,7 +62,7 @@ test('pendente vira linha própria "pending" ou "failed"', () => {
 
 test('junta salvas e linhas de entrada/saída em ordem; pendentes no fim; ignora mensagens efêmeras', () => {
   const local: ChatEntry[] = [
-    { kind: 'system', id: 's1', text: 'Bia entrou na sala.', at: at(T1), tone: 'info' },
+    { kind: 'system', id: 's1', text: 'Bia entrou na sala', at: at(T1), tone: 'info' },
     {
       kind: 'message',
       id: 'e1',
