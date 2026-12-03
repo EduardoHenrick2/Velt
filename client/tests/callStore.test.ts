@@ -2,10 +2,10 @@
 // Rodar: npm run test:unit  (node --test, TypeScript nativo do Node >= 23.6)
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { useVeltCallStore } from '../src/store/useVeltCallStore.ts';
+import { IDLE_CONNECTION, useVeltCallStore } from '../src/store/useVeltCallStore.ts';
 
 beforeEach(() => {
-  useVeltCallStore.setState({ transition: null, lastSwitchMs: null });
+  useVeltCallStore.setState({ transition: null, lastSwitchMs: null, connection: IDLE_CONNECTION, reconnectNonce: 0 });
 });
 
 test('começa sem troca e sem medição', () => {
@@ -50,4 +50,24 @@ test('reset (fim da chamada) descarta a troca pendente mas guarda a última medi
   store.reset();
   assert.equal(useVeltCallStore.getState().transition, null);
   assert.equal(useVeltCallStore.getState().lastSwitchMs, 200);
+});
+
+test('setConnection guarda a tentativa e o máximo ("Tentativa X de 5")', () => {
+  useVeltCallStore.getState().setConnection({ status: 'reconnecting', attempt: 3, maxAttempts: 5, nextRetryAt: 9_000 });
+  assert.deepEqual(useVeltCallStore.getState().connection, { status: 'reconnecting', attempt: 3, maxAttempts: 5, nextRetryAt: 9_000 });
+});
+
+test('requestReconnect incrementa o nonce (o useSignaling observa)', () => {
+  const seen: number[] = [];
+  const off = useVeltCallStore.subscribe((state) => seen.push(state.reconnectNonce));
+  useVeltCallStore.getState().requestReconnect();
+  useVeltCallStore.getState().requestReconnect();
+  off();
+  assert.deepEqual(seen, [1, 2]);
+});
+
+test('reset limpa o estado da conexão', () => {
+  useVeltCallStore.getState().setConnection({ status: 'failed', attempt: 5, maxAttempts: 5, nextRetryAt: null });
+  useVeltCallStore.getState().reset();
+  assert.deepEqual(useVeltCallStore.getState().connection, IDLE_CONNECTION);
 });

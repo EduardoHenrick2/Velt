@@ -299,9 +299,9 @@ export class ChatSession {
     this.syncRoster = [];
     this.clearTimer('syncTimer');
 
-    if (reconnect) {
-      this.pushSystem('Conexão restabelecida.', 'info');
-    } else {
+    // Reconexão não vira linha no chat: o estado da conexão aparece no indicador
+    // de status (useVeltCallStore.connection), não no histórico.
+    if (!reconnect) {
       this.startTimer('syncTimer', CHAT_SYNC_WINDOW_MS, () => {
         const names = this.syncRoster;
         this.pushSystem(
@@ -323,7 +323,6 @@ export class ChatSession {
     this.connected = false;
     this.clearTimer('syncTimer');
     this.clearTimer('flushTimer');
-    this.pushSystem('Conexão perdida. Tentando reconectar…', 'warning');
     this.scheduleExpiry();
     this.emit();
   }

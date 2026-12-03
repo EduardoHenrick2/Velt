@@ -303,7 +303,8 @@ test('offline: mensagem fica pendente e sai ao reconectar, no ritmo do limite', 
   clock.advance(CHAT_SYNC_WINDOW_MS);
 
   ana.drop();
-  assert.ok(systems(ana.session.getSnapshot().entries).includes('Conexão perdida. Tentando reconectar…'));
+  // A queda não vira linha no chat (vai para o indicador de status).
+  assert.ok(!systems(ana.session.getSnapshot().entries).some((t) => t.includes('Conexão')));
   assert.ok(systems(bia.session.getSnapshot().entries).includes('Ana saiu da sala.'));
 
   for (let i = 0; i < 8; i++) assert.equal(ana.session.send(`offline ${i}`).ok, true);
@@ -312,7 +313,7 @@ test('offline: mensagem fica pendente e sai ao reconectar, no ritmo do limite', 
 
   clock.advance(2_000);
   ana.connect('a2'); // reconexão = id novo (protocol.md)
-  assert.ok(systems(ana.session.getSnapshot().entries).includes('Conexão restabelecida.'));
+  assert.ok(!systems(ana.session.getSnapshot().entries).some((t) => t.includes('Conexão')));
   // Rajada local de 5 sai já; o resto a 1/s.
   assert.equal(room.wire.length, CHAT_RATE_BURST);
   clock.advance(3_000);
@@ -324,6 +325,28 @@ test('offline: mensagem fica pendente e sai ao reconectar, no ritmo do limite', 
     Array.from({ length: 8 }, (_, i) => `offline ${i}`),
   );
   assert.equal(messages(bia.session.getSnapshot().entries)[0].author, 'Ana');
+});
+
+test('quedas repetidas não geram linhas no chat e a pendente sai ao reconectar', () => {
+  const clock = new FakeClock();
+  const room = new FakeRoom(clock);
+  const ana = participant(room, 'a0', 'Ana');
+  ana.connect();
+  clock.advance(CHAT_SYNC_WINDOW_MS);
+  const before = systems(ana.session.getSnapshot().entries).length;
+
+  for (let i = 1; i <= 10; i++) {
+    ana.drop();
+    clock.advance(1_000);
+    ana.connect(`a${i}`);
+  }
+  assert.equal(systems(ana.session.getSnapshot().entries).length, before, 'nenhuma linha nova de sistema');
+
+  ana.drop();
+  assert.equal(ana.session.send('oi').ok, true);
+  assert.equal(messages(ana.session.getSnapshot().entries)[0].status, 'pending');
+  ana.connect('a11');
+  assert.equal(messages(ana.session.getSnapshot().entries)[0].status, 'sent');
 });
 
 test('pendente por mais que o limite vira "não enviada"; tentar de novo reenvia no fim', () => {

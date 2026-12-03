@@ -6,15 +6,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { api } from '../services/api';
 import { applyMemberUpdate, buildPresenceUrl, parsePresenceEvent } from '../services/presence';
+import { ReconnectTracker } from '../services/reconnectPolicy';
 import { SIGNALING_BASE_URL } from '../services/webrtcConfig';
 import type { Member } from '../types/api';
 import { CloseCode } from '../types/protocol';
 import { useAuth } from './useAuth';
 
 export const membersKey = (serverId: string) => ['members', serverId] as const;
-
-const BACKOFF_BASE_MS = 1_000;
-const BACKOFF_MAX_MS = 30_000;
 
 /** Membros online do servidor. Os eventos de presença atualizam este cache. */
 export function useMembers(serverId: string | undefined): UseQueryResult<Member[]> {
@@ -31,7 +29,9 @@ export function useMembers(serverId: string | undefined): UseQueryResult<Member[
 /**
  * Mantém aberta a conexão /ws/presence enquanto há login. Cada `member_update`
  * entra no cache da lista do servidor; a cada (re)conexão a lista é buscada de
- * novo, para cobrir o que passou enquanto estava fora. Reconecta com backoff.
+ * novo, para cobrir o que passou enquanto estava fora. Reconecta com backoff
+ * com jitter, sem limite de tentativas (services/reconnectPolicy.ts): a contagem
+ * só zera depois de 10 s conectado.
  * Fecha de vez com 4005 (token recusado): quem usa o app volta ao login.
  *
  * Retorna se a conexão está aberta.
@@ -44,18 +44,26 @@ export function usePresence(): boolean {
   useEffect(() => {
     if (!token) return;
     let disposed = false;
-    let attempt = 0;
     let socket: WebSocket | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    const tracker = new ReconnectTracker({
+      now: () => Date.now(),
+      timers: {
+        set: (callback, ms) => setTimeout(callback, ms),
+        clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+      },
+      maxAttempts: null,
+    });
 
     const connect = (): void => {
       if (disposed) return;
+      tracker.markAttemptStart();
       const ws = new WebSocket(buildPresenceUrl(SIGNALING_BASE_URL, token));
       socket = ws;
 
       ws.onopen = () => {
         if (disposed || socket !== ws) return;
-        attempt = 0;
+        tracker.markOpen();
         setConnected(true);
         // Quem entrou ou saiu enquanto estava fora do ar não chegou por evento.
         void queryClient.invalidateQueries({ queryKey: ['members'] });
@@ -80,15 +88,16 @@ export function usePresence(): boolean {
           logout();
           return;
         }
-        const delay = Math.min(BACKOFF_BASE_MS * 2 ** attempt, BACKOFF_MAX_MS);
-        attempt += 1;
-        retryTimer = setTimeout(connect, delay);
+        const decision = tracker.markClose(event.code);
+        if (decision.kind !== 'retry') return; // sem limite nem fatais aqui: não acontece
+        retryTimer = setTimeout(connect, decision.delayMs);
       };
     };
 
     connect();
     return () => {
       disposed = true;
+      tracker.dispose();
       if (retryTimer !== null) clearTimeout(retryTimer);
       const ws = socket;
       socket = null;

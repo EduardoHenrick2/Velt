@@ -3,9 +3,11 @@ import { debugLog } from '@/lib/debugLog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { tokenUserId } from '@/services/authSession';
+import { CALL_MAX_ATTEMPTS, ReconnectTracker } from '@/services/reconnectPolicy';
 import { RoomSwitcher } from '@/services/roomSwitch';
 import { buildSignalingUrl, redactSignalingUrl } from '@/services/signalingUrl';
 import { SIGNALING_BASE_URL } from '@/services/webrtcConfig';
+import { useVeltCallStore, type CallConnection } from '@/store/useVeltCallStore';
 import {
   isFatalCloseCode,
   MessageType,
@@ -18,7 +20,7 @@ export type SignalingStatus =
   | 'connecting' // primeira tentativa
   | 'connected'
   | 'reconnecting' // aguardando backoff ou tentando de novo
-  | 'closed' // desmontado ou desabilitado
+  | 'closed' // desmontado, desabilitado ou tentativas esgotadas (ver reconnectFailed)
   | 'rejected'; // servidor recusou (4001 a 4006): não reconecta
 
 const BACKOFF_BASE_MS = 1_000;
@@ -90,12 +92,22 @@ export interface SignalingApi {
   isSwitching: boolean;
   /** Último código de fechamento recebido, se houver. */
   closeCode: number | null;
+  /** Tentativa de reconexão em curso (1-based); 0 = conectado ou primeira conexão. */
+  reconnectAttempt: number;
+  maxReconnectAttempts: number;
+  /** As tentativas acabaram (status 'closed'): só volta com reconnect(). */
+  reconnectFailed: boolean;
+  /** Recomeça as tentativas já (botão "Reconectar"). */
+  reconnect: () => void;
 }
 
 // Mantido exportado daqui por compatibilidade; a implementação mora em services/signalingUrl.ts.
 export { buildSignalingUrl };
 
-/** 1s, 2s, 4s, 8s, 16s, 30s, 30s... */
+/**
+ * 1s, 2s, 4s, 8s, 16s, 30s, 30s... sem jitter. Mantido por compatibilidade; a
+ * reconexão usa services/reconnectPolicy.ts (jitter, piso de 2s, limite de 5).
+ */
 export function backoffDelay(attempt: number): number {
   return Math.min(BACKOFF_BASE_MS * 2 ** attempt, BACKOFF_MAX_MS);
 }
@@ -116,7 +128,10 @@ function isQueueable(signal: OutgoingSignal): boolean {
  * - Cada tentativa de conexão usa um `userId` novo. O servidor pode levar até
  *   60 s (ping/pong) para perceber que a conexão anterior caiu; com o mesmo id,
  *   a reconexão seria recusada com 4002 e o usuário ficaria preso.
- * - Reconecta com backoff exponencial (reseta ao conectar).
+ * - Reconecta com backoff exponencial com jitter (services/reconnectPolicy.ts):
+ *   a contagem só zera depois de 10 s conectado, há piso de 2 s entre tentativas
+ *   e, depois de 5 tentativas sem sucesso, para e espera reconnect().
+ * - A rede voltou (`online`): tenta já, sem esperar o backoff.
  * - Enquanto offline, enfileira só chat; sinalização WebRTC antiga é descartada.
  * - Não reconecta quando o servidor recusa a entrada (4001/4002/4003/4004).
  * - Envia a senha da sala (se houver) e o token da conta em toda conexão; os logs mostram `***`.
@@ -144,6 +159,8 @@ export function useSignaling({
 }: UseSignalingProps): SignalingApi {
   const [connectionStatus, setConnectionStatus] = useState<SignalingStatus>('closed');
   const [closeCode, setCloseCode] = useState<number | null>(null);
+  const [reconnectAttempt, setReconnectAttempt] = useState(0);
+  const [reconnectFailed, setReconnectFailed] = useState(false);
 
   const socketRef = useRef<WebSocket | null>(null);
   const queueRef = useRef<string[]>([]);
@@ -167,6 +184,8 @@ export function useSignaling({
   passwordRef.current = password;
   // Fecha o socket atual e reconecta na hora, sem esperar o backoff. Definido pelo efeito de conexão.
   const reconnectNowRef = useRef<(() => void) | null>(null);
+  // Recomeça a contagem e tenta já (botão "Reconectar" ou rede voltou). Definido pelo efeito de conexão.
+  const retryNowRef = useRef<(() => void) | null>(null);
 
   // A troca de sala em linha (services/roomSwitch.ts). Criado uma vez; só usa refs.
   const [switcher] = useState(
@@ -207,14 +226,43 @@ export function useSignaling({
     }
 
     let disposed = false;
-    let attempt = 0;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     // O próximo fechamento deve reconectar já, sem backoff (troca de sala sem resposta).
     let reconnectAtOnce = false;
+    const tracker = new ReconnectTracker({
+      now: () => Date.now(),
+      timers: {
+        set: (callback, ms) => setTimeout(callback, ms),
+        clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+      },
+      maxAttempts: CALL_MAX_ATTEMPTS,
+      isFatal: isFatalCloseCode,
+    });
+
+    // Estado local (para quem usa o hook) + store (indicador de status da UI).
+    let lastStatus: CallConnection['status'] = 'idle';
+    const publish = (status: CallConnection['status'], attempt: number, nextRetryAt: number | null): void => {
+      lastStatus = status;
+      setReconnectAttempt(attempt);
+      setReconnectFailed(status === 'failed');
+      setConnectionStatus(status === 'failed' || status === 'idle' ? 'closed' : status);
+      useVeltCallStore.getState().setConnection({ status, attempt, maxAttempts: CALL_MAX_ATTEMPTS, nextRetryAt });
+    };
+
+    const schedule = (delay: number): void => {
+      if (retryTimer !== null) clearTimeout(retryTimer);
+      debugLog(`[Velt] Signaling: reconnecting in ${delay}ms`);
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        connect();
+      }, delay);
+    };
 
     const connect = (): void => {
       if (disposed) return;
-      setConnectionStatus(attempt === 0 ? 'connecting' : 'reconnecting');
+      const attempt = tracker.attempt;
+      publish(attempt === 0 ? 'connecting' : 'reconnecting', attempt, null);
+      tracker.markAttemptStart();
 
       // Anônimo: sessão nova, id novo, antes de qualquer mensagem desta conexão.
       // Com conta: o id é o da conta, o mesmo que o servidor usa como `sender`.
@@ -234,9 +282,11 @@ export function useSignaling({
 
       socket.onopen = () => {
         if (disposed || socketRef.current !== socket) return;
-        attempt = 0;
+        // Não zera a contagem aqui: só depois de a conexão ficar estável (o
+        // servidor pode aceitar e fechar logo em seguida com 1011/1013).
+        tracker.markOpen();
         setCloseCode(null);
-        setConnectionStatus('connected');
+        publish('connected', 0, null);
         debugLog('[Velt] Signaling: connected');
 
         // Drena a fila acumulada enquanto estava offline.
@@ -308,7 +358,10 @@ export function useSignaling({
         debugLog(`[Velt] Signaling: closed code=${event.code} reason="${event.reason}"`);
         // 4003 logo após um pedido de troca = servidor antigo, sem channel_switch.
         const unsupported = switcher.handleClose(event.code) === 'unsupported';
-        if (disposed) return;
+        if (disposed) {
+          tracker.dispose();
+          return;
+        }
         if (unsupported) {
           console.warn('[Velt] Signaling: server has no channel_switch, reconnecting to switch rooms');
           reconnectAtOnce = true;
@@ -317,17 +370,28 @@ export function useSignaling({
           callbacksRef.current.onClose?.(event.code, event.reason);
         }
 
-        if (!reconnectAtOnce && isFatalCloseCode(event.code)) {
-          setConnectionStatus('rejected');
+        // Reconexão pedida (troca de sala): não conta como tentativa, só respeita o piso de 2 s.
+        if (reconnectAtOnce) {
+          reconnectAtOnce = false;
+          tracker.dispose();
+          const delay = tracker.immediateDelay();
+          publish(tracker.attempt === 0 ? 'connecting' : 'reconnecting', tracker.attempt, Date.now() + delay);
+          schedule(delay);
           return;
         }
 
-        const delay = reconnectAtOnce ? 0 : backoffDelay(attempt);
-        reconnectAtOnce = false;
-        attempt += 1;
-        setConnectionStatus('reconnecting');
-        debugLog(`[Velt] Signaling: reconnecting in ${delay}ms`);
-        retryTimer = setTimeout(connect, delay);
+        const decision = tracker.markClose(event.code);
+        if (decision.kind === 'fatal') {
+          publish('rejected', 0, null);
+          return;
+        }
+        if (decision.kind === 'failed') {
+          console.warn(`[Velt] Signaling: gave up after ${decision.attempt} attempts`);
+          publish('failed', decision.attempt, null);
+          return;
+        }
+        publish('reconnecting', decision.attempt, Date.now() + decision.delayMs);
+        schedule(decision.delayMs);
       };
     };
 
@@ -339,11 +403,28 @@ export function useSignaling({
       socket.close(4000, 'room switch');
     };
 
+    // "Reconectar" ou rede de volta: recomeça a contagem e tenta já (respeitando o piso).
+    // Só age sem socket (esperando o backoff ou desistido) e se a entrada não foi recusada.
+    retryNowRef.current = () => {
+      if (disposed || socketRef.current !== null) return;
+      if (lastStatus === 'rejected') return;
+      tracker.reset();
+      const delay = tracker.immediateDelay();
+      publish('reconnecting', 1, Date.now() + delay);
+      schedule(delay);
+    };
+
+    const onOnline = (): void => retryNowRef.current?.();
+    window.addEventListener('online', onOnline);
+
     connect();
 
     return () => {
       disposed = true;
+      window.removeEventListener('online', onOnline);
       reconnectNowRef.current = null;
+      retryNowRef.current = null;
+      tracker.dispose();
       switcher.detach();
       if (retryTimer !== null) clearTimeout(retryTimer);
       const socket = socketRef.current;
@@ -357,8 +438,22 @@ export function useSignaling({
       }
       queueRef.current = [];
       setConnectionStatus('closed');
+      setReconnectAttempt(0);
+      setReconnectFailed(false);
+      useVeltCallStore.getState().setConnection({ status: 'idle', attempt: 0, maxAttempts: 0, nextRetryAt: null });
     };
   }, [enabled, baseUrl, nickname, password, token, switcher]);
+
+  // Botão "Reconectar" em qualquer lugar da UI (via store): recomeça as tentativas.
+  useEffect(
+    () =>
+      useVeltCallStore.subscribe((state, previous) => {
+        if (state.reconnectNonce !== previous.reconnectNonce) retryNowRef.current?.();
+      }),
+    [],
+  );
+
+  const reconnect = useCallback((): void => retryNowRef.current?.(), []);
 
   // Sala nova com a conexão aberta: move a mesma conexão (sem reconectar). Sem
   // conexão aberta, a tentativa em curso (ou a próxima) já usa a sala mais recente.
@@ -445,6 +540,10 @@ export function useSignaling({
       isConnected: connectionStatus === 'connected',
       connectionStatus,
       closeCode,
+      reconnectAttempt,
+      maxReconnectAttempts: CALL_MAX_ATTEMPTS,
+      reconnectFailed,
+      reconnect,
     }),
     [
       userId,
@@ -456,6 +555,9 @@ export function useSignaling({
       isSwitching,
       connectionStatus,
       closeCode,
+      reconnectAttempt,
+      reconnectFailed,
+      reconnect,
     ],
   );
 }
