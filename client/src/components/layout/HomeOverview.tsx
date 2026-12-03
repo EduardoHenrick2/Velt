@@ -47,6 +47,7 @@ import {
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { activeTemporaryRooms, LABELS } from '../../copy/labels';
+import { EMPTY_STATES } from '../../copy/emptyStates';
 import { initialsFor } from '../../lib/avatar';
 import { contextRoomAction } from '../../lib/hubSections';
 import { occupantsFor, toRoomPreviews } from '../../lib/voiceOccupancy';
@@ -720,7 +721,8 @@ export function HomeOverview({
                     </div>
                   ) : (
                     <div className="rounded-xl border border-[#192839] bg-[#09111a] px-4 py-3 text-xs text-velt-text-secondary">
-                      Nenhuma sala de voz configurada em {selectedServer.name}.
+                      <p className="font-semibold text-velt-text-primary">{EMPTY_STATES.noVoiceChannels.title}</p>
+                      <p className="mt-0.5">{EMPTY_STATES.noVoiceChannels.body}</p>
                     </div>
                   )}
 

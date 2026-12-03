@@ -60,6 +60,7 @@ import {
   temporaryRoomCreated,
 } from '../../copy/labels';
 import { ERRORS } from '../../copy/errors';
+import { textChannelEmpty } from '../../copy/emptyStates';
 
 export interface TextChannelViewProps {
   channel: Channel;
@@ -1242,10 +1243,8 @@ function ChannelChatArea({
             <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[#15212e] bg-[#0c131d] text-[#06d6f0]">
               <MessageSquareDashed className="h-6 w-6" aria-hidden="true" />
             </div>
-            <h3 className="text-base font-semibold text-[#e6f1f8]">Bem-vindo a #{channel.name}</h3>
-            <p className="max-w-sm text-xs text-[#8ba1b8]">
-              Ainda não há mensagens. Escreva a primeira abaixo.
-            </p>
+            <h3 className="text-base font-semibold text-[#e6f1f8]">{textChannelEmpty(channel.name).title}</h3>
+            <p className="max-w-sm text-xs text-[#8ba1b8]">{textChannelEmpty(channel.name).body}</p>
           </div>
         )}
 

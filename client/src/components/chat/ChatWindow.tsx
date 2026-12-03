@@ -21,6 +21,7 @@ import { CHAT_LIMITS } from '../../types/channelChat';
 import type { Channel } from '../../types/api';
 import { cn } from '../../lib/utils';
 import { ERRORS } from '../../copy/errors';
+import { textChannelEmpty } from '../../copy/emptyStates';
 import { Button } from '../ui/Button';
 import { ChannelMessageItem, PendingMessageItem } from './ChannelMessageItem';
 
@@ -221,10 +222,8 @@ function ChannelChatView({ channel, socket, connection }: ViewProps) {
             <div className="flex h-16 w-16 items-center justify-center rounded-full border border-velt-border bg-velt-bg-secondary text-velt-text-muted">
               <MessageSquareDashed className="h-7 w-7" aria-hidden="true" />
             </div>
-            <h3 className="text-xl font-semibold">Bem-vindo a #{channel.name}</h3>
-            <p className="max-w-sm text-sm text-velt-text-secondary">
-              Ainda não há mensagens. Escreva a primeira.
-            </p>
+            <h3 className="text-xl font-semibold">{textChannelEmpty(channel.name).title}</h3>
+            <p className="max-w-sm text-sm text-velt-text-secondary">{textChannelEmpty(channel.name).body}</p>
           </div>
         )}
 
