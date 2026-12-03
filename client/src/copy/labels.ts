@@ -45,6 +45,38 @@ export const LABELS = {
   directCall: 'Chamada direta',
   // FriendsView.tsx:1700 — era title="Ligar P2P"
   callFriend: 'Ligar',
+  // Versão curta de "Conexão direta" para espaços apertados (badges)
+  directShort: 'Direta',
+  // HomeOverview (era "Alvo P2P" / métricas de qualidade)
+  qualityTarget: 'Qualidade de vídeo',
+
+  // --- Salas temporárias: card (T23) -----------------------------------------
+  // aria-label do card de sala temporária
+  temporaryRoomAria: (title: string): string => `Sala temporária: ${title}`,
+  // Card de sala temporária sem ninguém dentro
+  temporaryRoomIdle: 'Ninguém conversando agora',
+
+  // --- Barra da chamada: rótulos curtos sob os ícones (T17) -------------------
+  dockMic: 'Microfone',
+  dockCamera: 'Câmera',
+  dockScreen: 'Tela',
+  dockChat: 'Chat',
+  dockMore: 'Mais',
+  // Item do menu "Mais" (modo aperte-para-falar)
+  pushToTalkMenuItem: 'Falar só segurando uma tecla',
+  // ControlsBar.tsx:227 — badge sobre o botão do mic
+  micBadgeMuted: 'MUTADO',
+  micBadgeUnavailable: 'SEM MIC',
+
+  // --- Avatar (T4, AvatarUploader) --------------------------------------------
+  changePhoto: 'Trocar foto',
+  uploadingPhoto: 'Enviando…',
+
+  // --- Ações (T5 CallToast / T6 menu do servidor) -----------------------------
+  // Botão do toast "Ana começou uma chamada em Sala de voz"
+  joinCallAction: 'Entrar',
+  // Item do menu do servidor
+  invitePeople: 'Convidar pessoas',
 
   // --- Status de conexão (T23; usado pelo T15) -------------------------------
   // RoomView.tsx:795-801 (ponto no cabeçalho), ControlsBar.tsx:161-167 (STATUS_UI),

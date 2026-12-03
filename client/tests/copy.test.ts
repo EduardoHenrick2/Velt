@@ -7,6 +7,7 @@ import * as errors from '../src/copy/errors.ts';
 import * as tooltips from '../src/copy/tooltips.ts';
 import * as onboarding from '../src/copy/onboarding.ts';
 import * as labels from '../src/copy/labels.ts';
+import * as systemLines from '../src/copy/systemLines.ts';
 
 /** Palavras técnicas que nunca devem aparecer para o usuário. */
 const JARGON = [
@@ -285,9 +286,9 @@ test('excluir servidor: título, confirmação pelo nome e aviso irreversível',
 
 test('index reexporta todos os módulos sem colisão de nomes', async () => {
   const src = (await import('node:fs')).readFileSync(new URL('../src/copy/index.ts', import.meta.url), 'utf8');
-  const files = ['emptyStates', 'errors', 'tooltips', 'onboarding', 'labels'];
+  const files = ['emptyStates', 'errors', 'tooltips', 'onboarding', 'labels', 'systemLines'];
   for (const f of files) assert.ok(src.includes(`export * from './${f}';`), f);
-  const names = [emptyStates, errors, tooltips, onboarding, labels].flatMap((m) => Object.keys(m));
+  const names = [emptyStates, errors, tooltips, onboarding, labels, systemLines].flatMap((m) => Object.keys(m));
   assert.equal(new Set(names).size, names.length, 'nomes exportados repetidos entre módulos');
 });
 
@@ -296,4 +297,36 @@ test('aviso de chat salvo (T7) e o de chat não salvo coexistem', () => {
   assert.match(labels.CALL_CHAT_SAVED_NOTICE, /membros/);
   assert.equal(sentenceCount(labels.CALL_CHAT_SAVED_NOTICE), 1);
   assert.notEqual(labels.CALL_CHAT_SAVED_NOTICE, labels.CALL_CHAT_NOTICE);
+});
+
+// --- Chaves pendentes da integração -----------------------------------------
+
+test('linhas de sistema: sem jargão, sem imports e com o nome', async () => {
+  assertNoJargon('systemLines', systemLines);
+  assert.equal(systemLines.userJoinedRoomLine('Ana'), 'Ana entrou na sala');
+  assert.equal(systemLines.userLeftRoomLine('Ana'), 'Ana saiu da sala');
+  const src = (await import('node:fs')).readFileSync(new URL('../src/copy/systemLines.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /^\s*import\s/m, 'systemLines.ts não pode ter imports');
+});
+
+test('chaves pendentes: tooltips e rótulos', () => {
+  const t = tooltips.TOOLTIPS;
+  assert.equal(t.logout, 'Sair da conta');
+  assert.equal(t.joinWithMicOn, 'Entrar com microfone ligado');
+  assert.equal(t.joinWithMicOff, 'Entrar com microfone desligado');
+  assert.equal(t.joinWithCameraOn, 'Entrar com câmera ligada');
+  assert.equal(t.joinWithCameraOff, 'Entrar com câmera desligada');
+  const l = labels.LABELS;
+  assert.equal(l.temporaryRoomAria('React'), 'Sala temporária: React');
+  assert.ok(l.temporaryRoomIdle.length > 0);
+  assert.deepEqual([l.dockMic, l.dockCamera, l.dockScreen, l.dockChat, l.dockMore], ['Microfone', 'Câmera', 'Tela', 'Chat', 'Mais']);
+  assert.equal(l.pushToTalkMenuItem, 'Falar só segurando uma tecla');
+  assert.equal(l.micBadgeMuted, 'MUTADO');
+  assert.equal(l.micBadgeUnavailable, 'SEM MIC');
+  assert.equal(l.directShort, 'Direta');
+  assert.equal(l.qualityTarget, 'Qualidade de vídeo');
+  assert.equal(l.changePhoto, 'Trocar foto');
+  assert.equal(l.uploadingPhoto, 'Enviando…');
+  assert.equal(l.joinCallAction, 'Entrar');
+  assert.equal(l.invitePeople, 'Convidar pessoas');
 });

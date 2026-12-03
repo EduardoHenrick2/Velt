@@ -96,6 +96,16 @@ export const TOOLTIPS = {
   dismissTips: 'Dispensar dicas',
   // TextChannelView.tsx:1355
   sendMessage: 'Enviar mensagem',
+
+  // --- Integração (pendentes) ------------------------------------------------
+  // SettingsModal.tsx:567 (aba Identidade) / menu do perfil
+  logout: 'Sair da conta',
+  // RoomCard.tsx:146-151 — preferência de entrada (não muda a chamada ao vivo)
+  joinWithMicOn: 'Entrar com microfone ligado',
+  joinWithMicOff: 'Entrar com microfone desligado',
+  // RoomCard.tsx (botão de câmera ao lado do mic)
+  joinWithCameraOn: 'Entrar com câmera ligada',
+  joinWithCameraOff: 'Entrar com câmera desligada',
 } as const;
 
 export type TooltipKey = keyof typeof TOOLTIPS;
