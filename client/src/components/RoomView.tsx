@@ -1,15 +1,18 @@
 // client/src/components/RoomView.tsx
-import { Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, memo, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import {
   ArrowLeft,
+  Code2,
   LoaderCircle,
   Maximize2,
   Mic,
   MicOff,
   Minimize2,
   MonitorOff,
+  MonitorPlay,
   MonitorUp,
+  PenTool,
   TriangleAlert,
   X,
 } from 'lucide-react';
@@ -22,11 +25,24 @@ import { useSignaling } from '../hooks/useSignaling';
 import { useVoiceActivity } from '../hooks/useVoiceActivity';
 import { useWebRTC } from '../hooks/useWebRTC';
 import { EMPTY_STATS, useWebRTCStats } from '../hooks/useWebRTCStats';
+import {
+  collabReducer,
+  createInitialCollabState,
+  type CollabSessionState,
+} from '../services/collabWorkspace';
 import type { MediaStatus } from '../services/mediaRecovery';
+import {
+  parseCollabPacket,
+  serializeCollabPacket,
+  type CollabMode,
+  type CollabPacket,
+  type CollabStroke,
+} from '../services/peerMesh';
 import { MAX_ROOM_USERS } from '../services/roomLimits';
 import { audioHint } from '../services/screenShare';
 import { loadIceServers } from '../services/webrtcConfig';
 import { useVeltCallStore } from '../store/useVeltCallStore';
+import { veltSwarmBus } from '../swarm';
 import { CloseCode } from '../types/protocol';
 import { ChatComposer } from './chat/ChatComposer';
 import { ChatMessageList } from './chat/ChatMessageList';
@@ -41,6 +57,12 @@ import type { GridParticipant } from './VideoGrid';
 const VideoGrid = lazy(() =>
   import('./VideoGrid').then((mod) => ({ default: mod.VideoGrid })),
 );
+
+const CollabWorkspace = lazy(() =>
+  import('./CollabWorkspace').then((mod) => ({ default: mod.CollabWorkspace })),
+);
+
+type WorkspaceMode = 'stage' | CollabMode;
 
 export interface RoomViewProps {
   room: string;
@@ -324,9 +346,25 @@ export function RoomView({
   onBack,
 }: RoomViewProps) {
   const [peers, setPeers] = useState<Map<string, RemotePeer>>(new Map());
+  const peersRef = useRef(peers);
+  peersRef.current = peers;
   const containerRef = useRef<HTMLDivElement>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [qualityId, setQualityId] = useState<QualityPresetId>('1080p60');
+
+  // Workspace Colaborativo (Whiteboard Infinito, Live Code Sync e Session Replay)
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('stage');
+  const workspaceModeRef = useRef<WorkspaceMode>(workspaceMode);
+  workspaceModeRef.current = workspaceMode;
+  const [hasOpenedCollab, setHasOpenedCollab] = useState(false);
+  const [collabState, dispatchCollab] = useReducer(collabReducer, nickname, (authorName) =>
+    createInitialCollabState({ authorName }),
+  );
+  const collabStateRef = useRef<CollabSessionState>(collabState);
+  collabStateRef.current = collabState;
+  const [previewStrokes, setPreviewStrokes] = useState<Record<string, CollabStroke>>({});
+  const [openCollabPeers, setOpenCollabPeers] = useState<ReadonlySet<string>>(() => new Set());
+  const sendCollabRef = useRef<(raw: string) => number>(() => 0);
 
   const selectedQuality = useMemo(
     () => QUALITY_PRESETS.find((q) => q.id === qualityId) ?? QUALITY_PRESETS[0],
@@ -376,9 +414,11 @@ export function RoomView({
   const signaling = useSignaling({ room, nickname, password, token, enabled: iceReady });
   const { userId } = signaling;
 
-  // Painel lateral recolhível com abas Chat / Participantes.
+  // Painel lateral recolhível com abas Chat / Participantes (recolhido por padrão abaixo de lg).
   const chat = useRoomChat(signaling);
-  const [sidePanelOpen, setSidePanelOpen] = useState(true);
+  const [sidePanelOpen, setSidePanelOpen] = useState(() =>
+    typeof window === 'undefined' ? true : window.innerWidth >= 1024,
+  );
   const [sideTab, setSideTab] = useState<'chat' | 'participants'>('chat');
   const [chatAtBottom, setChatAtBottom] = useState(true);
   const pageVisible = usePageVisible();
@@ -446,6 +486,8 @@ export function RoomView({
     if (previousRoomRef.current === room) return;
     previousRoomRef.current = room;
     stopShare();
+    setOpenCollabPeers(new Set());
+    setPreviewStrokes({});
   }, [room, stopShare]);
 
   const [movedNotice, setMovedNotice] = useState<string | null>(null);
@@ -463,7 +505,7 @@ export function RoomView({
     return () => window.clearTimeout(timer);
   }, [endedBySystem, dismissShareNotice]);
 
-  const { getPeerConnection, retryPeer } = useWebRTC({
+  const { getPeerConnection, retryPeer, sendCollabData } = useWebRTC({
     localStream,
     screenStream,
     signaling,
@@ -497,11 +539,131 @@ export function RoomView({
         next.delete(peerId);
         return next;
       });
+      setOpenCollabPeers((prev) => {
+        if (!prev.has(peerId)) return prev;
+        const next = new Set(prev);
+        next.delete(peerId);
+        return next;
+      });
+      setPreviewStrokes((prev) => {
+        if (!(peerId in prev)) return prev;
+        const next = { ...prev };
+        delete next[peerId];
+        return next;
+      });
+      dispatchCollab({ type: 'PRUNE_PEER', userId: peerId });
     },
     onPeerConnectionStateChange: (peerId, state) => {
       setPeers((prev) => updatePeer(prev, peerId, { connectionState: state }));
     },
+    onCollabOpen: (peerId) => {
+      setOpenCollabPeers((prev) => {
+        if (prev.has(peerId)) return prev;
+        const next = new Set(prev);
+        next.add(peerId);
+        return next;
+      });
+      const current = collabStateRef.current;
+      if (current.dirty || current.strokes.length > 0 || current.notes.length > 0) {
+        sendCollabRef.current(
+          serializeCollabPacket({
+            kind: 'sync:state',
+            strokes: current.strokes,
+            notes: current.notes,
+            code: current.code,
+            language: current.language,
+            version: current.codeVersion,
+            authorName: nickname,
+            ts: Date.now(),
+          }),
+        );
+      }
+      if (workspaceModeRef.current !== 'stage') {
+        sendCollabRef.current(
+          serializeCollabPacket({
+            kind: 'workspace:mode',
+            mode: workspaceModeRef.current,
+            authorName: nickname,
+            ts: Date.now(),
+          }),
+        );
+      }
+    },
+    onCollabData: (peerId, raw) => {
+      const packet = parseCollabPacket(raw);
+      if (!packet) return;
+      const peerNickname =
+        peersRef.current.get(peerId)?.nickname ?? `Participante ${peerId.slice(0, 4)}`;
+
+      if (packet.kind === 'wb:stroke' && packet.preview) {
+        setPreviewStrokes((prev) => ({
+          ...prev,
+          [peerId]: {
+            ...packet.stroke,
+            authorId: peerId,
+            authorName: peerNickname,
+          },
+        }));
+        return;
+      }
+
+      if (packet.kind === 'wb:stroke' || packet.kind === 'wb:clear') {
+        setPreviewStrokes((prev) => {
+          if (packet.kind === 'wb:clear') return {};
+          if (!(peerId in prev)) return prev;
+          const next = { ...prev };
+          delete next[peerId];
+          return next;
+        });
+      }
+
+      dispatchCollab({
+        type: 'APPLY_REMOTE_PACKET',
+        userId: peerId,
+        packet,
+        fallbackName: peerNickname,
+      });
+    },
   });
+  sendCollabRef.current = sendCollabData;
+
+  const sendCollabPacket = useCallback(
+    (packet: CollabPacket): number => sendCollabData(serializeCollabPacket(packet)),
+    [sendCollabData],
+  );
+
+  const switchWorkspaceMode = useCallback(
+    (nextMode: WorkspaceMode): void => {
+      setWorkspaceMode(nextMode);
+      if (nextMode !== 'stage') {
+        setHasOpenedCollab(true);
+        sendCollabPacket({
+          kind: 'workspace:mode',
+          mode: nextMode,
+          authorName: nickname,
+          ts: Date.now(),
+        });
+      }
+      const modeLabel =
+        nextMode === 'stage'
+          ? 'Palco / Mídia'
+          : nextMode === 'whiteboard'
+            ? 'Whiteboard'
+            : 'Live Code';
+      veltSwarmBus.publish(
+        'ui.layout.requested',
+        'AgentUIOrchestrator',
+        `Modo da sala alterado para ${modeLabel}`,
+        {
+          room,
+          workspaceMode: nextMode,
+          focusPanel: 'call',
+          density: nextMode === 'stage' ? 'comfortable' : 'compact',
+        },
+      );
+    },
+    [nickname, room, sendCollabPacket],
+  );
 
   // Aplica o preset de qualidade selecionado aos senders de vídeo ativos.
   useEffect(() => {
@@ -599,6 +761,9 @@ export function RoomView({
   const visibleStripParticipants = participants.slice(0, maxStripVisible);
   const hiddenStripCount = participants.length - visibleStripParticipants.length;
 
+  const remoteInWhiteboard = Object.values(collabState.remoteModes).some((m) => m.mode === 'whiteboard');
+  const remoteInCode = Object.values(collabState.remoteModes).some((m) => m.mode === 'code');
+
   const onSidePanelKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
     if (event.key === 'Escape') {
       event.stopPropagation();
@@ -611,7 +776,7 @@ export function RoomView({
       ref={containerRef}
       className="relative flex h-full min-h-0 flex-col bg-[#070b10] text-[#e6f1f8]"
     >
-      {/* Header compacto da sala com telemetria P2P, seletor de qualidade e tela cheia */}
+      {/* Header compacto da sala com seletor de workspace colaborativo, telemetria P2P e tela cheia */}
       <header className="flex min-h-[3rem] shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#15212e] bg-[#0a1017] px-3 py-1.5 sm:px-4">
         <div className="flex min-w-0 items-center gap-2.5">
           {!focusMode && onBack && (
@@ -646,6 +811,65 @@ export function RoomView({
               </span>
             )}
           </div>
+        </div>
+
+        {/* Alternador de Modo do Palco (Palco / Mídia | Whiteboard | Live Code) orquestrado por AgentUIOrchestrator */}
+        <div
+          role="tablist"
+          aria-label="Modo do espaço da chamada"
+          className="order-3 flex w-full items-center justify-center rounded-xl border border-[#192b3d] bg-[#0c131d] p-0.5 text-[11px] sm:order-none sm:w-auto sm:text-xs"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={workspaceMode === 'stage'}
+            onClick={() => switchWorkspaceMode('stage')}
+            className={cn(
+              'inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 font-medium transition-colors sm:flex-initial',
+              workspaceMode === 'stage'
+                ? 'bg-[#06d6f0] text-[#041016] shadow-[0_0_12px_rgba(6,214,240,0.28)]'
+                : 'text-[#8ba1b8] hover:text-[#e6f1f8]',
+            )}
+          >
+            <MonitorPlay className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Palco / Mídia</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={workspaceMode === 'whiteboard'}
+            onClick={() => switchWorkspaceMode('whiteboard')}
+            className={cn(
+              'relative inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 font-medium transition-colors sm:flex-initial',
+              workspaceMode === 'whiteboard'
+                ? 'bg-[#06d6f0] text-[#041016] shadow-[0_0_12px_rgba(6,214,240,0.28)]'
+                : 'text-[#8ba1b8] hover:text-[#e6f1f8]',
+            )}
+          >
+            <PenTool className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Whiteboard</span>
+            {remoteInWhiteboard && workspaceMode !== 'whiteboard' && (
+              <span className="h-1.5 w-1.5 rounded-full bg-[#06d6f0]" aria-hidden="true" />
+            )}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={workspaceMode === 'code'}
+            onClick={() => switchWorkspaceMode('code')}
+            className={cn(
+              'relative inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 font-medium transition-colors sm:flex-initial',
+              workspaceMode === 'code'
+                ? 'bg-[#06d6f0] text-[#041016] shadow-[0_0_12px_rgba(6,214,240,0.28)]'
+                : 'text-[#8ba1b8] hover:text-[#e6f1f8]',
+            )}
+          >
+            <Code2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Live Code</span>
+            {remoteInCode && workspaceMode !== 'code' && (
+              <span className="h-1.5 w-1.5 rounded-full bg-[#a855f7]" aria-hidden="true" />
+            )}
+          </button>
         </div>
 
         <div className="flex shrink-0 items-center gap-2 text-xs">
@@ -764,22 +988,62 @@ export function RoomView({
 
       {/* Palco principal + Painel lateral recolhível (Chat / Participantes) */}
       <div className="flex min-h-0 flex-1 gap-3 px-4 pb-3 pt-2">
-        <main className="min-h-0 min-w-0 flex-1">
-          <Suspense
-            fallback={
-              <div className="flex h-full items-center justify-center gap-2 rounded-2xl border border-[#192b3d] bg-[#0a111a] text-sm text-[#8ba1b8]" role="status">
-                <LoaderCircle className="h-4 w-4 animate-spin text-[#06d6f0]" aria-hidden="true" />
-                Carregando palco da chamada...
-              </div>
-            }
+        <main className="relative min-h-0 min-w-0 flex-1">
+          <div
+            aria-hidden={workspaceMode !== 'stage'}
+            className={cn(
+              'h-full w-full',
+              workspaceMode !== 'stage' && 'pointer-events-none invisible absolute inset-0 -z-10 opacity-0',
+            )}
           >
-            <VideoGrid
-              participants={participants}
-              localUserId={userId}
-              audioOutputId={audioOutputId}
-              qualityHint={selectedQuality.stageLabel}
-            />
-          </Suspense>
+            <Suspense
+              fallback={
+                <div className="flex h-full items-center justify-center gap-2 rounded-2xl border border-[#192b3d] bg-[#0a111a] text-sm text-[#8ba1b8]" role="status">
+                  <LoaderCircle className="h-4 w-4 animate-spin text-[#06d6f0]" aria-hidden="true" />
+                  Carregando palco da chamada...
+                </div>
+              }
+            >
+              <VideoGrid
+                participants={participants}
+                localUserId={userId}
+                audioOutputId={audioOutputId}
+                qualityHint={selectedQuality.stageLabel}
+              />
+            </Suspense>
+          </div>
+
+          {hasOpenedCollab && (
+            <div
+              aria-hidden={workspaceMode === 'stage'}
+              className={cn(
+                'h-full w-full',
+                workspaceMode === 'stage' && 'pointer-events-none invisible absolute inset-0 -z-10 opacity-0',
+              )}
+            >
+              <Suspense
+                fallback={
+                  <div className="flex h-full items-center justify-center gap-2 rounded-2xl border border-[#192b3d] bg-[#0a111a] text-sm text-[#8ba1b8]" role="status">
+                    <LoaderCircle className="h-4 w-4 animate-spin text-[#06d6f0]" aria-hidden="true" />
+                    Carregando workspace colaborativo...
+                  </div>
+                }
+              >
+                <CollabWorkspace
+                  mode={workspaceMode === 'code' ? 'code' : 'whiteboard'}
+                  onModeChange={(nextCollabMode) => switchWorkspaceMode(nextCollabMode)}
+                  localUserId={userId}
+                  localNickname={nickname}
+                  peerCount={peerCount}
+                  dataChannelOpenCount={openCollabPeers.size}
+                  state={collabState}
+                  dispatch={dispatchCollab}
+                  previewStrokes={previewStrokes}
+                  onSendPacket={sendCollabPacket}
+                />
+              </Suspense>
+            </div>
+          )}
         </main>
 
         {/* Painel Lateral da Chamada (Chat / Participantes) */}

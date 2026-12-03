@@ -3,28 +3,80 @@
 // Tela 1 — Hub do Servidor (wireframe Cyber Ciano):
 // - Banner hero do servidor (ícone, badge verificado/cargo, membros online clicável, descrição, Convidar)
 // - Grid 2 colunas (lg:grid-cols-3):
-//   • Esquerda (2 cols): "Salas de Voz" em cards ao vivo + "Canais de Texto" com preview
+//   • Esquerda (2 cols): "Salas de Voz" + "Salas de Contexto Dinâmico" + "Canais de Texto"
 //   • Direita (1 col): Card destaque "Chamadas P2P de baixa latência" com métricas e CTA rápido
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Archive,
   ArrowRight,
   AudioLines,
+  BookOpen,
   CheckCircle2,
   ChevronDown,
+  Clock,
+  Code2,
+  ExternalLink,
+  Gamepad2,
   Hash,
   Link2,
   LoaderCircle,
   MessageSquare,
+  Music,
+  Pin,
   Play,
+  Plus,
+  RefreshCw,
+  RotateCcw,
   Settings,
+  Sparkles,
+  Utensils,
   Volume2,
+  X,
   Zap,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import {
+  detectTopicFromMessages,
+  isRoomMatchingTags,
+  useContextRooms,
+  useProfileEngine,
+} from '../../swarm';
+import type { ContextRoom, ContextRoomIconKey } from '../../swarm';
 import type { Channel, Member, ServerSummary } from '../../types/api';
+import { Avatar } from '../ui/Avatar';
 import { MemberList } from './MemberList';
 import { RoomCard } from './RoomCard';
 import { serverInitials } from './ServerSidebar';
+
+const CONTEXT_ROOM_ICONS: Record<ContextRoomIconKey, typeof Code2> = {
+  code: Code2,
+  utensils: Utensils,
+  gamepad: Gamepad2,
+  music: Music,
+  sparkles: Sparkles,
+  book: BookOpen,
+};
+
+const QUICK_CONTEXT_TOPICS = [
+  'React Hooks',
+  'Planejamento Jantar',
+  'Jogatina / Squad',
+  'Rust & Systems',
+  'Música & Chill',
+  'Design & UI',
+  'Estudos & Leitura',
+] as const;
+
+function formatCountdownMmSs(remainingMs: number): string {
+  const totalSeconds = Math.max(0, Math.floor(remainingMs / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
+
+function isHttpUrl(value: string): boolean {
+  return /^https?:\/\/\S+$/i.test(value.trim());
+}
 
 export interface ServerHubViewProps {
   server: ServerSummary;
@@ -94,6 +146,91 @@ export function ServerHubView({
   const textChannels = channels.filter((c) => c.type === 'text');
   const primaryVoiceChannel = voiceChannels[0] ?? null;
   const currentUserMember = members.find((m) => m.userId === currentUserId);
+
+  const { profile } = useProfileEngine();
+  const {
+    activeRooms,
+    archivedRooms,
+    archivedCount,
+    spawnContextRoom,
+    morphRoomTopic,
+    touchRoomActivity,
+    joinContextRoom,
+    archiveExpiredRooms,
+    archiveRoom,
+  } = useContextRooms(server.id, members, profile.tags);
+
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [spawnOpen, setSpawnOpen] = useState(false);
+  const [spawnText, setSpawnText] = useState('');
+  const [morphingRoomId, setMorphingRoomId] = useState<string | null>(null);
+  const [morphText, setMorphText] = useState('');
+  const [showArchived, setShowArchived] = useState(false);
+
+  const memberById = useMemo(() => {
+    const map = new Map<string, { userId: string; username: string; avatarUrl: string | null }>();
+    for (const member of members) {
+      map.set(member.userId, member);
+    }
+    if (currentUserId && !map.has(currentUserId)) {
+      map.set(currentUserId, {
+        userId: currentUserId,
+        username: 'Você',
+        avatarUrl: null,
+      });
+    }
+    return map;
+  }, [members, currentUserId]);
+
+  useEffect(() => {
+    if (activeRooms.length === 0) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setNowMs(now);
+      if (activeRooms.some((room) => now >= room.expiresAt)) {
+        archiveExpiredRooms(now);
+      }
+    }, 1_000);
+    return () => window.clearInterval(timer);
+  }, [activeRooms, archiveExpiredRooms]);
+
+  const handleSpawnContextRoom = (rawInput: string): void => {
+    const clean = rawInput.trim();
+    if (!clean) return;
+    const detected = detectTopicFromMessages([{ content: clean }]);
+    const hasUrl = /https?:\/\//i.test(clean);
+    const useDetectedTitle = detected.confidence >= 0.6 && (clean.length > 28 || hasUrl);
+    spawnContextRoom({
+      serverId: server.id,
+      topic: useDetectedTitle ? detected.topic : clean.slice(0, 80),
+      title: useDetectedTitle ? detected.title : clean.slice(0, 80),
+      iconKey: detected.iconKey,
+      keywords: detected.keywords,
+      pinnedNotes: detected.pinnedNotes,
+      messages: [{ content: clean }],
+      creatorUserId: currentUserId,
+    });
+    setNowMs(Date.now());
+    setSpawnText('');
+    setSpawnOpen(false);
+  };
+
+  const handleEnterContextRoom = (room: ContextRoom): void => {
+    joinContextRoom(room.id, currentUserId);
+    setNowMs(Date.now());
+    if (primaryVoiceChannel) {
+      onEnterVoiceDirect(primaryVoiceChannel);
+    }
+  };
+
+  const handleMorphRoom = (roomId: string, rawTopic: string): void => {
+    const clean = rawTopic.trim();
+    if (!clean) return;
+    morphRoomTopic(roomId, clean);
+    setNowMs(Date.now());
+    setMorphText('');
+    setMorphingRoomId(null);
+  };
 
   return (
     <main className="h-full overflow-y-auto p-4 sm:p-5 velt-scroll">
@@ -283,6 +420,194 @@ export function ServerHubView({
                 )}
               </section>
 
+              {/* Salas de Contexto Dinâmico (Feature 1) */}
+              <section aria-label="Salas de Contexto Dinâmico" className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="flex items-center gap-2 text-sm font-semibold text-velt-text-primary">
+                      <Sparkles className="h-4 w-4 text-velt-accent" aria-hidden="true" />
+                      <span>Salas de Contexto Dinâmico</span>
+                    </h2>
+                    <span className="rounded-full border border-[#1a2d3f] bg-[#0c1622] px-2 py-0.5 font-mono text-[11px] text-[#8ba1b8]">
+                      {activeRooms.length} {activeRooms.length === 1 ? 'ativa' : 'ativas'}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {archivedCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowArchived((v) => !v)}
+                        aria-expanded={showArchived}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#1f3144] bg-[#0c1520] px-2.5 py-1.5 text-xs font-medium text-[#9db2c7] transition hover:border-velt-accent/40 hover:text-velt-text-primary"
+                      >
+                        <Archive className="h-3.5 w-3.5 text-[#7e97b0]" aria-hidden="true" />
+                        <span>Arquivadas ({archivedCount})</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setSpawnOpen((v) => !v)}
+                      aria-expanded={spawnOpen}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-velt-accent/40 bg-velt-accent/12 px-3 py-1.5 text-xs font-semibold text-velt-accent transition hover:bg-velt-accent/20"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Nova Sala Efêmera</span>
+                    </button>
+                  </div>
+                </div>
+
+                {spawnOpen && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleSpawnContextRoom(spawnText);
+                    }}
+                    className="space-y-2.5 rounded-2xl border border-velt-accent/35 bg-[#0a1623] p-3.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor={`context-spawn-${server.id}`}
+                        className="text-xs font-semibold text-velt-text-primary"
+                      >
+                        Criar sala efêmera por tema, conversa ou link
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setSpawnOpen(false)}
+                        aria-label="Fechar formulário de nova sala efêmera"
+                        className="rounded-lg p-1 text-[#6d849b] transition hover:text-velt-text-primary"
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <input
+                        id={`context-spawn-${server.id}`}
+                        type="text"
+                        value={spawnText}
+                        onChange={(e) => setSpawnText(e.target.value)}
+                        placeholder="Ex: React Hooks, Planejamento Jantar, https://..."
+                        className="min-w-0 flex-1 rounded-xl border border-[#1d3043] bg-[#070f18] px-3 py-2 text-xs text-velt-text-primary placeholder:text-[#5c7288] focus:border-velt-accent focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!spawnText.trim()}
+                        className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-velt-accent px-4 py-2 text-xs font-bold text-[#041016] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Criar Sala</span>
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] text-[#6d849b]">Sugestões rápidas:</span>
+                      {QUICK_CONTEXT_TOPICS.map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => handleSpawnContextRoom(preset)}
+                          className="rounded-full border border-[#1d3043] bg-[#0e1a28] px-2.5 py-0.5 text-[11px] font-medium text-[#9db2c7] transition hover:border-velt-accent/50 hover:text-velt-accent"
+                        >
+                          + {preset}
+                        </button>
+                      ))}
+                    </div>
+                  </form>
+                )}
+
+                {activeRooms.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-[#1f3347] bg-[#0a131d]/70 p-4 text-xs text-[#8ba1b8]">
+                    <p>
+                      Nenhuma sala efêmera ativa no momento. Crie uma acima ou converse nos canais de texto — o
+                      Swarm detecta tópicos automaticamente e arquiva após <strong className="text-velt-text-primary">10 min</strong> de
+                      inatividade.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {activeRooms.map((room) => (
+                      <ContextRoomCard
+                        key={room.id}
+                        room={room}
+                        nowMs={nowMs}
+                        currentUserId={currentUserId}
+                        profileTags={profile.tags}
+                        memberById={memberById}
+                        hasVoiceChannel={primaryVoiceChannel !== null}
+                        isMorphOpen={morphingRoomId === room.id}
+                        morphText={morphingRoomId === room.id ? morphText : ''}
+                        onMorphTextChange={setMorphText}
+                        onToggleMorph={() => {
+                          setMorphingRoomId((curr) => (curr === room.id ? null : room.id));
+                          setMorphText('');
+                        }}
+                        onApplyMorph={(topic) => handleMorphRoom(room.id, topic)}
+                        onEnter={() => handleEnterContextRoom(room)}
+                        onArchive={() => {
+                          archiveRoom(room.id);
+                          if (morphingRoomId === room.id) setMorphingRoomId(null);
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {showArchived && archivedRooms.length > 0 && (
+                  <div className="space-y-2 rounded-2xl border border-[#19293a] bg-[#081019] p-3.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-[#9db2c7]">
+                        Salas arquivadas ({archivedRooms.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowArchived(false)}
+                        className="text-[11px] text-[#6d849b] hover:text-velt-text-primary"
+                      >
+                        Ocultar
+                      </button>
+                    </div>
+                    <div className="space-y-2">
+                      {archivedRooms.map((room) => {
+                        const Icon = CONTEXT_ROOM_ICONS[room.iconKey] ?? Sparkles;
+                        return (
+                          <div
+                            key={room.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#162433] bg-[#0c1520] px-3 py-2"
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#132233] text-[#7e97b0]">
+                                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                              </span>
+                              <div className="min-w-0">
+                                <div className="truncate text-xs font-semibold text-velt-text-primary">
+                                  {room.title}
+                                </div>
+                                {room.keywords.length > 0 && (
+                                  <div className="truncate text-[11px] text-[#6d849b]">
+                                    {room.keywords.slice(0, 3).map((kw) => `#${kw}`).join(' ')}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                touchRoomActivity(room.id);
+                                setNowMs(Date.now());
+                              }}
+                              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-velt-accent/35 bg-velt-accent/10 px-2.5 py-1 text-[11px] font-semibold text-velt-accent transition hover:bg-velt-accent/20"
+                            >
+                              <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                              <span>Restaurar</span>
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </section>
+
               {/* Canais de Texto */}
               <section aria-label="Canais de Texto" className="space-y-2.5">
                 <div className="flex items-center justify-between">
@@ -396,5 +721,286 @@ export function ServerHubView({
         )}
       </div>
     </main>
+  );
+}
+
+interface ContextRoomMemberSummary {
+  userId: string;
+  username: string;
+  avatarUrl: string | null;
+}
+
+interface ContextRoomCardProps {
+  room: ContextRoom;
+  nowMs: number;
+  currentUserId: string;
+  profileTags: readonly string[];
+  memberById: Map<string, ContextRoomMemberSummary>;
+  hasVoiceChannel: boolean;
+  isMorphOpen: boolean;
+  morphText: string;
+  onMorphTextChange: (value: string) => void;
+  onToggleMorph: () => void;
+  onApplyMorph: (topic: string) => void;
+  onEnter: () => void;
+  onArchive: () => void;
+}
+
+function ContextRoomCard({
+  room,
+  nowMs,
+  currentUserId,
+  profileTags,
+  memberById,
+  hasVoiceChannel,
+  isMorphOpen,
+  morphText,
+  onMorphTextChange,
+  onToggleMorph,
+  onApplyMorph,
+  onEnter,
+  onArchive,
+}: ContextRoomCardProps) {
+  const Icon = CONTEXT_ROOM_ICONS[room.iconKey] ?? Sparkles;
+  const remainingMs = Math.max(0, room.expiresAt - nowMs);
+  const expiringSoon = remainingMs <= 120_000;
+  const matchesProfile = isRoomMatchingTags(room, profileTags);
+  const isUserActive = room.activeParticipantIds.includes(currentUserId);
+
+  const orderedParticipantIds = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const id of [...room.activeParticipantIds, ...room.interestedUserIds]) {
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      list.push(id);
+    }
+    return list;
+  }, [room.activeParticipantIds, room.interestedUserIds]);
+
+  const resolvedMembers = orderedParticipantIds
+    .map((id) => ({
+      id,
+      active: room.activeParticipantIds.includes(id),
+      member: memberById.get(id) ?? {
+        userId: id,
+        username: id === currentUserId ? 'Você' : id.slice(0, 8),
+        avatarUrl: null,
+      },
+    }));
+  const visibleMembers = resolvedMembers.slice(0, 4);
+  const extraMembers = Math.max(0, resolvedMembers.length - visibleMembers.length);
+
+  const morphSuggestions = QUICK_CONTEXT_TOPICS.filter((t) => t !== room.topic).slice(0, 4);
+
+  return (
+    <article
+      aria-label={`Sala de contexto ${room.title}`}
+      className="flex flex-col justify-between gap-3 rounded-2xl border border-[#1d3347] bg-gradient-to-br from-[#0b1824] to-[#09121b] p-4 shadow-[0_0_24px_rgba(6,214,240,0.06)] transition hover:border-velt-accent/50"
+    >
+      <div className="space-y-2.5">
+        {/* Topo: ícone temático, título, match e contador 10-min MM:SS */}
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-velt-accent/35 bg-velt-accent/12 text-velt-accent"
+              aria-hidden="true"
+            >
+              <Icon className="h-5 w-5" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h3 className="truncate text-sm font-semibold text-velt-text-primary" title={room.title}>
+                  {room.title}
+                </h3>
+                {matchesProfile && (
+                  <span className="rounded-full border border-velt-accent/40 bg-velt-accent/12 px-1.5 py-0.5 text-[10px] font-semibold text-velt-accent">
+                    Match perfil
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-[#7e97b0]">
+                {room.activeParticipantIds.length > 0
+                  ? `${room.activeParticipantIds.length} ${room.activeParticipantIds.length === 1 ? 'ativo na sala' : 'ativos na sala'}`
+                  : 'Sala efêmera automática'}
+              </p>
+            </div>
+          </div>
+
+          <span
+            title="Tempo restante antes do auto-arquivamento por inatividade"
+            aria-label={`Auto-arquiva em ${formatCountdownMmSs(remainingMs)}`}
+            className={cn(
+              'inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-0.5 font-mono text-[11px] font-semibold',
+              expiringSoon
+                ? 'border-velt-warning/45 bg-velt-warning/10 text-velt-warning'
+                : 'border-[#1d374c] bg-[#0d1d2b] text-velt-accent',
+            )}
+          >
+            <Clock className="h-3 w-3" aria-hidden="true" />
+            <span>{formatCountdownMmSs(remainingMs)}</span>
+          </span>
+        </div>
+
+        {/* Keywords detectadas */}
+        {room.keywords.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {room.keywords.slice(0, 4).map((kw) => (
+              <span
+                key={kw}
+                className="rounded-full border border-[#1a2c3e] bg-[#0e1a27] px-2 py-0.5 text-[11px] text-[#9db2c7]"
+              >
+                #{kw}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Avatares dos membros interessados / participantes */}
+        {visibleMembers.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {visibleMembers.map(({ id, active, member }) => (
+              <span
+                key={id}
+                className={cn(
+                  'inline-flex max-w-full items-center gap-1.5 rounded-full border py-0.5 pl-0.5 pr-2 text-[11px]',
+                  active
+                    ? 'border-[#22c55e]/40 bg-[#0d2218] text-[#bbf7d0]'
+                    : 'border-[#192b3d] bg-[#0d1722] text-[#9db2c7]',
+                )}
+              >
+                <Avatar
+                  name={member.username}
+                  src={member.avatarUrl}
+                  size={24}
+                  decorative
+                  className="h-5 w-5 border border-[#0b1824]"
+                />
+                <span className="max-w-[96px] truncate">{member.username}</span>
+                {active && <span className="h-1.5 w-1.5 rounded-full bg-velt-success" aria-hidden="true" />}
+              </span>
+            ))}
+            {extraMembers > 0 && (
+              <span className="rounded-full border border-[#192b3d] bg-[#0d1722] px-2 py-0.5 font-mono text-[11px] text-[#7e97b0]">
+                +{extraMembers}
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Notas fixadas e links extraídos */}
+        {room.pinnedNotes.length > 0 && (
+          <div className="space-y-1 rounded-xl border border-[#162738] bg-[#08111a] p-2.5">
+            <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[#6d849b]">
+              <Pin className="h-3 w-3 text-velt-accent" aria-hidden="true" />
+              <span>Notas & Links Fixados</span>
+            </div>
+            <ul className="space-y-1">
+              {room.pinnedNotes.slice(0, 3).map((note) => (
+                <li key={note} className="min-w-0 text-[11px]">
+                  {isHttpUrl(note) ? (
+                    <a
+                      href={note}
+                      target="_blank"
+                      rel="noopener noreferrer nofollow"
+                      className="inline-flex max-w-full items-center gap-1 truncate text-velt-accent hover:underline"
+                    >
+                      <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{note}</span>
+                    </a>
+                  ) : (
+                    <code className="block truncate rounded bg-[#0e1a27] px-1.5 py-0.5 font-mono text-[11px] text-[#cfe2f2]">
+                      {note}
+                    </code>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+
+      {/* Inline Morph (Mudar tema) */}
+      {isMorphOpen && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            onApplyMorph(morphText);
+          }}
+          className="space-y-2 rounded-xl border border-velt-accent/30 bg-[#08121c] p-2.5"
+        >
+          <div className="flex gap-1.5">
+            <input
+              type="text"
+              value={morphText}
+              onChange={(e) => onMorphTextChange(e.target.value)}
+              placeholder="Novo tema (ex: Planejamento Jantar)"
+              aria-label={`Novo tema para ${room.title}`}
+              className="min-w-0 flex-1 rounded-lg border border-[#1d3043] bg-[#070d14] px-2.5 py-1.5 text-xs text-velt-text-primary placeholder:text-[#5c7288] focus:border-velt-accent focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!morphText.trim()}
+              className="shrink-0 rounded-lg bg-velt-accent px-2.5 py-1.5 text-xs font-bold text-[#041016] transition hover:brightness-110 disabled:opacity-45"
+            >
+              Aplicar
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {morphSuggestions.map((topic) => (
+              <button
+                key={topic}
+                type="button"
+                onClick={() => onApplyMorph(topic)}
+                className="rounded-full border border-[#1d3043] bg-[#0d1926] px-2 py-0.5 text-[10px] font-medium text-[#9db2c7] transition hover:border-velt-accent/50 hover:text-velt-accent"
+              >
+                {topic}
+              </button>
+            ))}
+          </div>
+        </form>
+      )}
+
+      {/* Ações do card */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <button
+          type="button"
+          onClick={onEnter}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-velt-accent px-3.5 py-1.5 text-xs font-bold text-[#041016] transition hover:brightness-110"
+        >
+          <Play className="h-3 w-3 fill-current" aria-hidden="true" />
+          <span>
+            {hasVoiceChannel ? (isUserActive ? 'Voltar à call' : 'Entrar') : isUserActive ? 'Na sala' : 'Entrar'}
+          </span>
+        </button>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onToggleMorph}
+            aria-expanded={isMorphOpen}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition',
+              isMorphOpen
+                ? 'border-velt-accent/60 bg-velt-accent/15 text-velt-accent'
+                : 'border-[#203448] bg-[#0f1b28] text-[#9db2c7] hover:border-velt-accent/40 hover:text-velt-text-primary',
+            )}
+          >
+            <RefreshCw className="h-3 w-3" aria-hidden="true" />
+            <span>Mudar tema</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onArchive}
+            aria-label={`Arquivar sala ${room.title}`}
+            className="inline-flex items-center gap-1 rounded-xl border border-[#203448] bg-[#0f1b28] px-2.5 py-1.5 text-xs font-medium text-[#8ba1b8] transition hover:border-velt-warning/40 hover:text-velt-warning"
+          >
+            <Archive className="h-3 w-3" aria-hidden="true" />
+            <span>Arquivar</span>
+          </button>
+        </div>
+      </div>
+    </article>
   );
 }

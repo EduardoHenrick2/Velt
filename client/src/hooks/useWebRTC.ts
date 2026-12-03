@@ -5,10 +5,18 @@
 // eventos. Negociação, ICE e qualidade vivem em services/peerMesh.ts.
 import { useCallback, useEffect, useRef } from 'react';
 
-import { createPeerMesh, type PeerMesh } from '@/services/peerMesh';
+import {
+  createPeerMesh,
+  parseCollabPacket,
+  serializeCollabPacket,
+  type CollabPacket,
+  type PeerMesh,
+} from '@/services/peerMesh';
 import type { MediaStatus } from '@/services/mediaRecovery';
 
 import type { SignalingApi } from './useSignaling';
+
+export { parseCollabPacket, serializeCollabPacket, type CollabPacket };
 
 export interface UseWebRTCProps {
   /** Stream local (câmera/mic). Pode ser null: o peer só recebe. Trocar o stream renegocia. */
@@ -40,6 +48,10 @@ export interface UseWebRTCProps {
    * (tentativa `attempt` de `maxAttempts`) ou failed (desistiu).
    */
   onPeerMediaStatusChange?: (userId: string, status: MediaStatus, attempt: number, maxAttempts: number) => void;
+  /** Dados colaborativos recebidos pelo DataChannel 'velt-collab'. */
+  onCollabData?: (userId: string, raw: string) => void;
+  /** O DataChannel 'velt-collab' de um peer abriu. */
+  onCollabOpen?: (userId: string) => void;
 }
 
 export interface UseWebRTCResult {
@@ -47,6 +59,8 @@ export interface UseWebRTCResult {
   getPeerConnection: (userId: string) => RTCPeerConnection | null;
   /** Nova rodada de recuperação para um peer em falha (botão "Tentar de novo"). */
   retryPeer: (userId: string) => void;
+  /** Envia payload colaborativo para todos os peers com DataChannel aberto. */
+  sendCollabData: (raw: string) => number;
 }
 
 /**
@@ -71,6 +85,8 @@ export function useWebRTC({
   onPeerSwitched,
   onPeerConnectionStateChange,
   onPeerMediaStatusChange,
+  onCollabData,
+  onCollabOpen,
 }: UseWebRTCProps): UseWebRTCResult {
   const { sendSignal, subscribe, subscribeOpen, subscribeSwitch, getUserId } = signaling;
 
@@ -92,6 +108,8 @@ export function useWebRTC({
     onPeerSwitched,
     onPeerConnectionStateChange,
     onPeerMediaStatusChange,
+    onCollabData,
+    onCollabOpen,
   });
   useEffect(() => {
     callbacksRef.current = {
@@ -102,6 +120,8 @@ export function useWebRTC({
       onPeerSwitched,
       onPeerConnectionStateChange,
       onPeerMediaStatusChange,
+      onCollabData,
+      onCollabOpen,
     };
   });
 
@@ -112,6 +132,10 @@ export function useWebRTC({
 
   const retryPeer = useCallback((userId: string): void => {
     meshRef.current?.retryPeer(userId);
+  }, []);
+
+  const sendCollabData = useCallback((raw: string): number => {
+    return meshRef.current?.sendCollabData(raw) ?? 0;
   }, []);
 
   // A malha e as assinaturas. Depende só de funções estáveis do useSignaling,
@@ -150,5 +174,5 @@ export function useWebRTC({
     meshRef.current?.setLocalMedia(localStream, screenStream);
   }, [localStream, screenStream]);
 
-  return { getPeerConnection, retryPeer };
+  return { getPeerConnection, retryPeer, sendCollabData };
 }

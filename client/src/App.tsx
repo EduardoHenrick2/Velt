@@ -51,6 +51,7 @@ import { browserStorage, loadLobbyPrefs, saveLobbyPrefs } from './services/lobby
 import type { LobbyPrefs } from './services/lobbyPrefs';
 import { isTransmitting, pttAriaKey, pttKeyLabel, pttVisualState } from './services/pushToTalk';
 import { useVeltCallStore } from './store/useVeltCallStore';
+import { useUsageInsights } from './swarm';
 import type { Channel } from './types/api';
 
 /** Campo de preferência de cada dispositivo. */
@@ -145,6 +146,23 @@ export function App() {
   const [devicesOpen, setDevicesOpen] = useState(false);
   const [audioOutputId, setAudioOutputId] = useState<string | null>(prefs.audioOutputId);
   const [audioTestOpen, setAudioTestOpen] = useState(false);
+  const [hasAudioTested, setHasAudioTested] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('velt.audio_tested.v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleOpenAudioTest = useCallback((): void => {
+    setAudioTestOpen(true);
+    setHasAudioTested(true);
+    try {
+      window.localStorage.setItem('velt.audio_tested.v1', '1');
+    } catch {
+      // Storage indisponível.
+    }
+  }, []);
 
   const media = useVeltMedia();
   const { stop, toggleMic, toggleCam, switchDevice, setTransmitGate, setMic, setCamera, preferDevice } = media;
@@ -350,10 +368,12 @@ export function App() {
           ? 'channel'
           : 'server';
 
+  const callActive = session !== null && localStream !== null;
+  const usageInsights = useUsageInsights(Boolean(user && token) && callActive);
+
   if (!user || !token) return null;
 
   const canInvite = selectedServer?.role === 'owner' || selectedServer?.role === 'admin';
-  const callActive = session !== null && localStream !== null;
   const viewingCall = callActive && callExpanded;
 
   const currentDevices: CurrentDevices = {
@@ -450,6 +470,8 @@ export function App() {
               onOpenSettings={() => setSettingsOpen(true)}
               mobileOpen={mobileSidebarOpen}
               onCloseMobile={() => setMobileSidebarOpen(false)}
+              selectedServerChannels={channels ?? []}
+              serverOnlineCount={onlineMembers.length}
             />
           )}
 
@@ -463,9 +485,16 @@ export function App() {
                     channels={channels ?? []}
                     members={onlineMembers}
                     callChannelId={session?.channelId ?? null}
+                    callServerId={session?.serverId ?? null}
                     micOn={prefs.micOn}
                     camOn={prefs.camOn}
                     canInvite={canInvite}
+                    user={user}
+                    presenceConnected={presenceConnected}
+                    isDesktop={desktop.isDesktop}
+                    pttMode={ptt.mode}
+                    hasAudioTested={hasAudioTested}
+                    usageInsights={usageInsights}
                     onToggleMic={() => updatePrefs({ micOn: !prefs.micOn })}
                     onToggleCam={() => updatePrefs({ camOn: !prefs.camOn })}
                     onSelectChannel={handleSelectChannel}
@@ -473,6 +502,8 @@ export function App() {
                     onCreateServer={() => setCreateOpen(true)}
                     onInvite={canInvite ? () => setInviteOpen(true) : undefined}
                     onOpenFriends={() => setViewMode('friends')}
+                    onOpenAudioTest={!session ? handleOpenAudioTest : undefined}
+                    onOpenSettings={() => setSettingsOpen(true)}
                   />
                 ) : effectiveView === 'friends' ? (
                   <FriendsView
@@ -484,6 +515,11 @@ export function App() {
                     }}
                     addFriendOpen={addFriendOpen}
                     onAddFriendOpenChange={setAddFriendOpen}
+                    servers={servers ?? []}
+                    onSelectServer={handleSelectServer}
+                    onInviteToServer={canInvite ? () => setInviteOpen(true) : undefined}
+                    callChannelId={session?.channelId ?? null}
+                    canInvite={canInvite}
                   />
                 ) : !selectedServer ? (
                   <main className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
@@ -516,9 +552,11 @@ export function App() {
                     server={selectedServer}
                     voiceChannels={voiceChannels}
                     callChannelId={session?.channelId ?? null}
+                    members={onlineMembers}
                     onlineCount={onlineMembers.length}
                     voiceParticipantCount={session ? 1 : 0}
                     onOpenSearch={() => setSearchOpen(true)}
+                    onOpenSettings={() => setSettingsOpen(true)}
                     onBackToServer={() => {
                       setViewMode('server');
                       navigate(`/app/${selectedServer.id}`);
@@ -545,7 +583,7 @@ export function App() {
                     onToggleCam={() => updatePrefs({ camOn: !prefs.camOn })}
                     onEnterVoiceDirect={handleEnterVoiceDirect}
                     onOpenTextChannel={handleOpenTextChannel}
-                    onOpenAudioTest={!session ? () => setAudioTestOpen(true) : undefined}
+                    onOpenAudioTest={!session ? handleOpenAudioTest : undefined}
                     onOpenSettings={() => setSettingsOpen(true)}
                     onInvite={canInvite ? () => setInviteOpen(true) : undefined}
                   />
@@ -650,7 +688,7 @@ export function App() {
         onUpdatePrefs={updatePrefs}
         onDeviceChange={handleDevicePrefChange}
         stream={localStream}
-        onOpenAudioTest={!session ? () => setAudioTestOpen(true) : undefined}
+        onOpenAudioTest={!session ? handleOpenAudioTest : undefined}
         ptt={{
           mode: ptt.mode,
           onModeChange: ptt.setMode,

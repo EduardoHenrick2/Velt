@@ -37,6 +37,382 @@ import {
   type SignalMessage,
 } from '@/types/protocol';
 
+// ---------------------------------------------------------------------------
+// Pacotes colaborativos via WebRTC DataChannel ('velt-collab')
+// ---------------------------------------------------------------------------
+
+export interface CollabPoint {
+  x: number;
+  y: number;
+}
+
+export type CollabTool = 'pen' | 'rect' | 'highlight';
+export type CollabMode = 'whiteboard' | 'code';
+export type CollabLanguage = 'typescript' | 'go' | 'rust' | 'python';
+
+export interface CollabStroke {
+  id: string;
+  authorId: string;
+  authorName: string;
+  tool: CollabTool;
+  color: string;
+  width: number;
+  points: CollabPoint[];
+  createdAt: number;
+}
+
+export interface CollabStickyNote {
+  id: string;
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  authorId: string;
+  authorName: string;
+  updatedAt: number;
+}
+
+export type CollabPacket =
+  | {
+      kind: 'wb:stroke';
+      stroke: CollabStroke;
+      preview?: boolean;
+      ts: number;
+    }
+  | {
+      kind: 'wb:undo';
+      strokeId: string;
+      authorName: string;
+      ts: number;
+    }
+  | {
+      kind: 'wb:clear';
+      authorName: string;
+      ts: number;
+    }
+  | {
+      kind: 'note:add';
+      note: CollabStickyNote;
+      ts: number;
+    }
+  | {
+      kind: 'note:move';
+      noteId: string;
+      x: number;
+      y: number;
+      authorName: string;
+      ts: number;
+    }
+  | {
+      kind: 'note:update';
+      noteId: string;
+      text: string;
+      authorName: string;
+      ts: number;
+    }
+  | {
+      kind: 'note:delete';
+      noteId: string;
+      authorName: string;
+      ts: number;
+    }
+  | {
+      kind: 'code:full';
+      code: string;
+      language: CollabLanguage;
+      authorName: string;
+      version: number;
+      ts: number;
+    }
+  | {
+      kind: 'code:patch';
+      from: number;
+      to: number;
+      insert: string;
+      language?: CollabLanguage;
+      authorName: string;
+      version: number;
+      ts: number;
+    }
+  | {
+      kind: 'code:cursor';
+      line: number;
+      col: number;
+      authorName: string;
+      color?: string;
+      ts: number;
+    }
+  | {
+      kind: 'workspace:mode';
+      mode: CollabMode;
+      authorName: string;
+      ts: number;
+    }
+  | {
+      kind: 'sync:state';
+      strokes: CollabStroke[];
+      notes: CollabStickyNote[];
+      code: string;
+      language: CollabLanguage;
+      version: number;
+      authorName: string;
+      ts: number;
+    };
+
+const VALID_TOOLS: readonly CollabTool[] = ['pen', 'rect', 'highlight'];
+const VALID_MODES: readonly CollabMode[] = ['whiteboard', 'code'];
+const VALID_LANGUAGES: readonly CollabLanguage[] = ['typescript', 'go', 'rust', 'python'];
+const MAX_COLLAB_POINTS = 2_000;
+const MAX_COLLAB_ITEMS = 400;
+const MAX_CODE_CHARS = 120_000;
+const MAX_NOTE_CHARS = 2_000;
+
+function isObjRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isFiniteNum(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isNonEmptyStr(value: unknown, maxLen = 128): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= maxLen;
+}
+
+function parsePoint(value: unknown): CollabPoint | null {
+  if (!isObjRecord(value) || !isFiniteNum(value.x) || !isFiniteNum(value.y)) return null;
+  return { x: value.x, y: value.y };
+}
+
+function parseStroke(value: unknown): CollabStroke | null {
+  if (!isObjRecord(value)) return null;
+  if (!isNonEmptyStr(value.id, 128) || !isNonEmptyStr(value.authorId, 128)) return null;
+  if (!isNonEmptyStr(value.authorName, 128) || !isNonEmptyStr(value.color, 32)) return null;
+  if (typeof value.tool !== 'string' || !(VALID_TOOLS as readonly string[]).includes(value.tool)) return null;
+  if (!isFiniteNum(value.width) || value.width <= 0 || value.width > 64) return null;
+  if (!isFiniteNum(value.createdAt) || !Array.isArray(value.points) || value.points.length === 0) return null;
+  const points: CollabPoint[] = [];
+  for (const rawPoint of value.points.slice(0, MAX_COLLAB_POINTS)) {
+    const pt = parsePoint(rawPoint);
+    if (!pt) return null;
+    points.push(pt);
+  }
+  return {
+    id: value.id,
+    authorId: value.authorId,
+    authorName: value.authorName,
+    tool: value.tool as CollabTool,
+    color: value.color,
+    width: value.width,
+    points,
+    createdAt: value.createdAt,
+  };
+}
+
+function parseNote(value: unknown): CollabStickyNote | null {
+  if (!isObjRecord(value)) return null;
+  if (!isNonEmptyStr(value.id, 128) || !isNonEmptyStr(value.authorId, 128)) return null;
+  if (!isNonEmptyStr(value.authorName, 128) || !isNonEmptyStr(value.color, 32)) return null;
+  if (!isFiniteNum(value.x) || !isFiniteNum(value.y) || !isFiniteNum(value.updatedAt)) return null;
+  if (typeof value.text !== 'string' || value.text.length > MAX_NOTE_CHARS) return null;
+  return {
+    id: value.id,
+    x: value.x,
+    y: value.y,
+    text: value.text,
+    color: value.color,
+    authorId: value.authorId,
+    authorName: value.authorName,
+    updatedAt: value.updatedAt,
+  };
+}
+
+/** Serializa um pacote colaborativo para envio no DataChannel. */
+export function serializeCollabPacket(packet: CollabPacket): string {
+  return JSON.stringify(packet);
+}
+
+/** Valida e decodifica um pacote colaborativo recebido via WebRTC DataChannel. */
+export function parseCollabPacket(raw: string): CollabPacket | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isObjRecord(parsed) || typeof parsed.kind !== 'string' || !isFiniteNum(parsed.ts)) {
+    return null;
+  }
+  const ts = parsed.ts;
+
+  switch (parsed.kind) {
+    case 'wb:stroke': {
+      const stroke = parseStroke(parsed.stroke);
+      if (!stroke) return null;
+      return parsed.preview === true
+        ? { kind: 'wb:stroke', stroke, preview: true, ts }
+        : { kind: 'wb:stroke', stroke, ts };
+    }
+    case 'wb:undo': {
+      if (!isNonEmptyStr(parsed.strokeId, 128) || !isNonEmptyStr(parsed.authorName, 128)) return null;
+      return { kind: 'wb:undo', strokeId: parsed.strokeId, authorName: parsed.authorName, ts };
+    }
+    case 'wb:clear': {
+      if (!isNonEmptyStr(parsed.authorName, 128)) return null;
+      return { kind: 'wb:clear', authorName: parsed.authorName, ts };
+    }
+    case 'note:add': {
+      const note = parseNote(parsed.note);
+      if (!note) return null;
+      return { kind: 'note:add', note, ts };
+    }
+    case 'note:move': {
+      if (
+        !isNonEmptyStr(parsed.noteId, 128) ||
+        !isFiniteNum(parsed.x) ||
+        !isFiniteNum(parsed.y) ||
+        !isNonEmptyStr(parsed.authorName, 128)
+      ) {
+        return null;
+      }
+      return { kind: 'note:move', noteId: parsed.noteId, x: parsed.x, y: parsed.y, authorName: parsed.authorName, ts };
+    }
+    case 'note:update': {
+      if (
+        !isNonEmptyStr(parsed.noteId, 128) ||
+        typeof parsed.text !== 'string' ||
+        parsed.text.length > MAX_NOTE_CHARS ||
+        !isNonEmptyStr(parsed.authorName, 128)
+      ) {
+        return null;
+      }
+      return { kind: 'note:update', noteId: parsed.noteId, text: parsed.text, authorName: parsed.authorName, ts };
+    }
+    case 'note:delete': {
+      if (!isNonEmptyStr(parsed.noteId, 128) || !isNonEmptyStr(parsed.authorName, 128)) return null;
+      return { kind: 'note:delete', noteId: parsed.noteId, authorName: parsed.authorName, ts };
+    }
+    case 'code:full': {
+      if (
+        typeof parsed.code !== 'string' ||
+        parsed.code.length > MAX_CODE_CHARS ||
+        typeof parsed.language !== 'string' ||
+        !(VALID_LANGUAGES as readonly string[]).includes(parsed.language) ||
+        !isNonEmptyStr(parsed.authorName, 128) ||
+        !isFiniteNum(parsed.version)
+      ) {
+        return null;
+      }
+      return {
+        kind: 'code:full',
+        code: parsed.code,
+        language: parsed.language as CollabLanguage,
+        authorName: parsed.authorName,
+        version: parsed.version,
+        ts,
+      };
+    }
+    case 'code:patch': {
+      if (
+        !isFiniteNum(parsed.from) ||
+        !isFiniteNum(parsed.to) ||
+        parsed.from < 0 ||
+        parsed.to < parsed.from ||
+        typeof parsed.insert !== 'string' ||
+        parsed.insert.length > MAX_CODE_CHARS ||
+        !isNonEmptyStr(parsed.authorName, 128) ||
+        !isFiniteNum(parsed.version)
+      ) {
+        return null;
+      }
+      if (
+        parsed.language !== undefined &&
+        (typeof parsed.language !== 'string' || !(VALID_LANGUAGES as readonly string[]).includes(parsed.language))
+      ) {
+        return null;
+      }
+      return {
+        kind: 'code:patch',
+        from: parsed.from,
+        to: parsed.to,
+        insert: parsed.insert,
+        ...(parsed.language !== undefined ? { language: parsed.language as CollabLanguage } : {}),
+        authorName: parsed.authorName,
+        version: parsed.version,
+        ts,
+      };
+    }
+    case 'code:cursor': {
+      if (
+        !isFiniteNum(parsed.line) ||
+        !isFiniteNum(parsed.col) ||
+        parsed.line < 1 ||
+        parsed.col < 1 ||
+        !isNonEmptyStr(parsed.authorName, 128)
+      ) {
+        return null;
+      }
+      return {
+        kind: 'code:cursor',
+        line: Math.floor(parsed.line),
+        col: Math.floor(parsed.col),
+        authorName: parsed.authorName,
+        ...(isNonEmptyStr(parsed.color, 32) ? { color: parsed.color } : {}),
+        ts,
+      };
+    }
+    case 'workspace:mode': {
+      if (
+        typeof parsed.mode !== 'string' ||
+        !(VALID_MODES as readonly string[]).includes(parsed.mode) ||
+        !isNonEmptyStr(parsed.authorName, 128)
+      ) {
+        return null;
+      }
+      return {
+        kind: 'workspace:mode',
+        mode: parsed.mode as CollabMode,
+        authorName: parsed.authorName,
+        ts,
+      };
+    }
+    case 'sync:state': {
+      if (
+        !Array.isArray(parsed.strokes) ||
+        !Array.isArray(parsed.notes) ||
+        typeof parsed.code !== 'string' ||
+        parsed.code.length > MAX_CODE_CHARS ||
+        typeof parsed.language !== 'string' ||
+        !(VALID_LANGUAGES as readonly string[]).includes(parsed.language) ||
+        !isNonEmptyStr(parsed.authorName, 128) ||
+        !isFiniteNum(parsed.version)
+      ) {
+        return null;
+      }
+      const strokes = parsed.strokes
+        .slice(0, MAX_COLLAB_ITEMS)
+        .map(parseStroke)
+        .filter((s): s is CollabStroke => s !== null);
+      const notes = parsed.notes
+        .slice(0, MAX_COLLAB_ITEMS)
+        .map(parseNote)
+        .filter((n): n is CollabStickyNote => n !== null);
+      return {
+        kind: 'sync:state',
+        strokes,
+        notes,
+        code: parsed.code,
+        language: parsed.language as CollabLanguage,
+        version: parsed.version,
+        authorName: parsed.authorName,
+        ts,
+      };
+    }
+    default:
+      return null;
+  }
+}
+
 /** Eventos da malha para a interface. */
 export interface PeerMeshCallbacks {
   /** Chegou (ou mudou) o stream de câmera/microfone de um peer. */
@@ -53,6 +429,10 @@ export interface PeerMeshCallbacks {
   onPeerConnectionStateChange?: (userId: string, state: RTCPeerConnectionState) => void;
   /** Estado da mídia de cada peer, com a recuperação automática (services/mediaRecovery.ts). */
   onPeerMediaStatusChange?: (userId: string, status: MediaStatus, attempt: number, maxAttempts: number) => void;
+  /** Dados colaborativos recebidos pelo DataChannel 'velt-collab'. */
+  onCollabData?: (userId: string, raw: string) => void;
+  /** O DataChannel 'velt-collab' de um peer abriu. */
+  onCollabOpen?: (userId: string) => void;
 }
 
 export interface PeerMeshDeps {
@@ -82,11 +462,15 @@ export interface PeerMesh {
   closeAll: (notify: boolean) => void;
   getPeerConnection: (userId: string) => RTCPeerConnection | null;
   retryPeer: (userId: string) => void;
+  /** Envia payload colaborativo em todos os DataChannels 'velt-collab' abertos. */
+  sendCollabData: (raw: string) => number;
 }
 /** Estado de negociação de um peer ("perfect negotiation", MDN). */
 interface PeerEntry {
   id: string;
   pc: RTCPeerConnection;
+  /** DataChannel negociado para Whiteboard, Live Code e Cursor sync. */
+  collabChannel: RTCDataChannel | null;
   /** O peer "educado" desfaz a própria oferta quando há colisão; o outro ignora a oferta recebida. */
   polite: boolean;
   makingOffer: boolean;
@@ -320,6 +704,16 @@ export function createPeerMesh(
     if (!entry) return;
     peers.delete(id);
     entry.recovery.dispose(); // cancela tentativas pendentes deste peer
+    if (entry.collabChannel) {
+      entry.collabChannel.onopen = null;
+      entry.collabChannel.onclose = null;
+      entry.collabChannel.onerror = null;
+      entry.collabChannel.onmessage = null;
+      if (typeof entry.collabChannel.close === 'function') {
+        entry.collabChannel.close();
+      }
+      entry.collabChannel = null;
+    }
     const { pc } = entry;
     pc.ontrack = null;
     pc.onicecandidate = null;
@@ -338,6 +732,7 @@ export function createPeerMesh(
 
   const negotiate = async (entry: PeerEntry): Promise<void> => {
     const { pc, id } = entry;
+    if (pc.signalingState !== 'stable') return;
     try {
       entry.makingOffer = true;
       await pc.setLocalDescription(); // gera a offer implicitamente
@@ -382,6 +777,19 @@ export function createPeerMesh(
       }
     });
 
+    let collabChannel: RTCDataChannel | null = null;
+    if (typeof pc.createDataChannel === 'function') {
+      try {
+        collabChannel = pc.createDataChannel('velt-collab', {
+          negotiated: true,
+          id: 0,
+          ordered: true,
+        });
+      } catch (error) {
+        console.warn(`[Velt] WebRTC: could not create collab DataChannel for ${id}`, error);
+      }
+    }
+
     const polite = getUserId() < id;
 
     /**
@@ -408,6 +816,7 @@ export function createPeerMesh(
     const entry: PeerEntry = {
       id,
       pc,
+      collabChannel,
       makingOffer: false,
       ignoreOffer: false,
       settingRemoteAnswer: false,
@@ -437,6 +846,24 @@ export function createPeerMesh(
       ),
     };
     peers.set(id, entry);
+
+    if (collabChannel) {
+      collabChannel.onopen = () => {
+        if (!isCurrent(entry)) return;
+        debugLog(`[Velt] WebRTC: collab DataChannel open with ${id}`);
+        deps.callbacks().onCollabOpen?.(id);
+      };
+      collabChannel.onmessage = (event: MessageEvent) => {
+        if (!isCurrent(entry)) return;
+        if (typeof event.data === 'string') {
+          deps.callbacks().onCollabData?.(id, event.data);
+        }
+      };
+      collabChannel.onerror = (event: Event) => {
+        if (!isCurrent(entry)) return;
+        console.warn(`[Velt] WebRTC: collab DataChannel error with ${id}`, event);
+      };
+    }
 
     pc.onicecandidate = (event) => {
       const candidate = event.candidate;
@@ -640,11 +1067,27 @@ export function createPeerMesh(
     }
   };
 
+  const sendCollabData = (raw: string): number => {
+    let sent = 0;
+    for (const entry of peers.values()) {
+      const channel = entry.collabChannel;
+      if (!channel || channel.readyState !== 'open') continue;
+      try {
+        channel.send(raw);
+        sent += 1;
+      } catch (error) {
+        console.warn(`[Velt] WebRTC: failed sending collab data to ${entry.id}`, error);
+      }
+    }
+    return sent;
+  };
+
   return {
     handleSignal: onSignal,
     setLocalMedia,
     closeAll: closeAllPeers,
     getPeerConnection: (userId) => peers.get(userId)?.pc ?? null,
     retryPeer: (userId) => peers.get(userId)?.recovery.retry(),
+    sendCollabData,
   };
 }
