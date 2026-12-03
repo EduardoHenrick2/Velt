@@ -465,3 +465,27 @@ test('nenhum TODO(copy) sobrando em src', async () => {
   );
   assert.deepEqual(pending, []);
 });
+
+// --- T23: sugestões do assistente (src/swarm) sem jargão --------------------
+
+test('T23: textos de src/swarm sem P2P/Swarm/peers/malha/efêmero', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const dir = fileURLToPath(new URL('../src/swarm/', import.meta.url));
+  const literal = /(['"`])((?:(?!\1).)*)\1/g;
+  const bad = /\b(P2P|Swarm|TL;DR|DataChannel|WebRTC|peers?|mesh|malha|sinaliza\w*)\b|ef[êe]mer/i;
+  for (const name of readdirSync(dir).filter((f) => /\.tsx?$/.test(f))) {
+    readFileSync(join(dir, name), 'utf8').split(/\r?\n/).forEach((line, i) => {
+      const code = line.trim();
+      if (/^(\/\/|\*|\/\*|import\b|\} from|export \{)/.test(code) || /console\.\w+\(/.test(code)) return;
+      for (const m of code.matchAll(literal)) {
+        const text = m[2].replace(/\$\{[^}]*\}/g, ' ').trim();
+        // ids/chaves técnicos: sem espaço, minúsculas, pontos ou hífens (ex.: 'swarm-', 'velt.swarm.v1')
+        const bare = m[2].replace(/\$\{[^}]*\}/g, '');
+        if (/^[a-z0-9_.:\/-]*$/.test(bare) || !/\s/.test(text)) continue;
+        assert.doesNotMatch(text, bad, `swarm/${name}:${i + 1}: "${text}"`);
+      }
+    });
+  }
+});

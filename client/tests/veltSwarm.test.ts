@@ -950,7 +950,7 @@ test('serendipityEngine: pareamentos complementares, Random Coffee e persistênc
   const storage = memoryStorage();
   const coffee1 = swarm.generateRandomCoffeeEvent(currentUser, profilePrefs, friends, 0, 1000);
   const coffee2 = swarm.generateRandomCoffeeEvent(currentUser, profilePrefs, friends, 1, 2000);
-  assert.equal(coffee1.title, 'Café Aleatório do Swarm');
+  assert.equal(coffee1.title, 'Café Aleatório do Velt');
   assert.equal(coffee1.participants.length, 3);
   assert.equal(coffee1.participants[0].id, 'u-self');
   assert.notEqual(coffee1.topic, coffee2.topic);
@@ -1046,5 +1046,5 @@ test('sync-v2: novos hooks renderizam no SSR e sincronizam storage + bus sem err
   }
 
   const html = renderToStaticMarkup(createElement(NextLevelSwarmHarness));
-  assert.equal(html, '<div>ghost_selective|1|1|1|Café Aleatório do Swarm</div>');
+  assert.equal(html, '<div>ghost_selective|1|1|1|Café Aleatório do Velt</div>');
 });

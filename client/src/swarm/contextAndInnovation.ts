@@ -69,7 +69,7 @@ export function getContextSnapshot(input: ContextSnapshotInput): ContextSnapshot
   let modeLabel: string;
   if (input.inCall) {
     if (isLateNight) modeLabel = 'Modo Noturno • Baixa Latência';
-    else modeLabel = input.isDesktop ? 'Sessão Gamer' : 'Em Chamada • P2P Direto';
+    else modeLabel = input.isDesktop ? 'Sessão Gamer' : 'Em Chamada • Conexão direta';
   } else if (input.serverCount === 0) {
     modeLabel = 'Modo Foco';
   } else if (isLateNight) {
@@ -88,7 +88,7 @@ export function getContextSnapshot(input: ContextSnapshotInput): ContextSnapshot
   } else if (input.inCall) {
     suggestedFocus = input.isDesktop
       ? 'Atalhos globais e captura 1080p60 prontos para sua sessão.'
-      : 'Chamada P2P ativa com áudio priorizado.';
+      : 'Chamada em andamento com o áudio em primeiro lugar.'; // copy (T23): HomeOverview
   } else if (input.onlineCount > 0) {
     const noun = input.onlineCount === 1 ? 'pessoa online' : 'pessoas online';
     suggestedFocus = `${input.onlineCount} ${noun} agora — entre em uma sala de voz com 1 clique.`;
@@ -266,20 +266,20 @@ export function computeQualityRecommendation(
     modeBadge = `Manual ${input.adaptiveQuality}`;
     reason =
       peers >= 2 && PRESET_MAX_MBPS[input.adaptiveQuality] > meshBudgetMbps
-        ? `Preset ${input.adaptiveQuality} limitado a ${maxBitrateMbps} Mbps pela malha com ${peers} peers.`
-        : `Qualidade fixada em ${resolutionLabel} (${maxBitrateMbps} Mbps por peer).`;
+        ? `Qualidade ${input.adaptiveQuality} limitada a ${maxBitrateMbps} Mbps porque há ${peers} pessoas na chamada.`
+        : `Qualidade fixada em ${resolutionLabel} (${maxBitrateMbps} Mbps por pessoa).`;
   } else if (input.qualityPriority === 'stability') {
     modeBadge = 'Estabilidade';
-    reason = `Prioridade de estabilidade: margem extra reservada (${maxBitrateMbps} Mbps por peer).`;
+    reason = `Prioridade de estabilidade: margem extra reservada (${maxBitrateMbps} Mbps por pessoa).`;
   } else if (peers >= 4) {
-    modeBadge = 'Malha P2P';
-    reason = `Malha com ${peers} peers: teto de ${maxBitrateMbps} Mbps por peer evita saturação de upload.`;
+    modeBadge = 'Chamada em grupo'; // copy (T23): HomeOverview
+    reason = `${peers} pessoas na chamada: até ${maxBitrateMbps} Mbps por pessoa para sua internet dar conta.`;
   } else if (peers >= 2) {
-    modeBadge = 'Adaptativo P2P';
-    reason = `Malha com ${peers} peers: equilibrado em ${resolutionLabel} (${maxBitrateMbps} Mbps/peer).`;
+    modeBadge = 'Adaptativo';
+    reason = `${peers} pessoas na chamada: equilibrado em ${resolutionLabel} (${maxBitrateMbps} Mbps por pessoa).`;
   } else {
     modeBadge = 'Ultra 1080p60';
-    reason = 'Conexão direta P2P 1×1: qualidade máxima 1080p60 a 8 Mbps.';
+    reason = 'Conversa a dois com conexão direta: qualidade máxima 1080p60 a 8 Mbps.';
   }
 
   return { resolutionLabel, maxBitrateMbps, reason, modeBadge };
@@ -695,7 +695,7 @@ export function generateInnovationIdeas(
   if (input.serverCount === 0) {
     rawIdeas.push({
       id: 'create-first-hub',
-      title: 'Criar seu primeiro Hub de Servidor P2P',
+      title: 'Criar seu primeiro servidor',
       description:
         'Reúna salas de voz de baixa latência e canais de texto em um espaço dedicado para seus amigos.',
       category: 'social',
@@ -707,7 +707,7 @@ export function generateInnovationIdeas(
       id: 'organize-text-channels',
       title: 'Adicionar canais de texto ao servidor',
       description:
-        'Mantenha links, combinados de partidas e avisos organizados fora do chat efêmero da call.',
+        'Mantenha links, combinados de partidas e avisos organizados fora do chat da chamada.',
       category: 'workflow',
       impactLabel: 'Organização',
     });
@@ -740,7 +740,7 @@ export function generateInnovationIdeas(
     description:
       'O agente de qualidade escala até 8 Mbps no 1×1 e ajusta automaticamente em grupos maiores.',
     category: 'performance',
-    impactLabel: '1080p60 P2P',
+    impactLabel: '1080p60 direto',
   });
 
   rawIdeas.push({

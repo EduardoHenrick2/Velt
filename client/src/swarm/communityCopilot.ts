@@ -462,7 +462,7 @@ export function generateSmartOnboarding(input: SmartOnboardingInput): SmartOnboa
       label: recommendedVoiceChannel.name,
       reason: tagLabel
         ? `Sala de voz ideal para entrar rápido (${tagLabel}).`
-        : 'Sala de voz P2P pronta para chamada de baixa latência.',
+        : 'Sala de voz pronta para conversar agora.', // copy (T23): visível em TextChannelView
     });
   }
 

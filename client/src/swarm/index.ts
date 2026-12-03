@@ -255,10 +255,11 @@ export const SWARM_AGENTS_REGISTRY: readonly SwarmAgentDescriptor[] = Object.fre
   },
   {
     id: 'AgentQualityAdaptation',
-    name: 'P2P Quality Adaptation',
-    role: 'Orçamento dinâmico de vídeo WebRTC em malha P2P',
+    // copy (T23): name/role aparecem em SettingsModal (Assistentes do Velt)
+    name: 'Qualidade de vídeo automática',
+    role: 'Ajusta a qualidade do vídeo conforme a conexão de cada pessoa na chamada',
     responsibilities: [
-      'Alinha bitrate por peer (8 / 4.5 / 2.5 Mbps) com economia de dados, prioridade e RTT',
+      'Ajusta a velocidade do vídeo por pessoa (8 / 4,5 / 2,5 Mbps) conforme economia de dados, prioridade e atraso da rede',
       'Recomenda resolução e badge de modo em tempo real',
     ],
     topics: ['quality.adaptation.triggered'],

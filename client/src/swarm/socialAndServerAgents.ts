@@ -196,7 +196,7 @@ export function formatFriendStatus(friend: SocialFriendInput, pulseCount = 0): s
         ? `Offline • ${pulseCount} ${pulseCount === 1 ? 'interação' : 'interações'} (7d)`
         : 'Offline';
     case 'Em Call':
-      return customActivity || 'Em call P2P agora';
+      return customActivity || 'Em chamada agora';
     case 'Gamers':
       if (customActivity) return customActivity;
       return pulseCount > 0 ? `Em sessão gamer • ${pulseCount}× (7d)` : 'Em sessão gamer';
@@ -518,7 +518,7 @@ export function computeServerHealth(input: {
       return {
         health: 'degraded',
         healthScore: 55,
-        label: 'Presença reconectando (chamada P2P ativa)',
+        label: 'Reconectando (sua chamada continua)',
       };
     }
     return {
@@ -541,7 +541,7 @@ export function computeServerHealth(input: {
   return {
     health: 'healthy',
     healthScore: Math.max(70, Math.min(100, baseScore - rttPenalty)),
-    label: input.callServerId !== null ? 'Sinalização e P2P saudáveis' : 'Conectado em tempo real',
+    label: input.callServerId !== null ? 'Conexão funcionando' : 'Conectado em tempo real',
   };
 }
 
