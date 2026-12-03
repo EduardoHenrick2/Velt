@@ -28,8 +28,8 @@ export function avatarColorIndex(name: string, count: number): number {
 
 /** Tamanho máximo da foto de perfil (igual a AVATAR_MAX_MB da copy e ao backend). */
 export const AVATAR_MAX_BYTES = 5 * 1024 * 1024;
-/** Tipos aceitos no upload (PNG, JPG, WebP: os mesmos da copy e do backend). */
-export const AVATAR_MIME_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/webp'];
+/** Tipos aceitos no upload: os mesmos do backend (PNG, JPEG, GIF; a stdlib do Go não decodifica WebP). */
+export const AVATAR_MIME_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/gif'];
 
 const DATA_IMAGE = /^data:image\/(png|jpeg|webp|gif);base64,/i;
 
@@ -58,7 +58,7 @@ export function resolveAvatarSrc(src: string | null | undefined, apiBase: string
 
 export type AvatarFileCheck = { ok: true } | { ok: false; reason: 'type' | 'size' | 'empty' };
 
-/** Valida o arquivo escolhido ANTES de enviar: tipo aceito e até 5 MB. */
+/** Valida o arquivo escolhido ANTES de enviar: PNG, JPEG ou GIF, até 5 MB. */
 export function validateAvatarFile(file: { type: string; size: number }): AvatarFileCheck {
   if (!AVATAR_MIME_TYPES.includes(file.type.toLowerCase())) return { ok: false, reason: 'type' };
   if (file.size <= 0) return { ok: false, reason: 'empty' };

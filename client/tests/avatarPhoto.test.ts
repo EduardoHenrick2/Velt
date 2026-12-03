@@ -35,11 +35,11 @@ test('arquivo de 5MB passa, 5MB+1 recusa', () => {
   assert.deepEqual(validateAvatarFile({ type: 'image/jpeg', size: 0 }), { ok: false, reason: 'empty' });
 });
 
-test('aceita PNG, JPG e WebP; recusa GIF, SVG e PDF', () => {
-  for (const type of ['image/png', 'image/jpeg', 'image/webp', 'IMAGE/PNG']) {
+test('aceita PNG, JPEG e GIF; recusa WebP, SVG e PDF', () => {
+  for (const type of ['image/png', 'image/jpeg', 'image/gif', 'IMAGE/PNG']) {
     assert.deepEqual(validateAvatarFile({ type, size: 1_000 }), { ok: true }, type);
   }
-  for (const type of ['image/gif', 'image/svg+xml', 'application/pdf', '']) {
+  for (const type of ['image/webp', 'image/svg+xml', 'application/pdf', '']) {
     assert.deepEqual(validateAvatarFile({ type, size: 1_000 }), { ok: false, reason: 'type' }, type);
   }
 });

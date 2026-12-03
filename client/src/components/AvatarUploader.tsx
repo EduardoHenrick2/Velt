@@ -1,6 +1,6 @@
 // client/src/components/AvatarUploader.tsx
 //
-// "Trocar foto": escolhe uma imagem, mostra a prévia, valida (PNG/JPG/WebP até
+// "Trocar foto": escolhe uma imagem, mostra a prévia, valida (PNG/JPEG/GIF até
 // 5 MB) antes de enviar e chama `upload`. O envio real entra por prop (contrato
 // provisório: PUT /api/me/avatar multipart → { avatarUrl }), para este
 // componente não depender de services/api.ts.
