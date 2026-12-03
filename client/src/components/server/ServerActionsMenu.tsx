@@ -18,9 +18,6 @@ import { Tooltip } from '../ui/Tooltip';
 import { DeleteServerDialog } from './DeleteServerDialog';
 import { RenameServerDialog } from './RenameServerDialog';
 
-// TODO(copy): trocar por RENAME_SERVER.menuItem quando entrar em client/src/copy/.
-const LABEL_RENAME = 'Renomear servidor';
-
 export interface ServerActionsMenuProps {
   server: { id: string; name: string; role: ServerRoleLike };
   canInvite?: boolean;
@@ -166,7 +163,7 @@ export function ServerActionsMenu({
               ) : (
                 <Link2 className="h-4 w-4 text-velt-accent" aria-hidden="true" />
               )}
-              {item === 'delete' ? DELETE_SERVER.menuItem : item === 'rename' ? LABEL_RENAME : LABELS.invitePeople}
+              {item === 'delete' ? DELETE_SERVER.menuItem : item === 'rename' ? LABELS.renameServer : LABELS.invitePeople}
             </button>
           ))}
         </div>

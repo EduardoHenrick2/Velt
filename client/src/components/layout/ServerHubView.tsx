@@ -85,11 +85,6 @@ function formatCountdownMmSs(remainingMs: number): string {
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
-// TODO(copy): total de pessoas em chamada nas salas do servidor (cabeçalho "Salas de voz").
-function inVoiceNowLabel(n: number): string {
-  return `${n} em chamada agora`;
-}
-
 function isHttpUrl(value: string): boolean {
   return /^https?:\/\/\S+$/i.test(value.trim());
 }
@@ -433,7 +428,7 @@ export function ServerHubView({
                     {/* Ao lado de "Salas de voz", o número é de quem está em chamada (voice_state), não de quem está online. */}
                     <span className="inline-flex items-center gap-1.5 text-xs text-[#4ade80]">
                       <span className="h-2 w-2 rounded-full bg-velt-success" aria-hidden="true" />
-                      {inVoiceNowLabel(peopleInVoice)}
+                      {LABELS.inVoiceNow(peopleInVoice)}
                     </span>
                     {/* Ponto de entrada discreto para salas temporárias enquanto a seção está escondida (T13) */}
                     {!showTemporarySection && (
@@ -993,8 +988,7 @@ function ContextRoomCard({
             )}
           >
             <UserRound className="h-3 w-3" aria-hidden="true" />
-            {/* TODO(copy): rótulos do botão de participar do tópico. */}
-            <span>{isUserActive ? 'Participando' : 'Participar'}</span>
+            <span>{isUserActive ? LABELS.joinedTopic : LABELS.joinTopic}</span>
           </button>
 
           <button

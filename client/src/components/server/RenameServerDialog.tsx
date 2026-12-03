@@ -6,23 +6,19 @@
 import { useEffect, useState } from 'react';
 import { LoaderCircle } from 'lucide-react';
 
+import { ERRORS, RENAME_SERVER } from '@/copy';
 import { SERVER_NAME_MAX, validateServerName } from '../../lib/serverActions';
 import { Button } from '../ui/Button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/Dialog';
 import { TextField } from '../ui/TextField';
 
-// TODO(copy): trocar por RENAME_SERVER / ERRORS.renameServerFailed quando entrarem em client/src/copy/.
-const TEXT = {
-  title: 'Renomear servidor',
-  label: 'Nome do servidor',
+// TODO(copy): dica e erros de validação do nome ainda não têm chave em client/src/copy/.
+const VALIDATION = {
   hint: `De 1 a ${SERVER_NAME_MAX} caracteres.`,
-  save: 'Salvar',
-  saving: 'Salvando…',
-  cancel: 'Cancelar',
   empty: 'Digite um nome para o servidor.',
   tooLong: `O nome pode ter até ${SERVER_NAME_MAX} caracteres.`,
-  failed: 'Não foi possível renomear o servidor. Tente de novo em instantes.',
 };
+const FAILED = `${ERRORS.renameServerFailed.title}. ${ERRORS.renameServerFailed.body}`;
 
 export interface RenameServerDialogProps {
   open: boolean;
@@ -34,7 +30,7 @@ export interface RenameServerDialogProps {
 
 function messageOf(error: unknown): string {
   if (error instanceof Error && 'status' in error && error.message) return error.message;
-  return TEXT.failed;
+  return FAILED;
 }
 
 export function RenameServerDialog({ open, onOpenChange, currentName, onRename }: RenameServerDialogProps) {
@@ -55,7 +51,7 @@ export function RenameServerDialog({ open, onOpenChange, currentName, onRename }
     if (saving) return;
     if (!check.ok) {
       if (check.reason === 'unchanged') onOpenChange(false);
-      else setError(check.reason === 'empty' ? TEXT.empty : TEXT.tooLong);
+      else setError(check.reason === 'empty' ? VALIDATION.empty : VALIDATION.tooLong);
       return;
     }
     setSaving(true);
@@ -74,7 +70,7 @@ export function RenameServerDialog({ open, onOpenChange, currentName, onRename }
     <Dialog open={open} onOpenChange={(next) => !saving && onOpenChange(next)}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{TEXT.title}</DialogTitle>
+          <DialogTitle>{RENAME_SERVER.title}</DialogTitle>
         </DialogHeader>
         <form
           className="space-y-4"
@@ -84,8 +80,9 @@ export function RenameServerDialog({ open, onOpenChange, currentName, onRename }
           }}
         >
           <TextField
-            label={TEXT.label}
-            hint={TEXT.hint}
+            label={RENAME_SERVER.field}
+            placeholder={RENAME_SERVER.placeholder}
+            hint={VALIDATION.hint}
             value={value}
             onChange={(event) => {
               setValue(event.target.value);
@@ -98,11 +95,11 @@ export function RenameServerDialog({ open, onOpenChange, currentName, onRename }
           />
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" disabled={saving} onClick={() => onOpenChange(false)}>
-              {TEXT.cancel}
+              {RENAME_SERVER.cancel}
             </Button>
             <Button type="submit" variant="primary" disabled={saving || (!check.ok && check.reason !== 'unchanged')}>
               {saving && <LoaderCircle className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />}
-              {saving ? TEXT.saving : TEXT.save}
+              {saving ? RENAME_SERVER.saving : RENAME_SERVER.save}
             </Button>
           </div>
         </form>
