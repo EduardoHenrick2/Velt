@@ -242,6 +242,15 @@ export async function fetchIceServers(outer?: AbortSignal, options: IceFetchOpti
  *          credencial TURN, ICE_RETRY_AFTER_FAILURE_S depois de uma falha, ou
  *          0 quando não precisa (servidor sem TURN, ou busca cancelada).
  */
+/**
+ * Opções da busca de ICE servers pela sala. A PRIMEIRA carga segura a entrada na
+ * chamada: só uma tentativa (sem ~36 s de retries); se falhar, entra com STUN e a
+ * nova busca (ICE_RETRY_AFTER_FAILURE_S) usa as tentativas completas.
+ */
+export function iceLoadOptions(initial: boolean): IceFetchOptions | undefined {
+  return initial ? { attempts: 1 } : undefined;
+}
+
 export async function loadIceServers(outer?: AbortSignal, options?: IceFetchOptions): Promise<number> {
   const result = await fetchIceServers(outer, options);
   if (outer?.aborted) return 0;

@@ -50,6 +50,7 @@ const {
   ICE_RETRY_AFTER_FAILURE_S,
   fetchIceServers,
   getIceServers,
+  iceLoadOptions,
   iceRetryDelay,
   loadIceServers,
 } = mod;
@@ -227,4 +228,17 @@ test('loadIceServers: busca cancelada devolve 0', async () => {
   const { fetchImpl, calls } = scripted([async () => okResponse(TURN_BODY)]);
   assert.equal(await loadIceServers(controller.signal, { ...fast, fetchImpl }), 0);
   assert.equal(calls(), 0);
+});
+
+test('iceLoadOptions: primeira carga com 1 tentativa, renovação com o padrão', () => {
+  assert.deepEqual(iceLoadOptions(true), { attempts: 1 });
+  assert.equal(iceLoadOptions(false), undefined);
+  assert.ok(ICE_FETCH_ATTEMPTS > 1);
+});
+
+test('loadIceServers com iceLoadOptions(true): falha rápida, uma busca só, e pede nova busca', async () => {
+  const { fetchImpl, calls } = scripted([async () => { throw new TypeError('rede'); }, async () => okResponse(TURN_BODY)]);
+  const ttl = await loadIceServers(undefined, { ...fast, ...iceLoadOptions(true), fetchImpl });
+  assert.equal(calls(), 1);
+  assert.equal(ttl, ICE_RETRY_AFTER_FAILURE_S);
 });

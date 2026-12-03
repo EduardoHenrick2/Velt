@@ -41,7 +41,7 @@ import {
 } from '../services/peerMesh';
 import { MAX_ROOM_USERS } from '../services/roomLimits';
 import { audioHint } from '../services/screenShare';
-import { loadIceServers } from '../services/webrtcConfig';
+import { iceLoadOptions, loadIceServers } from '../services/webrtcConfig';
 import { useVeltCallStore } from '../store/useVeltCallStore';
 import { veltSwarmBus } from '../swarm';
 import { CloseCode } from '../types/protocol';
@@ -409,16 +409,17 @@ export function RoomView({
   useEffect(() => {
     const controller = new AbortController();
     let renewTimer: number | undefined;
-    const load = (): void => {
-      void loadIceServers(controller.signal).then((ttlSeconds) => {
+    // Primeira carga com 1 tentativa (não segura a entrada); renovações com as tentativas completas.
+    const load = (initial: boolean): void => {
+      void loadIceServers(controller.signal, iceLoadOptions(initial)).then((ttlSeconds) => {
         if (controller.signal.aborted) return;
         setIceReady(true);
         if (ttlSeconds > 0) {
-          renewTimer = window.setTimeout(load, Math.min(ttlSeconds * 800, 2_147_483_647));
+          renewTimer = window.setTimeout(() => load(false), Math.min(ttlSeconds * 800, 2_147_483_647));
         }
       });
     };
-    load();
+    load(true);
     return () => {
       controller.abort();
       window.clearTimeout(renewTimer);
