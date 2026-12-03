@@ -130,8 +130,7 @@ export function triggerKeyOpensAt(key: string, disabled: readonly boolean[]): nu
 /**
  * Cores do badge: fundo sólido (sem transparência) para o contraste não depender
  * do que está atrás. Branco sobre #b91c1c = 6,47:1 (AA texto normal ≥ 4,5:1),
- * travado em tests/callControls.test.ts com lib/contrast.ts. Sem import aqui
- * para o módulo continuar folha (node --test não resolve import sem extensão).
+ * travado em tests/callControls.test.ts com lib/contrast.ts.
  */
 export const MUTED_BADGE = {
   background: '#b91c1c',
@@ -145,4 +144,44 @@ export function micBadgeText(isMuted: boolean, micUnavailable: boolean): string 
   if (micUnavailable) return LABELS.micBadgeUnavailable;
   if (isMuted) return LABELS.micBadgeMuted;
   return null;
+}
+
+// --- Responsividade (T28) ---------------------------------------------------
+
+/** Larguras da barra abaixo de sm (px), espelhando as classes do ControlsBar. */
+export const DOCK_MOBILE = {
+  circle: 36, // h-9 w-9
+  gap: 6, // gap-1.5
+  leaveLeftMargin: 4, // ml-1
+  /** Sair: px-4 (32) + ícone 16 + gap 6 + "Sair" em text-sm bold (~30). */
+  leave: 84,
+  /** "Falar" do PTT abaixo de sm: px-2.5 (20) + ícone 16 (texto e tecla escondidos). */
+  pttTalk: 36,
+  /** Padding horizontal do rodapé abaixo de sm: px-2. */
+  paddingX: 8,
+} as const;
+
+/** Largura ocupada pela fileira de botões visíveis (sem quebra de linha). */
+export function dockRowWidth(primary: readonly CallControlId[], m = DOCK_MOBILE): number {
+  let width = 0;
+  for (const id of primary) {
+    width += id === 'leave' ? m.leave + m.leaveLeftMargin : id === 'pttTalk' ? m.pttTalk : m.circle;
+  }
+  return width + m.gap * Math.max(0, primary.length - 1);
+}
+
+/** A fileira cabe numa tela de `viewportWidth` px sem quebrar? */
+export function dockFits(primary: readonly CallControlId[], viewportWidth: number, m = DOCK_MOBILE): boolean {
+  return dockRowWidth(primary, m) <= viewportWidth - 2 * m.paddingX;
+}
+
+/**
+ * Posição horizontal (left, px) do menu "⋯": alinhado pela direita ao botão,
+ * mas sempre dentro da janela com `margin` de folga. Em 320 px o ⋯ fica no
+ * meio da tela e o menu de 256 px sairia pela esquerda sem isto.
+ */
+export function menuLeft(triggerRight: number, menuWidth: number, viewportWidth: number, margin = 8): number {
+  const width = Math.min(menuWidth, viewportWidth - 2 * margin);
+  const preferred = triggerRight - width;
+  return Math.max(margin, Math.min(preferred, viewportWidth - width - margin));
 }

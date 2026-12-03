@@ -11,7 +11,7 @@ import type { KeyboardEvent, ReactNode } from 'react';
 import { Check, MoreHorizontal } from 'lucide-react';
 
 import { cn } from '../lib/utils';
-import { menuKeyAction, triggerKeyOpensAt } from '../lib/callControls';
+import { menuKeyAction, menuLeft, triggerKeyOpensAt } from '../lib/callControls';
 import { Tooltip } from './ui/Tooltip';
 
 export interface MoreMenuItem {
@@ -38,9 +38,13 @@ export interface MoreMenuProps {
   captionClassName?: string;
 }
 
+const MENU_WIDTH = 256;
+
 export function MoreMenu({ label, caption, items, buttonClassName, captionClassName }: MoreMenuProps) {
   const [open, setOpen] = useState(false);
   const [focusIndex, setFocusIndex] = useState(-1);
+  // Menu em posição fixa, preso à janela (em 320 px o ⋯ fica no meio e o menu sairia pela esquerda).
+  const [menuPos, setMenuPos] = useState<{ left: number; bottom: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -58,6 +62,18 @@ export function MoreMenu({ label, caption, items, buttonClassName, captionClassN
     setOpen(true);
     setFocusIndex(index);
   };
+
+  useEffect(() => {
+    if (!open) return;
+    const place = (): void => {
+      const r = triggerRef.current?.getBoundingClientRect();
+      if (!r) return;
+      setMenuPos({ left: menuLeft(r.right, MENU_WIDTH, window.innerWidth), bottom: window.innerHeight - r.top + 10 });
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [open]);
 
   // Foca o item ativo quando o menu abre ou o índice muda.
   useEffect(() => {
@@ -148,7 +164,8 @@ export function MoreMenu({ label, caption, items, buttonClassName, captionClassN
             animate={{ opacity: 1, y: 0 }}
             exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
             transition={{ duration: reduceMotion ? 0 : 0.2, ease: 'easeOut' }}
-            className="absolute bottom-[calc(100%+10px)] right-0 z-50 w-64 max-w-[calc(100vw-1.5rem)] rounded-xl border border-[#223449] bg-[#0c131d] p-1 shadow-2xl"
+            style={menuPos ? { left: menuPos.left, bottom: menuPos.bottom } : { visibility: 'hidden' }}
+            className="fixed z-50 w-64 max-w-[calc(100vw-1rem)] rounded-xl border border-[#223449] bg-[#0c131d] p-1 shadow-2xl"
           >
             {items.map((item, i) => {
               const isCheckbox = item.checked !== undefined;

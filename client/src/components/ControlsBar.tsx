@@ -140,7 +140,7 @@ function PttTalkButton({ ptt }: { ptt: PttControls }) {
           onBlur={() => onRelease('button-key')}
           onContextMenu={(event) => event.preventDefault()}
           className={cn(
-            'inline-flex h-10 touch-none select-none items-center justify-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors sm:h-11',
+            'inline-flex h-9 touch-none select-none items-center justify-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors sm:h-11 sm:px-3.5',
             transmitting
               ? 'border-[#06d6f0] bg-[#06d6f0] text-[#041016] shadow-[0_0_16px_rgba(6,214,240,0.35)]'
               : unusable
@@ -154,7 +154,9 @@ function PttTalkButton({ ptt }: { ptt: PttControls }) {
             <Radio className="h-4 w-4" aria-hidden="true" />
           )}
           <span className="hidden sm:inline">{ui.text}</span>
-          <Kbd>{keyLabel}</Kbd>
+          <span className="hidden sm:inline">
+            <Kbd>{keyLabel}</Kbd>
+          </span>
         </button>
       </Tooltip>
     </div>
@@ -294,31 +296,39 @@ export function ControlsBar({
   });
 
   const circleBase =
-    'relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border transition-all duration-200 ease-out motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#06d6f0] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a1017] sm:h-11 sm:w-11';
+    'relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-all duration-200 ease-out motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#06d6f0] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a1017] sm:h-11 sm:w-11';
   const neutral =
     'border-[#223449] bg-[#121d2b] text-[#e6f1f8] hover:border-[#06d6f0]/60 hover:text-[#06d6f0]';
 
   return (
     <TooltipProvider delayDuration={300}>
-      <footer className="relative z-30 flex shrink-0 items-center justify-center border-t border-[#15212e] bg-[#0a1017] px-3 py-2.5 sm:px-4">
+      {/* Larguras abaixo de sm conferidas em lib/callControls.ts (DOCK_MOBILE/dockFits): cabem em 320 px. */}
+      <footer
+        className={cn(
+          'relative z-30 flex shrink-0 items-center justify-center border-t border-[#15212e] bg-[#0a1017] px-2 pt-2.5 sm:px-4',
+          // Abaixo de sm o badge MUTADO fica por baixo do mic, fora do fluxo: reserva a altura dele.
+          micBadge ? 'pb-[max(2rem,env(safe-area-inset-bottom))] sm:pb-2.5' : 'pb-[max(0.625rem,env(safe-area-inset-bottom))]',
+        )}
+      >
         {/* Status da conexão fica no cabeçalho da sala (ConnectionStatus, T15). */}
         <div
           role="toolbar"
           data-tour="call-controls"
           aria-label="Controles da chamada"
-          className="flex flex-wrap items-start justify-center gap-2.5 sm:gap-3"
+          className="flex flex-wrap items-start justify-center gap-1.5 sm:gap-3"
         >
           {/* Microfone: Ciano ativo / Vermelho mutado + badge MUTADO fixo logo abaixo (T18) */}
           <Slot
             caption={
               micBadge ? (
+                <span className="absolute left-0 top-full mt-1 sm:static sm:mt-0">
                 <motion.span
                   key={micBadge}
                   initial={reduceMotion ? false : { opacity: 0, y: -2 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.2, ease: 'easeOut' }}
                   data-testid="mic-badge"
-                  className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold uppercase leading-none tracking-wide"
+                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-semibold uppercase leading-none tracking-wide"
                   style={{
                     backgroundColor: MUTED_BADGE.background,
                     color: MUTED_BADGE.text,
@@ -330,6 +340,7 @@ export function ControlsBar({
                   <MicOff className="h-3 w-3" aria-hidden="true" />
                   {micBadge}
                 </motion.span>
+                </span>
               ) : (
                 <span aria-hidden="true" className={CAPTION}>
                   {LABELS.dockMic}
@@ -488,7 +499,7 @@ export function ControlsBar({
               type="button"
               aria-label={TOOLTIPS.leaveCall}
               onClick={onLeave}
-              className="ml-1.5 inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-[#dc2626] px-5 text-sm font-bold text-white shadow-[0_0_16px_rgba(239,68,68,0.28)] transition-colors duration-200 hover:bg-[#b91c1c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f87171] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a1017] motion-reduce:transition-none sm:h-11"
+              className="ml-1 inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-[#dc2626] px-4 text-sm font-bold text-white shadow-[0_0_16px_rgba(239,68,68,0.28)] transition-colors duration-200 hover:bg-[#b91c1c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f87171] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a1017] motion-reduce:transition-none sm:ml-1.5 sm:h-11 sm:px-5"
             >
               <PhoneOff className="h-4 w-4" aria-hidden="true" />
               <span>Sair</span>

@@ -274,22 +274,22 @@ export function ServerHubView({
       <div className="mx-auto flex max-w-6xl flex-col gap-5">
         {/* Banner Hero do Servidor */}
         <header
-          className="relative flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#1a2d3f] p-5"
+          className="relative flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#1a2d3f] p-4 sm:p-5"
           style={{
             background: 'linear-gradient(125deg, #0c1724 0%, #09131e 55%, #072638 100%)',
           }}
         >
-          <div className="flex min-w-0 items-center gap-4">
+          <div className="flex min-w-0 items-center gap-3 sm:gap-4">
             {server.iconUrl ? (
               <img
                 src={server.iconUrl}
                 alt=""
-                className="h-14 w-14 shrink-0 rounded-2xl border border-velt-accent/40 object-cover"
+                className="h-10 w-10 shrink-0 rounded-xl border border-velt-accent/40 object-cover sm:h-14 sm:w-14 sm:rounded-2xl"
                 referrerPolicy="no-referrer"
               />
             ) : (
               <div
-                className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-velt-accent/40 bg-velt-accent/12 font-display text-2xl font-black text-velt-accent"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-velt-accent/40 bg-velt-accent/12 font-display text-lg font-black text-velt-accent sm:h-14 sm:w-14 sm:rounded-2xl sm:text-2xl"
                 aria-hidden="true"
               >
                 {serverInitials(server.name)}
@@ -346,7 +346,7 @@ export function ServerHubView({
                 )}
 
                 {membersOpen && (
-                  <div className="velt-glass absolute left-0 top-[calc(100%+8px)] z-40 w-72 rounded-2xl border border-[#1a2d3f] py-1 shadow-2xl">
+                  <div className="velt-glass absolute left-0 top-[calc(100%+8px)] z-40 w-72 max-w-[calc(100vw-6rem)] rounded-2xl border border-[#1a2d3f] py-1 shadow-2xl">
                     <MemberList
                       members={members}
                       isLoading={membersLoading}

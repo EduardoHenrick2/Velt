@@ -144,3 +144,51 @@ test('texto do badge: sem mic tem prioridade; desmutado = sem badge', () => {
   assert.equal(micBadgeText(true, false), 'MUTADO');
   assert.equal(micBadgeText(false, false), null);
 });
+
+// --- 320 px (T28) -------------------------------------------------------------------
+
+const { dockFits, dockRowWidth, menuLeft } = await import('../src/lib/callControls.ts');
+
+const phone: CallControlsContext = {
+  canShareScreen: false,
+  isScreenSharing: false,
+  hasPtt: true,
+  pttOn: false,
+  canHideToTray: false,
+  hasChat: true,
+};
+
+test('celular (sem tela): Mic, Câmera, Chat, ⋯, Sair cabem em 320 px', () => {
+  const { primary } = layoutCallControls(phone);
+  assert.equal(dockRowWidth(primary), 256);
+  assert.ok(dockFits(primary, 320));
+});
+
+test('celular com PTT ligado (botão Falar visível) ainda cabe em 320 px', () => {
+  assert.ok(dockFits(layoutCallControls({ ...phone, pttOn: true }).primary, 320));
+});
+
+test('navegador de desktop estreito (com Tela) cabe em 320 px', () => {
+  const { primary } = layoutCallControls({ ...phone, canShareScreen: true });
+  assert.equal(dockRowWidth(primary), 298);
+  assert.ok(dockFits(primary, 320));
+});
+
+test('Tela + PTT ligado em 320 px quebra em 2 linhas (flex-wrap), mas cabe em 360 px', () => {
+  const { primary } = layoutCallControls({ ...phone, canShareScreen: true, pttOn: true });
+  assert.equal(dockFits(primary, 320), false);
+  assert.ok(dockFits(primary, 360));
+});
+
+test('menu ⋯ alinha pela direita do botão quando cabe', () => {
+  assert.equal(menuLeft(900, 256, 1280), 644);
+});
+
+test('menu ⋯ em 320 px não sai pela esquerda', () => {
+  assert.equal(menuLeft(195, 256, 320), 8);
+});
+
+test('menu ⋯ nunca passa da borda direita e encolhe em tela minúscula', () => {
+  assert.equal(menuLeft(320, 256, 320), 320 - 256 - 8);
+  assert.equal(menuLeft(200, 256, 240), 8);
+});
