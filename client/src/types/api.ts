@@ -97,3 +97,10 @@ export interface CreateInviteOptions {
   /** 1 a 1000. Ausente = ilimitado. */
   maxUses?: number;
 }
+
+/** Resposta de POST /api/channels/{id}/livekit-token (Fase 3 SFU). */
+export interface LiveKitTokenResponse {
+  token: string;
+  url: string;
+  room: string;
+}

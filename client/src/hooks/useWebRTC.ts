@@ -52,6 +52,8 @@ export interface UseWebRTCProps {
   onCollabData?: (userId: string, raw: string) => void;
   /** O DataChannel 'velt-collab' de um peer abriu. */
   onCollabOpen?: (userId: string) => void;
+  /** Quando false, desliga a malha P2P (ex.: mídia atendida via LiveKit SFU). Padrão: true. */
+  enabled?: boolean;
 }
 
 export interface UseWebRTCResult {
@@ -87,6 +89,7 @@ export function useWebRTC({
   onPeerMediaStatusChange,
   onCollabData,
   onCollabOpen,
+  enabled = true,
 }: UseWebRTCProps): UseWebRTCResult {
   const { sendSignal, subscribe, subscribeOpen, subscribeSwitch, getUserId } = signaling;
 
@@ -141,6 +144,11 @@ export function useWebRTC({
   // A malha e as assinaturas. Depende só de funções estáveis do useSignaling,
   // então não re-executa à toa.
   useEffect(() => {
+    if (!enabled) {
+      meshRef.current?.closeAll(false);
+      meshRef.current = null;
+      return;
+    }
     const mesh = createPeerMesh(
       {
         sendSignal,
@@ -167,7 +175,7 @@ export function useWebRTC({
       mesh.closeAll(false);
       if (meshRef.current === mesh) meshRef.current = null;
     };
-  }, [sendSignal, subscribe, subscribeOpen, subscribeSwitch, getUserId]);
+  }, [enabled, sendSignal, subscribe, subscribeOpen, subscribeSwitch, getUserId]);
 
   // Troca de stream local ou de tela: sincroniza as tracks de todos os peers existentes.
   useEffect(() => {

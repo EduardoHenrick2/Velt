@@ -12,6 +12,7 @@ import type {
   CreateInviteOptions,
   Invite,
   InvitePreview,
+  LiveKitTokenResponse,
   Member,
   ServerSummary,
 } from '../types/api';
@@ -359,4 +360,14 @@ export const api = {
     if (!message) throw new ApiError(502, 'Resposta inesperada do servidor.');
     return message;
   },
+
+  /**
+   * POST /api/channels/{id}/livekit-token: solicita JWT LiveKit SFU para o canal
+   * de voz. Retorna 503 quando o servidor não está com LiveKit configurado.
+   */
+  getLiveKitToken: (token: string, channelId: string, signal?: AbortSignal): Promise<LiveKitTokenResponse> =>
+    request<LiveKitTokenResponse>('POST', `/api/channels/${encodeURIComponent(channelId)}/livekit-token`, {
+      token,
+      signal,
+    }),
 };

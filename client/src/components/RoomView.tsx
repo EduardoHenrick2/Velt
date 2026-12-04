@@ -21,6 +21,7 @@ import {
 import { debugLog } from '../lib/debugLog';
 import { cn } from '../lib/utils';
 import { useCallChat } from '../hooks/useCallChat';
+import { useLiveKitMedia } from '../hooks/useLiveKitMedia';
 import { useScreenShare } from '../hooks/useScreenShare';
 import { useSignaling } from '../hooks/useSignaling';
 import { useVoiceActivity } from '../hooks/useVoiceActivity';
@@ -534,17 +535,14 @@ export function RoomView({
     return () => window.clearTimeout(timer);
   }, [endedBySystem, dismissShareNotice]);
 
-  const { getPeerConnection, retryPeer, sendCollabData } = useWebRTC({
-    localStream,
-    screenStream,
-    signaling,
-    onRemoteStream: (peerId, stream) => {
+  const mediaCallbacks = {
+    onRemoteStream: (peerId: string, stream: MediaStream) => {
       setPeers((prev) => updatePeer(prev, peerId, { stream }));
     },
-    onRemoteScreen: (peerId, screen) => {
+    onRemoteScreen: (peerId: string, screen: MediaStream | null) => {
       setPeers((prev) => (prev.has(peerId) || screen ? updatePeer(prev, peerId, { screen }) : prev));
     },
-    onPeerJoin: (peerId, peerNickname) => {
+    onPeerJoin: (peerId: string, peerNickname: string) => {
       setPeers((prev) =>
         updatePeer(prev, peerId, {
           nickname: peerNickname,
@@ -555,13 +553,10 @@ export function RoomView({
         }),
       );
     },
-    onPeerSwitched: (_peerId, peerNickname) => {
-      setMovedNotice(`${peerNickname} foi para outro canal.`);
-    },
-    onPeerMediaStatusChange: (peerId, status, attempt, maxAttempts) => {
+    onPeerMediaStatusChange: (peerId: string, status: MediaStatus, attempt: number, maxAttempts: number) => {
       setPeers((prev) => (prev.has(peerId) ? updatePeer(prev, peerId, { media: { status, attempt, maxAttempts } }) : prev));
     },
-    onPeerLeave: (peerId) => {
+    onPeerLeave: (peerId: string) => {
       setPeers((prev) => {
         if (!prev.has(peerId)) return prev;
         const next = new Map(prev);
@@ -582,10 +577,10 @@ export function RoomView({
       });
       dispatchCollab({ type: 'PRUNE_PEER', userId: peerId });
     },
-    onPeerConnectionStateChange: (peerId, state) => {
+    onPeerConnectionStateChange: (peerId: string, state: RTCPeerConnectionState) => {
       setPeers((prev) => updatePeer(prev, peerId, { connectionState: state }));
     },
-    onCollabOpen: (peerId) => {
+    onCollabOpen: (peerId: string) => {
       setOpenCollabPeers((prev) => {
         if (prev.has(peerId)) return prev;
         const next = new Set(prev);
@@ -618,7 +613,7 @@ export function RoomView({
         );
       }
     },
-    onCollabData: (peerId, raw) => {
+    onCollabData: (peerId: string, raw: string) => {
       const packet = parseCollabPacket(raw);
       if (!packet) return;
       const peerNickname =
@@ -655,7 +650,43 @@ export function RoomView({
         localId: signaling.getUserId(),
       });
     },
+  };
+
+  const livekit = useLiveKitMedia({
+    room,
+    token: token || null,
+    localStream,
+    screenStream,
+    ...mediaCallbacks,
   });
+
+  const webrtc = useWebRTC({
+    localStream,
+    screenStream,
+    signaling,
+    enabled: livekit.mode === 'fallback',
+    onPeerSwitched: (_peerId, peerNickname) => {
+      setMovedNotice(`${peerNickname} foi para outro canal.`);
+    },
+    ...mediaCallbacks,
+  });
+
+  const getPeerConnection = webrtc.getPeerConnection;
+  const retryPeer = useCallback(
+    (peerId: string): void => {
+      if (livekit.mode === 'livekit') {
+        livekit.retry();
+        return;
+      }
+      webrtc.retryPeer(peerId);
+    },
+    [livekit, webrtc],
+  );
+  const sendCollabData = useCallback(
+    (raw: string): number =>
+      livekit.mode === 'livekit' ? livekit.sendCollabData(raw) : webrtc.sendCollabData(raw),
+    [livekit, webrtc],
+  );
   sendCollabRef.current = sendCollabData;
 
   const sendCollabPacket = useCallback(
