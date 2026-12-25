@@ -1,7 +1,7 @@
 // client/src/components/ScreenShareTile.tsx
-import { memo, useMemo } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Maximize2, MonitorUp, Volume2, VolumeX } from 'lucide-react';
+import { Maximize2, Minimize2, MonitorUp, Volume2, VolumeX } from 'lucide-react';
 
 import { cn } from '../lib/utils';
 import { playbackPlan } from '../services/peerVolume';
@@ -51,18 +51,44 @@ export const ScreenShareTile = memo(function ScreenShareTile({
   const title = isLocal ? 'Sua tela' : `Transmissão de Tela — ${ownerName}`;
   const isThumbnail = Boolean(onFeature);
 
+  const tileRef = useRef<HTMLDivElement>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const onFsChange = (): void => {
+      setIsFullscreen(document.fullscreenElement === tileRef.current);
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const toggleFullscreen = useCallback((): void => {
+    const el = tileRef.current;
+    if (!el) return;
+    if (document.fullscreenElement === el) {
+      void document.exitFullscreen().catch(() => {});
+    } else if (el.requestFullscreen) {
+      void el.requestFullscreen().catch(() => {});
+    }
+  }, []);
+
   return (
     <motion.div
+      ref={tileRef}
       layout
       initial={{ opacity: 0, scale: 0.97 }}
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.97 }}
       transition={{ duration: 0.2, ease: 'easeInOut' }}
+      onDoubleClick={!isThumbnail ? toggleFullscreen : undefined}
       data-screen-owner={ownerId}
       role="group"
       aria-label={isLocal ? 'Sua tela compartilhada' : `Tela compartilhada por ${ownerName}`}
       className={cn(
-        'relative w-full overflow-hidden rounded-2xl border border-[#192b3d] bg-[radial-gradient(circle_at_60%_40%,#09344c_0%,#071522_55%,#050a10_100%)]',
+        'relative w-full overflow-hidden',
+        isFullscreen
+          ? 'rounded-none border-0 bg-[#050a10]'
+          : 'rounded-2xl border border-[#192b3d] bg-[radial-gradient(circle_at_60%_40%,#09344c_0%,#071522_55%,#050a10_100%)]',
         isThumbnail ? 'aspect-video' : 'h-full min-h-[260px]',
         className,
       )}
@@ -76,21 +102,38 @@ export const ScreenShareTile = memo(function ScreenShareTile({
           AO VIVO
         </span>
         <span className="truncate text-xs font-semibold text-[#e6f1f8] sm:text-sm">{title}</span>
-        {!isThumbnail && qualityHint && (
-          <span className="ml-auto hidden shrink-0 font-mono text-[11px] text-[#7dd3fc] sm:inline">
-            {qualityHint}
-          </span>
-        )}
-        {isLocal && (
-          <span className="ml-auto flex shrink-0 items-center gap-1.5 rounded-lg border border-[#1e354a] bg-[#070b10]/75 px-2 py-0.5 font-mono text-[11px] text-[#9db2c7]">
-            {surfaceLabel(surface)}
-            {hasAudio ? (
-              <Volume2 className="h-3.5 w-3.5 text-[#06d6f0]" aria-label="com áudio" />
-            ) : (
-              <VolumeX className="h-3.5 w-3.5 text-[#8ba1b8]" aria-label="sem áudio" />
-            )}
-          </span>
-        )}
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {!isThumbnail && qualityHint && (
+            <span className="hidden shrink-0 font-mono text-[11px] text-[#7dd3fc] sm:inline">
+              {qualityHint}
+            </span>
+          )}
+          {isLocal && (
+            <span className="flex shrink-0 items-center gap-1.5 rounded-lg border border-[#1e354a] bg-[#070b10]/75 px-2 py-0.5 font-mono text-[11px] text-[#9db2c7]">
+              {surfaceLabel(surface)}
+              {hasAudio ? (
+                <Volume2 className="h-3.5 w-3.5 text-[#06d6f0]" aria-label="com áudio" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5 text-[#8ba1b8]" aria-label="sem áudio" />
+              )}
+            </span>
+          )}
+          {!isThumbnail && (
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              aria-label={isFullscreen ? 'Sair da tela cheia da transmissão' : 'Tela cheia da transmissão'}
+              title={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
+              className="pointer-events-auto flex h-7 w-7 items-center justify-center rounded-lg border border-[#1e354a] bg-[#070b10]/80 text-[#9db2c7] transition-colors hover:border-[#06d6f0]/60 hover:text-[#e6f1f8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#06d6f0]"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Pílula inferior esquerda "Compartilhando tela" (wireframe #screen-call) */}

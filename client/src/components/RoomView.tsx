@@ -396,7 +396,7 @@ export function RoomView({
   // Fullscreen listener
   useEffect(() => {
     const onFsChange = (): void => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      setIsFullscreen(document.fullscreenElement === containerRef.current);
     };
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
